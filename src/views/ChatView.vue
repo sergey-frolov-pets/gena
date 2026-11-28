@@ -6067,7 +6067,7 @@ function onRateChange(event: Event): void {
         </svg>
         <span
           v-if="privacyModelOn"
-          class="chat-panel__badge"
+          class="chat-panel__shield-badge"
           :class="{ 'is-down': privacyModelDown }"
           aria-hidden="true"
         >S</span>
@@ -9329,22 +9329,25 @@ function onRateChange(event: Event): void {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
-.chat-panel__badge {
+/* S-бейдж у щита: сидит внутри кнопки, под иконкой справа, за край не вылезает. */
+.chat-panel__shield-badge {
   position: absolute;
-  top: -1px;
-  right: -1px;
-  min-width: 12px;
-  padding: 0 3px;
-  border-radius: 6px;
+  right: 2px;
+  bottom: 2px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 4px;
   background: var(--accent);
   color: #fff;
-  font-size: 0.55rem;
+  font-size: 0.5rem;
   font-weight: 700;
-  line-height: 12px;
+  line-height: 11px;
   text-align: center;
+  pointer-events: none;
 }
 
-.chat-panel__tool.is-server .chat-panel__badge.is-down {
+.chat-panel__tool.is-server .chat-panel__shield-badge.is-down {
   background: var(--muted);
 }
 

@@ -89,8 +89,11 @@ const privacyModelForm = ref({
   enabled: privacyModel.value.enabled,
   address: privacyModel.value.address,
   model: privacyModel.value.model,
-  key: "",
 });
+// Ключ — отдельно от формы: пустое поле означает «не трогать сохранённый»,
+// а `key: ""` в savePrivacyModel — «стереть». В форме их не различить,
+// и «Проверить» после сохранения стирало только что введённый ключ.
+const privacyModelKeyInput = ref("");
 const privacyModelReady = computed(() => isPrivacyModelReady(privacyModel.value));
 const privacyModelHasKey = computed(() => privacyModel.value.sealedKey !== "");
 const privacyModelStatus = ref<"" | "checking" | "ok" | "error">("");
@@ -98,8 +101,14 @@ const privacyModelStatusText = ref("");
 const privacyModelSaved = ref(false);
 
 async function savePrivacyModelSettings(): Promise<void> {
-  await savePrivacyModel({ ...privacyModelForm.value });
-  privacyModelForm.value.key = "";
+  const typedKey = privacyModelKeyInput.value.trim();
+  await savePrivacyModel({
+    enabled: privacyModelForm.value.enabled,
+    address: privacyModelForm.value.address,
+    model: privacyModelForm.value.model,
+    key: typedKey === "" ? undefined : typedKey,
+  });
+  privacyModelKeyInput.value = "";
   privacyModelSaved.value = true;
   setTimeout(() => {
     privacyModelSaved.value = false;
@@ -1371,7 +1380,7 @@ function addMixRoute(): void {
       <div class="field">
         <label>{{ t("connections.privacy.key") }}</label>
         <input
-          v-model="privacyModelForm.key"
+          v-model="privacyModelKeyInput"
           type="password"
           autocomplete="off"
           :placeholder="
