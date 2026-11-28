@@ -46,6 +46,7 @@ func (a *API) routes(mux *http.ServeMux) {
 
 	a.projectRoutes(mux)
 	a.accessRoutes(mux)
+	a.piiRoutes(mux)
 }
 
 func writeJSON(w http.ResponseWriter, code int, value any) {
