@@ -9337,8 +9337,8 @@ function onRateChange(event: Event): void {
   height: 11px;
   padding: 0 2px;
   border-radius: 4px;
-  background: var(--accent);
-  color: #fff;
+  background: transparent;
+  color: currentColor;
   font-size: 0.5rem;
   font-weight: 700;
   line-height: 11px;
@@ -9347,7 +9347,8 @@ function onRateChange(event: Event): void {
 }
 
 .chat-panel__tool.is-server .chat-panel__shield-badge.is-down {
-  background: var(--muted);
+  color: var(--muted);
+  opacity: 0.75;
 }
 
 .chat-panel__tool.is-text {
