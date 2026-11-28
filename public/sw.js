@@ -17,7 +17,18 @@ const CORE = [
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(CORE)),
+    caches.open(CACHE).then((cache) =>
+      // Не cache.addAll: он берёт ответы из HTTP-кэша браузера, а GitHub Pages
+      // отдаёт index.html с max-age=600 — precache впитывал старый HTML, и
+      // после перезагрузки сверка видела «другую сборку». reload — всегда сеть.
+      Promise.all(
+        CORE.map((url) =>
+          fetch(url, { cache: "reload" })
+            .then((res) => (res.ok ? cache.put(url, res) : undefined))
+            .catch(() => undefined),
+        ),
+      ),
+    ),
   );
 });
 
@@ -38,6 +49,13 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Сверка сборки (bundle-version.ts) добавляет ?bundle-check=<ts>:
+  // ей нужен настоящий ответ сети, а не копия из Cache API.
+  if (url.searchParams.has("bundle-check")) {
+    event.respondWith(fetch(req, { cache: "no-store" }));
+    return;
+  }
 
   if (req.mode === "navigate") {
     event.respondWith(

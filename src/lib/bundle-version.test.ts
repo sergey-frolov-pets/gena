@@ -62,6 +62,21 @@ describe("bundle-version: сверка сборки", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("сверка идёт в сеть с cache-busting — мимо кэша service worker", async () => {
+    const calls: Array<[string, RequestInit | undefined]> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push([url, init]);
+      return { ok: true, text: async () => htmlWith("index-abc123.js") } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    await isBundleStale({ doc: page("index-abc123.js"), fetchImpl });
+
+    expect(calls).toHaveLength(1);
+    const [url, init] = calls[0];
+    expect(url).toContain("index.html?bundle-check=");
+    expect(init?.cache).toBe("no-store");
+  });
+
   it("controllerchange на свежей сборке не поднимает плашку", async () => {
     const listeners: Array<() => void> = [];
     const sw: UpdateSource = {

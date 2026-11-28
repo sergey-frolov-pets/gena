@@ -3,8 +3,8 @@
  *
  * Между деплоем и перезагрузкой вкладка живёт на старом коде: имя
  * хешированного бандла меняется, а страница об этом не знает. Смотрим
- * свежий `index.html` (no-store) и сравниваем имя файла с тем, что реально
- * исполняется.
+ * свежий `index.html` (сеть, cache-busting) и сравниваем имя файла с тем,
+ * что реально исполняется.
  *
  * Модуль нужен в двух местах. `main.ts` по нему решает, показывать ли плашку.
  * `App.vue` — не показывать её лишний раз: `clients.claim()` нового service
@@ -48,7 +48,13 @@ export async function isBundleStale(options: BundleCheckOptions = {}): Promise<b
   if (!mine) return false;
 
   try {
-    const res = await fetchImpl(`${baseUrl}index.html`, { cache: "no-store" });
+    // Cache-busting параметр обязателен: обычный `./index.html` перехватывает
+    // service worker и отдаёт из Cache API (stale-while-revalidate), а
+    // `no-store` на Cache API не действует. Уникальный адрес гарантирует
+    // сеть; sw.js такие запросы не перехватывает (см. ветку bundle-check).
+    const url = `${baseUrl}index.html?bundle-check=${Date.now()}`;
+    const res = await fetchImpl(url, { cache: "no-store" });
+
     if (!res.ok) return false;
     const html = await res.text();
     const fresh = /assets\/(index-[A-Za-z0-9_-]+\.js)/.exec(html)?.[1] ?? "";
