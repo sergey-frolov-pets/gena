@@ -229,6 +229,7 @@ import type { Finding, FindingType } from "@/lib/privacy/detect";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { planAutoTokens } from "@/lib/privacy/autotoken";
+import { restoreTokenValue, tokenUsedInHistory } from "@/lib/privacy/panel";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -396,11 +397,65 @@ function resetPrivacyCheck(): void {
  * значения», подсветка и «вернуть текст» работают общим кодом справочника.
  */
 async function onPrivacyMask(types: FindingType[]): Promise<void> {
+  await applyPrivacyMask(privacyFindings.value, new Set(types));
+}
+
+/** Скрыть одну находку из списка панели. */
+async function onPrivacyHide(finding: Finding): Promise<void> {
+  await applyPrivacyMask([finding], new Set([finding.type]));
+}
+
+/** «Не скрывать»: убрать находку из подсказок до следующего изменения текста. */
+function onPrivacyDecline(finding: Finding): void {
+  privacyFindings.value = privacyFindings.value.filter((item) => item !== finding);
+}
+
+/**
+ * Записи, созданные детектором в этом диалоге: панель показывает их
+ * с «Вернуть текст», поэтому значение остаётся в памяти справочника.
+ */
+const privacyAutoTokens = computed(() =>
+  entriesForSession(activeSessionId.value ?? null).filter((entry) => entry.source === "auto"),
+);
+
+/**
+ * Вернуть значение авто-токена в черновик. Запись удаляется только если
+ * токена нет в отправленной истории — иначе прошлые сообщения перестанут
+ * раскрываться.
+ */
+async function onPrivacyReturnToken(id: string): Promise<void> {
+  const entry = tokenEntries.value.find((item) => item.id === id);
+  if (!entry) return;
+  const result = restoreTokenValue(draft.value, entry.name, entry.value);
+  if (result.hits) {
+    privacyMasking = true;
+    draft.value = result.text;
+    void nextTick(() => {
+      privacyMasking = false;
+      void autoGrow();
+      schedulePrivacyCheck(draft.value);
+    });
+  }
+  const history = messages.value.map((message) => message.content ?? "").join("\n");
+  if (tokenUsedInHistory(history, entry.name)) return;
+  try {
+    await removeTokens([entry.id]);
+    pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((item) => item !== entry.id);
+  } catch {
+    // Справочник не почистился — запись останется неиспользованной.
+  }
+}
+
+/** Общая часть «скрыть»: панель целиком или одна находка. */
+async function applyPrivacyMask(
+  findings: readonly Finding[],
+  types: ReadonlySet<FindingType>,
+): Promise<void> {
   const sessionId = activeSessionId.value ?? null;
   const plan = planAutoTokens(
     draft.value,
-    privacyFindings.value,
-    new Set(types),
+    findings,
+    types,
     entriesForSession(sessionId),
     tokenEntries.value.map((entry) => entry.name),
   );
@@ -6570,7 +6625,11 @@ function onRateChange(event: Event): void {
           v-if="isTokenSession(activeSession) && (privacyFindings.length || privacyMasked)"
           :findings="privacyFindings"
           :masked="privacyMasked"
+          :auto-tokens="privacyAutoTokens"
           @mask="onPrivacyMask"
+          @hide="onPrivacyHide"
+          @decline="onPrivacyDecline"
+          @return-token="onPrivacyReturnToken"
           @undo="onPrivacyUndo"
           @dismiss="onPrivacyDismiss"
         />

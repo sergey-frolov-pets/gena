@@ -53,3 +53,38 @@ export function maskText(
   out += text.slice(cursor);
   return { text: out, hidden: chosen.length };
 }
+
+/**
+ * Превью значения для панели: форма видна, само значение — почти нет.
+ *
+ * Последние две цифры остаются открытыми: по ним Сергей узнаёт фрагмент,
+ * а скриншот панели или чужой взгляд на экран не выдаёт вклад целиком.
+ * Почта сохраняет домен — так понятно, о каком адресе речь.
+ */
+export function maskValuePreview(value: string): string {
+  const text = String(value ?? "").trim().replace(/\s+/g, " ");
+  if (!text) return "•••";
+  const at = text.indexOf("@");
+  if (at > 0) return `${"•".repeat(Math.min(at, 6))}${text.slice(at)}`;
+  if (!/\d/.test(text)) return "•".repeat(Math.min(10, Math.max(3, text.length)));
+  let keep = 2;
+  let out = "";
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    const ch = text[i];
+    if (!/\d/.test(ch)) out = ch + out;
+    else if (keep > 0) {
+      out = ch + out;
+      keep -= 1;
+    } else out = `•${out}`;
+  }
+  return out;
+}
+
+/** Превью находки: имена и адреса не показываем даже частично. */
+export function maskPreview(type: FindingType, value: string): string {
+  const text = String(value ?? "").trim();
+  if (type === "person" || type === "address") {
+    return "•".repeat(Math.min(10, Math.max(3, text.length)));
+  }
+  return maskValuePreview(text);
+}
