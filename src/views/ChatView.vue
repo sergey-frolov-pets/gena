@@ -149,6 +149,7 @@ import {
   FEED_WINDOW,
   MAX_PENDING,
   PENDING_KEY,
+  declinedKey,
   draftKey,
   forgetPending,
   parsePending,
@@ -230,6 +231,8 @@ import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings"
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { planAutoTokens } from "@/lib/privacy/autotoken";
 import { restoreTokenValue, tokenUsedInHistory } from "@/lib/privacy/panel";
+import { keepDeclinedAway, readDeclinedSet, valueHash, writeDeclinedSet } from "@/lib/privacy/declined";
+import { autoTokenIdsOfSession, gcAutoTokens } from "@/lib/privacy/gc";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -309,6 +312,8 @@ function isTokenSession(session?: Session | null): boolean {
 // (решение Сергея 26.11.2026): в обычном чате подсказка не появляется,
 // текст уходит как есть.
 const privacyFindings = ref<Finding[]>([]);
+/** Включённые чипы типов с панели: null — панель не открывалась, закрываем всё. */
+const privacySendTypes = ref<Set<FindingType> | null>(null);
 /** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
 const privacyFindText = ref("");
 const privacyMasked = ref(0);
@@ -345,10 +350,16 @@ function schedulePrivacyCheck(text: string): void {
       return;
     }
     const seq = ++privacyScanSeq;
-    void scanPrivacy(text, { model: privacyModelOn.value }).then((outcome) => {
+    void scanPrivacy(text, { model: privacyModelOn.value }).then(async (outcome) => {
+      // Отказы помним по диалогу: хеши, не значения.
+      const declined = readDeclinedSet(
+        window.localStorage,
+        declinedKey(activeSessionId.value),
+      );
+      const findings = await keepDeclinedAway(outcome.findings, declined);
       // Текст успел измениться — результат устарел.
       if (seq !== privacyScanSeq) return;
-      privacyFindings.value = outcome.findings;
+      privacyFindings.value = findings;
       privacyFindText.value = text;
       privacyModelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
     });
@@ -405,9 +416,19 @@ async function onPrivacyHide(finding: Finding): Promise<void> {
   await applyPrivacyMask([finding], new Set([finding.type]));
 }
 
-/** «Не скрывать»: убрать находку из подсказок до следующего изменения текста. */
-function onPrivacyDecline(finding: Finding): void {
+/**
+ * «Не скрывать»: значение больше не предлагаем в этом диалоге.
+ * В хранилище уходит только хеш — текст отказа не сохраняется.
+ */
+async function onPrivacyDecline(finding: Finding): Promise<void> {
   privacyFindings.value = privacyFindings.value.filter((item) => item !== finding);
+  const hash = await valueHash(finding.value);
+  if (!hash) return;
+  const key = declinedKey(activeSessionId.value);
+  const declined = readDeclinedSet(window.localStorage, key);
+  if (declined.has(hash)) return;
+  declined.add(hash);
+  writeDeclinedSet(window.localStorage, key, declined);
 }
 
 /**
@@ -443,6 +464,78 @@ async function onPrivacyReturnToken(id: string): Promise<void> {
     pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((item) => item !== entry.id);
   } catch {
     // Справочник не почистился — запись останется неиспользованной.
+  }
+}
+
+/**
+ * Закрыть перед отправкой всё, что видит локальный детектор (M7).
+ *
+ * Скан идёт по самому тексту, а не по прошлым находкам: пока человек собирал
+ * реплику, он мог вставить новое. Модель здесь не зовём — отправка не должна
+ * ждать сеть. Не удалось записать справочник — отправку отменяем: открытый
+ * текст агенту не уходит.
+ */
+async function fixOutgoing(
+  text: string,
+  session: Session | null,
+  types: ReadonlySet<FindingType> | null,
+): Promise<{ text: string; ok: boolean }> {
+  if (!text.trim()) return { text, ok: true };
+  const outcome = await scanPrivacy(text, { model: false });
+  if (!outcome.findings.length) return { text, ok: true };
+  const declined = readDeclinedSet(
+    window.localStorage,
+    declinedKey(session?.id ?? activeSessionId.value),
+  );
+  const allowed = await keepDeclinedAway(outcome.findings, declined);
+  if (!allowed.length) return { text, ok: true };
+  const plan = planAutoTokens(
+    text,
+    allowed,
+    types,
+    entriesForSession(session?.id ?? null),
+    tokenEntries.value.map((entry) => entry.name),
+  );
+  if (!plan.hidden) return { text, ok: true };
+  if (plan.create.length) {
+    try {
+      const created = await saveTokens(
+        plan.create.map((item) => ({
+          name: item.name,
+          value: item.value,
+          type: item.type,
+          source: "auto" as const,
+          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
+          ...scopeForNewToken(false),
+        })),
+      );
+      for (const entry of created) noteSessionToken(entry);
+    } catch (failure) {
+      error.value = failure instanceof TokenError
+        ? describeTokenError(failure.code)
+        : t("tokens.error.save_failed");
+      return { text, ok: false };
+    }
+  }
+  return { text: plan.text, ok: true };
+}
+
+/**
+ * Убрать авто-записи диалога, которых больше нет ни в истории, ни в черновике
+ * (M6). История читается из базы целиком: окно ленты обрезано, и по нему
+ * старый токен выглядел бы сиротой, а его сообщения перестали бы раскрываться.
+ */
+async function collectAutoTokens(sessionId: string): Promise<void> {
+  try {
+    const history = await listMessages(sessionId);
+    const draftText = readStoredText(window.localStorage, draftKey(sessionId));
+    const ids = gcAutoTokens(tokenEntries.value, sessionId, [
+      ...history.map((message) => message.content ?? ""),
+      draftText,
+    ]);
+    if (ids.length) await removeTokens(ids);
+  } catch {
+    // Уборка не критична: следующая отправка попробует снова.
   }
 }
 
@@ -531,6 +624,10 @@ async function onPrivacyUndo(): Promise<void> {
   } catch {
     // Справочник не почистился — токены просто останутся неиспользованными.
   }
+}
+
+function onPrivacyTypes(types: FindingType[] | null): void {
+  privacySendTypes.value = types ? new Set(types) : null;
 }
 
 function onPrivacyDismiss(): void {
@@ -4515,7 +4612,7 @@ async function dispatch(
   sessionId?: string,
   replace?: Message,
 ): Promise<boolean> {
-  const text = payload.text;
+  let text = payload.text;
   // Диалог выбираем строго: у реплики из очереди он свой, и если его уже нет —
   // в чужой открытый диалог реплика не переезжает. Открытый диалог не переключаем.
   let session =
@@ -4543,6 +4640,14 @@ async function dispatch(
   }
   if (!(await withinLimit(agent))) return false;
 
+  // M7: всё, что детектор видит в реплике, уходит токенами. Делаем это до
+  // создания диалога — иначе сумма попадёт ещё и в заголовок.
+  if (isTokenSession(session)) {
+    const fixed = await fixOutgoing(text, session ?? null, privacySendTypes.value);
+    if (!fixed.ok) return false;
+    text = fixed.text;
+  }
+
   if (!session) {
     if (sessionId !== undefined) {
       error.value = t("chat.error.noSession");
@@ -4551,6 +4656,7 @@ async function dispatch(
     const title = sessionTitle(text);
     session = await createSession(agent.id, title);
     // Намерение защищённого режима переносим в запись до первой записи истории.
+    await claimPendingTokens(session.id);
     await applyPendingTokenMode(session.id, agent);
     // Подтверждение отправки, данное на экране нового диалога, тоже переносим.
     if (pendingTokenSendAck) {
@@ -4616,6 +4722,8 @@ async function dispatch(
     // Реплику заберут обратно в поле — формы вхождений должны дождаться.
     if (payload.forms && payload.forms.length > 0) keepForms(stored.id, payload.forms);
   }
+  // Токены, которых нет ни в истории, ни в черновике, больше не нужны.
+  void collectAutoTokens(session.id);
   // Прежняя реплика из поля ввода больше не нужна: в контекст пойдёт новая.
   if (replace) {
     if (lifted.value?.message.id === replace.id) lifted.value = null;
@@ -5441,6 +5549,15 @@ async function removeDialog(sessionId: string): Promise<void> {
     error.value = t("chat.deleteServerFailed", { message: result.message });
     return;
   }
+  // Вместе с диалогом уходят его авто-записи и набор отказов: история
+  // удалена, раскрывать больше нечего.
+  try {
+    const ids = autoTokenIdsOfSession(tokenEntries.value, sessionId);
+    if (ids.length) await removeTokens(ids);
+  } catch {
+    // Справочник не почистился — записи останутся неиспользованными.
+  }
+  writeStoredText(window.localStorage, declinedKey(sessionId), "");
   forgetTab(sessionId);
   // Реплики, ждавшие этого диалога, в чужой не переносим.
   queue.value = queue.value.filter((q) => q.sessionId !== sessionId);
@@ -6630,6 +6747,7 @@ function onRateChange(event: Event): void {
           @hide="onPrivacyHide"
           @decline="onPrivacyDecline"
           @return-token="onPrivacyReturnToken"
+          @update:types="onPrivacyTypes"
           @undo="onPrivacyUndo"
           @dismiss="onPrivacyDismiss"
         />

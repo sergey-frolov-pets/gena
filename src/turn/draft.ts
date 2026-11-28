@@ -6,6 +6,8 @@
 import type { PendingTurn } from "@/lib/resume";
 
 export const DRAFT_PREFIX = "gena.chat.draft.";
+/** Отказы от автоподсказок по диалогу: только хеши значений, не сами значения. */
+export const DECLINED_PREFIX = "gena.chat.declined.";
 export const PENDING_KEY = "gena.chat.pending";
 export const MAX_PENDING = 5;
 export const FEED_WINDOW = 80;
@@ -21,6 +23,11 @@ export interface TextStore {
 
 export function draftKey(id: string | null): string {
   return `${DRAFT_PREFIX}${id ?? "new"}`;
+}
+
+/** Ключ набора отказов: у нового диалога свой, отдельно от черновика. */
+export function declinedKey(id: string | null): string {
+  return `${DECLINED_PREFIX}${id ?? "new"}`;
 }
 
 export function readStoredText(storage: Pick<TextStore, "getItem">, key: string): string {

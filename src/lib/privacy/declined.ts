@@ -1,0 +1,91 @@
+/**
+ * Отказ от автоподсказки (M6).
+ *
+ * «Не скрывать» на находке — решение про конкретное значение, а не про тип.
+ * Повторно предлагать его в этом диалоге не нужно: человек один раз сказал,
+ * что это не секрет.
+ *
+ * В хранилище попадает только хеш нормализованного значения: сам текст
+ * отказа (сумма, номер карты) не сохраняется. Нет Web Crypto — набор отказов
+ * не работает, но и открытых значений в хранилище не появляется.
+ */
+
+import type { TextStore } from "@/turn/draft";
+import { readStoredText, writeStoredText } from "@/turn/draft";
+
+import { valueKey } from "./autotoken";
+import type { Finding } from "./detect";
+
+/** Сколько отказов помнить на диалог: дальше вытесняются самые старые. */
+export const DECLINED_LIMIT = 500;
+
+const DIGEST_BYTES = 8;
+
+/**
+ * Стабильный хеш значения. Ключ нормализуется как в дедупе (`valueKey`),
+ * поэтому «1 200 ₽» и «1200 ₽» дают один хеш.
+ */
+export async function valueHash(value: string): Promise<string> {
+  const key = valueKey(value);
+  if (!key) return "";
+  const subtle = typeof crypto !== "undefined" ? crypto.subtle : undefined;
+  if (!subtle) return "";
+  try {
+    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(key));
+    return Array.from(new Uint8Array(digest).slice(0, DIGEST_BYTES))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
+/** Разобрать сохранённый набор. Мусор и старый формат — пустой набор. */
+export function parseDeclined(raw: string | null | undefined): Set<string> {
+  if (!raw) return new Set();
+  try {
+    const list: unknown = JSON.parse(raw);
+    if (!Array.isArray(list)) return new Set();
+    return new Set(list.filter((item): item is string => typeof item === "string" && item.length >= 8));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Сериализовать набор, оставив только последние `DECLINED_LIMIT` записей. */
+export function serializeDeclined(set: ReadonlySet<string>): string {
+  if (!set.size) return "";
+  return JSON.stringify([...set].slice(-DECLINED_LIMIT));
+}
+
+export function readDeclinedSet(
+  storage: Pick<TextStore, "getItem">,
+  key: string,
+): Set<string> {
+  return parseDeclined(readStoredText(storage, key));
+}
+
+export function writeDeclinedSet(
+  storage: TextStore,
+  key: string,
+  set: ReadonlySet<string>,
+): void {
+  writeStoredText(storage, key, serializeDeclined(set));
+}
+
+/**
+ * Убрать находки, от которых человек уже отказался. Хеши считаются здесь,
+ * а не в планировщике: планировщик остаётся чистым и синхронным.
+ */
+export async function keepDeclinedAway(
+  findings: readonly Finding[],
+  declined: ReadonlySet<string>,
+): Promise<Finding[]> {
+  if (!declined.size || !findings.length) return [...findings];
+  const kept: Finding[] = [];
+  for (const finding of findings) {
+    const hash = await valueHash(finding.value);
+    if (!hash || !declined.has(hash)) kept.push(finding);
+  }
+  return kept;
+}

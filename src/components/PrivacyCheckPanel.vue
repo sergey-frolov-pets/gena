@@ -32,6 +32,11 @@ const emit = defineEmits<{
   hide: [finding: Finding];
   decline: [finding: Finding];
   "return-token": [id: string];
+  /**
+   * Включённые типы: по ним ChatView понимает, что закрывать при отправке.
+   * `null` — панель закрыта или находок нет, значит действует правило «всё».
+   */
+  "update:types": [types: FindingType[] | null];
   undo: [];
   dismiss: [];
 }>();
@@ -59,6 +64,20 @@ const tokens = computed(() => props.autoTokens ?? []);
 
 const selectedCount = computed(
   () => props.findings.filter((item) => !off.value.has(item.type)).length,
+);
+
+/** Снятые чипы — это выбор человека, а не только фильтр списка: при отправке
+ *  он тоже действует, иначе «не скрывать суммы» теряло бы смысл. */
+watch(
+  chips,
+  (list) => {
+    if (!props.findings.length) {
+      emit("update:types", null);
+      return;
+    }
+    emit("update:types", list.filter((chip) => chip.on).map((chip) => chip.type));
+  },
+  { immediate: true },
 );
 
 function label(type: FindingType): string {
