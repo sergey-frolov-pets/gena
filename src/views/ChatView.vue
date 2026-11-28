@@ -6545,7 +6545,8 @@ function onRateChange(event: Event): void {
           {{ t("chat.retry") }}
         </button>
       </p>
-      <p v-if="notice" class="chat-panel__notice" role="status">{{ notice }}</p>
+      <!-- Свёрнутый композер: форма не отрисована, плашка остаётся в доке. -->
+      <p v-if="notice && !composerOpen" class="chat-panel__notice" role="status">{{ notice }}</p>
 
       <SessionQueue
         :items="sessionQueue"
@@ -6677,6 +6678,10 @@ function onRateChange(event: Event): void {
         @submit.prevent="send"
         @focusout="onComposerBlur"
       >
+        <!-- Уведомление живёт в потоке формы, а не в доке: панель кнопок
+             защищённого режима висит абсолютно над формой и иначе его
+             накрывает — на красном фоне плашка пропадала. -->
+        <p v-if="notice" class="chat-panel__notice" role="status">{{ notice }}</p>
         <p v-if="lifted" class="chat-panel__lift" role="status">
           <span>{{ t("chat.lifted") }}</span>
           <button type="button" class="chat-panel__link" @click="cancelLift">
