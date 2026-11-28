@@ -9,3 +9,6 @@ tmp/
 
 # Бинарник сервера собирается локально (install.sh), в git не нужен
 server/gena-server
+
+# бэкапы дифф-ревью
+*.bak-review-*
