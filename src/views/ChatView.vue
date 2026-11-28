@@ -9323,17 +9323,16 @@ function onRateChange(event: Event): void {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
-/* Щит в режиме «поиск ПД моделью»: бейдж S и обводка, чтобы режим
-   нельзя было перепутать с локальным. */
+/* Щит в режиме «поиск ПД моделью»: только бейдж S, без обводки кнопки. */
 .chat-panel__tool.is-server {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: none;
 }
 
 /* S-бейдж у щита: сидит внутри кнопки, под иконкой справа, за край не вылезает. */
 .chat-panel__shield-badge {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
+  right: 5px;
+  bottom: 5px;
   min-width: 11px;
   height: 11px;
   padding: 0 2px;
