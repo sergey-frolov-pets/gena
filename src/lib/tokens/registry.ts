@@ -266,6 +266,44 @@ function validate(input: TokenInput): { name: string; nameKey: string; value: st
  * Имя уникально без учёта регистра — совпадение с другой записью это ошибка.
  */
 export async function saveToken(input: TokenInput): Promise<TokenEntry> {
+  const entry = await writeToken(input);
+  await loadTokens();
+  return entry;
+}
+
+/**
+ * Записать пачку записей: один `loadTokens()` на всех.
+ *
+ * Нужно автоскрытию — там N токенов появляются разом, а расшифровка всего
+ * справочника после каждой записи стоила бы N проходов.
+ *
+ * Имена проверяются до первой записи: иначе при конфликте на третьем токене
+ * первые два остались бы в базе, а текст — с дырками.
+ */
+export async function saveTokens(inputs: readonly TokenInput[]): Promise<TokenEntry[]> {
+  if (!inputs.length) return [];
+  const editing = new Set(inputs.map((input) => input.id).filter(Boolean) as string[]);
+  const used = new Set(
+    tokenEntries.value
+      .filter((entry) => !editing.has(entry.id))
+      .map((entry) => tokenNameKey(entry.name)),
+  );
+  for (const input of inputs) {
+    const key = tokenNameKey(input.name);
+    if (!key || !isValidTokenName(input.name)) throw new TokenError("name_invalid");
+    if (used.has(key)) throw new TokenError("name_duplicate");
+    used.add(key);
+  }
+  const written: TokenEntry[] = [];
+  for (const input of inputs) {
+    written.push(await writeToken(input));
+  }
+  await loadTokens();
+  return written;
+}
+
+/** Записать одну запись без перечитывания справочника. */
+async function writeToken(input: TokenInput): Promise<TokenEntry> {
   const { name, nameKey, value } = validate(input);
   const duplicate = tokenEntries.value.find(
     (entry) => tokenNameKey(entry.name) === nameKey && entry.id !== input.id,
@@ -307,7 +345,6 @@ export async function saveToken(input: TokenInput): Promise<TokenEntry> {
     updatedAt: now,
   };
   await putTokenRecord(record);
-  await loadTokens();
   return toEntry(record, payload);
 }
 
@@ -315,6 +352,17 @@ export async function saveToken(input: TokenInput): Promise<TokenEntry> {
 export async function removeToken(id: string): Promise<void> {
   await deleteTokenRecord(id);
   await loadTokens();
+}
+
+/** Удалить пачку записей одним перечитыванием справочника. */
+export async function removeTokens(ids: readonly string[]): Promise<number> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (!unique.length) return 0;
+  for (const id of unique) {
+    await deleteTokenRecord(id);
+  }
+  await loadTokens();
+  return unique.length;
 }
 
 /** Запись справочника по имени токена (без учёта регистра). */

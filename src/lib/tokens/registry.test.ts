@@ -238,4 +238,29 @@ describe("P0: конверт метаданных и миграция v2 → v3"
     expect(entry?.source).toBe("auto");
     expect(entry?.variants).toBeUndefined();
   });
+
+  it("пачка записей пишется одним проходом и проверяет имена заранее", async () => {
+    const { saveTokens, removeTokens, loadTokens, tokenEntries } = await import("./registry");
+    const saved = await saveTokens([
+      { name: "сумма", value: "1 200 ₽", type: "amount", source: "auto", sessionId: "s1", shared: false },
+      { name: "карта", value: "4111 1111 1111 1111", type: "account", source: "auto", sessionId: "s1", shared: false },
+    ]);
+    expect(saved.map((entry) => entry.name)).toEqual(["сумма", "карта"]);
+    await loadTokens();
+    expect(tokenEntries.value.filter((entry) => entry.source === "auto")).toHaveLength(2);
+
+    // Дубль внутри пачки — отказ до записи, в базе ничего нового.
+    await expect(
+      saveTokens([
+        { name: "телефон", value: "89991234567" },
+        { name: "Телефон", value: "89990000000" },
+      ]),
+    ).rejects.toMatchObject({ code: "name_duplicate" });
+    await loadTokens();
+    expect(tokenEntries.value.some((entry) => entry.name === "телефон")).toBe(false);
+
+    const removed = await removeTokens(saved.map((entry) => entry.id));
+    expect(removed).toBe(2);
+    expect(tokenEntries.value.filter((entry) => entry.source === "auto")).toHaveLength(0);
+  });
 });

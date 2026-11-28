@@ -161,8 +161,10 @@ import { idleTurn, stepTurn } from "@/turn/machine";
 import {
   entriesForSession,
   loadTokens,
+  removeTokens,
   replaceValues,
   saveToken,
+  saveTokens,
   tokenEntries,
   tokenEntryByName,
   tokenInSession,
@@ -226,7 +228,7 @@ import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
 import type { Finding, FindingType } from "@/lib/privacy/detect";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
-import { maskText } from "@/lib/privacy/mask";
+import { planAutoTokens } from "@/lib/privacy/autotoken";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -308,6 +310,8 @@ function isTokenSession(session?: Session | null): boolean {
 const privacyFindings = ref<Finding[]>([]);
 const privacyMasked = ref(0);
 const privacyUndoText = ref<string | null>(null);
+/** Записи, созданные последним автоскрытием: откат снимает их одним пакетом. */
+const privacyAutoIds = ref<string[]>([]);
 const privacyDismissed = ref<string | null>(null);
 let privacyTimer: ReturnType<typeof setTimeout> | null = null;
 let privacyMasking = false;
@@ -354,6 +358,7 @@ watch(draft, (value) => {
   }
   privacyMasked.value = 0;
   privacyUndoText.value = null;
+  privacyAutoIds.value = [];
   schedulePrivacyCheck(value);
 });
 
@@ -374,26 +379,71 @@ function resetPrivacyCheck(): void {
   privacyFindings.value = [];
   privacyMasked.value = 0;
   privacyUndoText.value = null;
+  privacyAutoIds.value = [];
   privacyDismissed.value = null;
 }
 
-function onPrivacyMask(types: FindingType[]): void {
-  const result = maskText(draft.value, privacyFindings.value, new Set(types));
-  if (!result.hidden) return;
-  privacyUndoText.value = draft.value;
+/**
+ * Скрыть найденное: находки становятся настоящими токенами справочника.
+ *
+ * Раньше здесь вставлялся `[сумма]` — просто текст, и значение терялось.
+ * Теперь значение сохраняется записью `source: "auto"`, поэтому «показать
+ * значения», подсветка и «вернуть текст» работают общим кодом справочника.
+ */
+async function onPrivacyMask(types: FindingType[]): Promise<void> {
+  const sessionId = activeSessionId.value ?? null;
+  const plan = planAutoTokens(
+    draft.value,
+    privacyFindings.value,
+    new Set(types),
+    entriesForSession(sessionId),
+    tokenEntries.value.map((entry) => entry.name),
+  );
+  if (!plan.hidden) return;
+
+  const before = draft.value;
+  let created: TokenEntry[] = [];
+  if (plan.create.length) {
+    try {
+      created = await saveTokens(
+        plan.create.map((item) => ({
+          name: item.name,
+          value: item.value,
+          type: item.type,
+          source: "auto" as const,
+          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
+          ...scopeForNewToken(false),
+        })),
+      );
+    } catch (failure) {
+      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
+      error.value = failure instanceof TokenError
+        ? describeTokenError(failure.code)
+        : t("tokens.error.save_failed");
+      return;
+    }
+    for (const entry of created) noteSessionToken(entry);
+    // Новый диалог: сами токены уже записаны, дописываем бандл к пачке
+    // прошлых — noteSessionToken это и делает.
+  }
+
+  privacyUndoText.value = before;
+  privacyAutoIds.value = created.map((entry) => entry.id);
   privacyMasking = true;
-  draft.value = result.text;
+  draft.value = plan.text;
   privacyFindings.value = [];
-  privacyMasked.value = result.hidden;
+  privacyMasked.value = plan.hidden;
   void nextTick(() => {
     privacyMasking = false;
     void autoGrow();
   });
 }
 
-function onPrivacyUndo(): void {
+async function onPrivacyUndo(): Promise<void> {
   const previous = privacyUndoText.value;
   if (previous === null) return;
+  const created = privacyAutoIds.value;
+  privacyAutoIds.value = [];
   privacyMasking = true;
   draft.value = previous;
   privacyUndoText.value = null;
@@ -403,6 +453,24 @@ function onPrivacyUndo(): void {
     void autoGrow();
     schedulePrivacyCheck(previous);
   });
+  if (!created.length) return;
+  // Что уже ушло в историю, не удаляем: иначе отправленное сообщение
+  // перестанет раскрываться. В черновике этих токенов после отката нет.
+  const history = messages.value
+    .map((message) => message.content ?? "")
+    .join("\n");
+  const orphans = created.filter((id) => {
+    const entry = tokenEntries.value.find((item) => item.id === id);
+    return entry ? !history.includes(formatToken(entry.name)) : false;
+  });
+  if (!orphans.length) return;
+  try {
+    await removeTokens(orphans);
+    const pending = new Set(orphans);
+    pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((id) => !pending.has(id));
+  } catch {
+    // Справочник не почистился — токены просто останутся неиспользованными.
+  }
 }
 
 function onPrivacyDismiss(): void {
@@ -410,6 +478,7 @@ function onPrivacyDismiss(): void {
   privacyFindings.value = [];
   privacyMasked.value = 0;
   privacyUndoText.value = null;
+  privacyAutoIds.value = [];
 }
 
 /** Справочник нужен движку подстановки: читаем его до первого решения. */
