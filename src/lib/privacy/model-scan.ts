@@ -19,7 +19,12 @@ import {
   type PrivacyModelSettings,
 } from "@/lib/privacy/model-settings";
 
-export type ModelScanErrorCode = "disabled" | "too_long" | "network" | "bad_response";
+export type ModelScanErrorCode =
+  | "disabled"
+  | "too_long"
+  | "network"
+  | "bad_response"
+  | "key_unreadable";
 
 export interface ModelScanFailure {
   ok: false;
@@ -190,11 +195,17 @@ export async function scanWithModel(
   const url = privacyChatUrl(settings.address);
   if (!url) return { ok: false, code: "disabled", message: "некорректный адрес модели" };
 
+  // Молча уходить без ключа нельзя: сервер ответит 401, и причина
+  // («ключ сохранён на другом устройстве / потерян сид») останется невидимой.
   let key = "";
   try {
     key = await readPrivacyModelKey(settings);
   } catch {
-    key = "";
+    return {
+      ok: false,
+      code: "key_unreadable",
+      message: "ключ доступа не читается на этом устройстве — введи его заново",
+    };
   }
 
   const controller = new AbortController();
@@ -221,7 +232,16 @@ export async function scanWithModel(
     });
 
     if (!response.ok) {
-      return { ok: false, code: "network", message: `http ${response.status}` };
+      // 401 без ключа — почти всегда «ключ не введён на этом устройстве»,
+      // и по голому «http 401» это не понять.
+      if (response.status === 401 && !key) {
+        return {
+          ok: false,
+          code: "key_unreadable",
+          message: "сервер ждёт ключ доступа, а он не задан — введи ключ в поле и сохрани",
+        };
+      }
+      return { ok: false, code: "network", message: "http " + response.status };
     }
 
     const data = (await response.json()) as {

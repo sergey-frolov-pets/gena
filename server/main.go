@@ -184,6 +184,7 @@ func withAuth(next http.Handler, token string, stores ...*AccessStore) http.Hand
 		given := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer"))
 		given = strings.TrimSpace(given)
 		if given == "" {
+			logAuthReject(r, "заголовок пуст")
 			unauthorized(w, "нужен токен доступа")
 			return
 		}
@@ -204,8 +205,20 @@ func withAuth(next http.Handler, token string, stores ...*AccessStore) http.Hand
 				return
 			}
 		}
+		logAuthReject(r, "токен не подошёл")
 		unauthorized(w, "нужен токен доступа")
 	})
+}
+
+// logAuthReject: в журнал уходит только форма ключа (префикс и длина),
+// сам ключ не пишется — иначе секрет попадёт в journalctl.
+func logAuthReject(r *http.Request, reason string) {
+	raw := r.Header.Get("Authorization")
+	prefix := raw
+	if len(prefix) > 10 {
+		prefix = prefix[:10] + "…"
+	}
+	log.Printf("401 %s %s: %s, authorization=%q (len=%d)", r.Method, r.URL.Path, reason, prefix, len(raw))
 }
 
 func unauthorized(w http.ResponseWriter, message string) {
