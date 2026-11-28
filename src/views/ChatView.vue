@@ -288,6 +288,12 @@ function showNotice(text: string, ttl = 12_000): void {
 const pendingTokenMode = ref(false);
 
 /**
+ * Вид ленты до создания записи: в «Новом диалоге» переключатель
+ * «токены ⇄ значения» тоже должен работать. Переносится в сессию при отправке.
+ */
+const pendingTokenView = ref<"values" | "tokens">("values");
+
+/**
  * Подключение агента, у которого включён «Только защищённый режим».
  * Смотрим запись диалога, если он открыт: у сессии может быть свой агент.
  */
@@ -1492,6 +1498,11 @@ function onFeedSelect(): void {
   }
   const el = composerEl.value;
   if (el && document.activeElement === el) return;
+  // Тап по полю самой плашки сбрасывает выделение в ленте, но закрывать её
+  // из-за этого нельзя: поле с набранным именем исчезало из-под пальца.
+  if ((document.activeElement as HTMLElement | null)?.closest?.(".chat-panel__selection")) {
+    return;
+  }
   const sel = window.getSelection?.();
   const text = sel?.toString().trim() ?? "";
   if (!sel || sel.rangeCount === 0 || text.length < 2 || text.length > 300) {
@@ -2141,13 +2152,22 @@ const lastText = ref("");
 const viewValues = computed<boolean>({
   get: () => {
     const session = sessions.value.find((item) => item.id === activeSessionId.value);
-    return session?.tokenView !== "tokens";
+    // Записи ещё нет («Новый диалог») — вид берём из намерения, иначе кнопка
+    // «Показать токены» нажималась бы в пустоту.
+    if (!session) return pendingTokenView.value !== "tokens";
+    return session.tokenView !== "tokens";
   },
   set: (value) => {
     const id = activeSessionId.value;
     const session = sessions.value.find((item) => item.id === id);
-    if (!id || !isTokenSession(session)) return;
-    void setSessionTokenView(id, value ? "values" : "tokens");
+    const next: "values" | "tokens" = value ? "values" : "tokens";
+    if (!id) {
+      // Записывать некуда — запоминаем выбор, он уйдёт в сессию при отправке.
+      if (isTokenSession(session)) pendingTokenView.value = next;
+      return;
+    }
+    if (!isTokenSession(session)) return;
+    void setSessionTokenView(id, next);
   },
 });
 
@@ -4421,6 +4441,7 @@ watch(activeSessionId, (id) => {
   if (id) rememberTab(id);
   // Открыли настоящий диалог — намерение «токеновый новый диалог» больше не нужно.
   if (id) pendingTokenMode.value = false;
+  if (id) pendingTokenView.value = "values";
   if (id) pendingAliases.value = [];
   // Диалог сменился — забранная реплика возвращается в свою ленту.
   if (lifted.value && lifted.value.message.sessionId !== id) lifted.value = null;
@@ -4493,10 +4514,15 @@ function sessionTitle(text: string): string {
 async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): Promise<void> {
   const required = pendingTokenMode.value
     || (agent ? agentRequiresTokens(agent) : agentTokenOnly.value);
+  // Вид ленты, выбранный до создания записи: по умолчанию значения.
+  const view = pendingTokenView.value;
   pendingTokenMode.value = false;
+  pendingTokenView.value = "values";
   if (!required) return;
   try {
     await setSessionTokenMode(sessionId, true);
+    // Человек переключил «Показать токены» ещё в «Новом диалоге» — сохраняем.
+    if (view === "tokens") await setSessionTokenView(sessionId, "tokens");
   } catch {
     // Режим не критичен для отправки: значения всё равно уходят токенами.
   }

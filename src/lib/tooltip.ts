@@ -8,7 +8,7 @@ import type { Directive, DirectiveBinding } from "vue";
  * с `transform`/`backdrop-filter`/`overflow`. Поэтому подсказка рисуется
  * отдельным слоем в `body` (`position: fixed`, `#tip-layer`):
  *
- * - тач/перо: долгое нажатие 400 мс → показ + короткая вибрация;
+ * - тач/перо: долгое нажатие 550 мс → показ + короткая вибрация;
  *   сдвиг пальца > 10 px, pointerup/pointercancel — отмена;
  * - мышь: показ по наведению без задержки, скрытие по уходу;
  * - автозакрытие через 2.2 с, скрытие по scroll/resize;
@@ -19,12 +19,12 @@ import type { Directive, DirectiveBinding } from "vue";
  * - aria-label остаётся у самой кнопки (accessibility).
  */
 
-const LONG_PRESS_MS = 400;
+const LONG_PRESS_MS = 550;
 const VISIBLE_MS = 2200;
 const MOVE_TOLERANCE = 10;
 const EDGE = 8;
 const GAP = 8;
-const CLICK_GUARD_MS = 700;
+const CLICK_GUARD_MS = 350;
 
 type TipElement = HTMLElement & { __tipCleanup?: () => void };
 
