@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { highlightSegments, segmentsText } from "./highlight";
+import { highlightSegments, markChatHtml, segmentsText } from "./highlight";
 
 const restore = (token: string) => token.replace(/⟦вклад⟧/gu, "вклад ВТБ");
 
@@ -70,5 +70,60 @@ describe("highlightSegments", () => {
       "вклад ",
       "ВТБ",
     ]);
+  });
+});
+
+describe("highlightSegments: авто-токены и кандидаты", () => {
+  it("токен автоскрытия помечен auto", () => {
+    const parts = highlightSegments("⟦сумма1⟧", false, () => "", [], (name) => name === "сумма1");
+    expect(parts).toEqual([{ text: "⟦сумма1⟧", token: true, auto: true }]);
+  });
+
+  it("ручной токен auto не получает", () => {
+    const parts = highlightSegments("⟦вклад⟧ ⟦сумма1⟧", false, () => "", [], (name) => name === "сумма1");
+    expect(parts).toEqual([
+      { text: "⟦вклад⟧", token: true },
+      { text: " ", token: false },
+      { text: "⟦сумма1⟧", token: true, auto: true },
+    ]);
+  });
+
+  it("находка щита помечена candidate, а не offer", () => {
+    const parts = highlightSegments("перевёл 1200 ₽ вчера", false, () => "", [
+      { start: 8, end: 14, kind: "candidate" },
+    ]);
+    expect(parts).toEqual([
+      { text: "перевёл ", token: false },
+      { text: "1200 ₽", token: false, candidate: true },
+      { text: " вчера", token: false },
+    ]);
+  });
+
+  it("кандидат не перекрывает токен", () => {
+    const parts = highlightSegments("⟦сумма1⟧", false, () => "", [
+      { start: 0, end: 9, kind: "candidate" },
+    ]);
+    expect(parts).toEqual([{ text: "⟦сумма1⟧", token: true }]);
+  });
+
+  it("сумма текстов не меняется от новых пометок", () => {
+    const text = "о ⟦вклад⟧ 1200 ₽ и ещё";
+    const parts = highlightSegments(text, false, () => "", [{ start: 12, end: 19, kind: "candidate" }], () => true);
+    expect(segmentsText(parts)).toBe(text);
+  });
+});
+
+describe("markChatHtml: пометки", () => {
+  it("авто-токен получает класс is-auto", () => {
+    const html = markChatHtml("⟦сумма1⟧", false, () => "", [], (name) => name === "сумма1");
+    expect(html).toContain('class="md-token is-auto"');
+  });
+
+  it("ручной токен без is-auto, кандидат — md-candidate", () => {
+    const html = markChatHtml("⟦вклад⟧ 1200 ₽", false, () => "", [
+      { start: 9, end: 15, kind: "candidate" },
+    ]);
+    expect(html).toContain('class="md-token"');
+    expect(html).toContain('class="md-candidate"');
   });
 });

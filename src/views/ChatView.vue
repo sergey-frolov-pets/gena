@@ -208,7 +208,7 @@ import {
 import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
 import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
-import { highlightSegments, markChatHtml } from "@/lib/tokens/highlight";
+import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
 import { findOfferSpans } from "@/lib/tokens/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
 import { loadMorph } from "@/lib/tokens/morph/service";
@@ -308,6 +308,8 @@ function isTokenSession(session?: Session | null): boolean {
 // (решение Сергея 26.11.2026): в обычном чате подсказка не появляется,
 // текст уходит как есть.
 const privacyFindings = ref<Finding[]>([]);
+/** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
+const privacyFindText = ref("");
 const privacyMasked = ref(0);
 const privacyUndoText = ref<string | null>(null);
 /** Записи, созданные последним автоскрытием: откат снимает их одним пакетом. */
@@ -338,6 +340,7 @@ function schedulePrivacyCheck(text: string): void {
       privacyDismissed.value === text
     ) {
       privacyFindings.value = [];
+      privacyFindText.value = "";
       return;
     }
     const seq = ++privacyScanSeq;
@@ -345,6 +348,7 @@ function schedulePrivacyCheck(text: string): void {
       // Текст успел измениться — результат устарел.
       if (seq !== privacyScanSeq) return;
       privacyFindings.value = outcome.findings;
+      privacyFindText.value = text;
       privacyModelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
     });
   }, 250);
@@ -377,6 +381,7 @@ function resetPrivacyCheck(): void {
     privacyTimer = null;
   }
   privacyFindings.value = [];
+  privacyFindText.value = "";
   privacyMasked.value = 0;
   privacyUndoText.value = null;
   privacyAutoIds.value = [];
@@ -476,6 +481,7 @@ async function onPrivacyUndo(): Promise<void> {
 function onPrivacyDismiss(): void {
   privacyDismissed.value = draft.value;
   privacyFindings.value = [];
+  privacyFindText.value = "";
   privacyMasked.value = 0;
   privacyUndoText.value = null;
   privacyAutoIds.value = [];
@@ -537,6 +543,7 @@ function markedContent(text: string, messageId: string): string {
       return restoreValuesWithCase(raw, dialogTokenLookup);
     },
     offers,
+    isAutoToken,
   );
 }
 
@@ -891,6 +898,20 @@ const sessionEntries = computed(() => {
     return sessionId === null && pending.has(entry.id);
   });
 });
+
+/** Имена записей, созданных автоскрытием: в подсветке у них свой цвет. */
+const autoTokenNames = computed(() => {
+  const names = new Set<string>();
+  for (const entry of sessionEntries.value) {
+    if (entry.source === "auto") names.add(tokenNameKey(entry.name));
+  }
+  return names;
+});
+
+/** Токен поставлен программой, а не человеком. */
+function isAutoToken(name: string): boolean {
+  return autoTokenNames.value.has(tokenNameKey(name));
+}
 
 function dialogTokenLookup(name: string): string | undefined {
   const key = tokenNameKey(name);
@@ -2017,6 +2038,33 @@ const offerSpans = computed(() => {
   );
 });
 
+/**
+ * Находки щита ПД ещё открытым текстом: решение не принято, поэтому подсветка
+ * отдельная — человек видит, что именно предлагают скрыть.
+ */
+const candidateSpans = computed<MarkSpan[]>(() => {
+  // Находки живут на тексте, который сканировали. Человек продолжил печатать —
+  // позиции сдвинулись, и подсветка попала бы на чужие слова: до свежего
+  // результата кандидатов нет, панель всё равно ждёт новый скан.
+  if (privacyFindText.value !== draft.value) return [];
+  return privacyFindings.value.map((finding) => ({
+    start: finding.start,
+    end: finding.end,
+    kind: "candidate" as const,
+  }));
+});
+
+/** Всё, что подсвечиваем вторым слоем: значения справочника и находки щита. */
+const markSpans = computed<MarkSpan[]>(() => [
+  ...offerSpans.value.map((span) => ({
+    start: span.start,
+    end: span.end,
+    kind: "offer" as const,
+    name: span.name,
+  })),
+  ...candidateSpans.value,
+]);
+
 const highlightParts = computed(() => {
   formRevision.value;
   return isTokenSession(activeSession.value)
@@ -2024,7 +2072,8 @@ const highlightParts = computed(() => {
         draft.value,
         displayValues.value,
         (raw, name, index) => formAt(tokenForms, name, index) ?? restoreValuesWithCase(raw, dialogTokenLookup),
-        offerSpans.value,
+        markSpans.value,
+        isAutoToken,
       )
     : [];
 });
@@ -6629,7 +6678,12 @@ function onRateChange(event: Event): void {
               <span
                 v-for="(part, i) in highlightParts"
                 :key="i"
-                :class="{ 'is-token': part.token, 'is-offer': part.offer }"
+                :class="{
+                  'is-token': part.token,
+                  'is-offer': part.offer,
+                  'is-candidate': part.candidate,
+                  'is-auto': part.auto,
+                }"
                 >{{ part.text }}</span
               >
             </div>
@@ -7737,6 +7791,17 @@ function onRateChange(event: Event): void {
   background: var(--token-offer);
 }
 
+/* Токен поставило автоскрытие, а не человек. */
+.chat-panel__marks .is-token.is-auto {
+  background: var(--token-auto);
+}
+
+/* Находка щита ПД: пока не скрыта, стоит в тексте открытым значением. */
+.chat-panel__marks .is-candidate {
+  border-radius: 3px;
+  background: var(--token-candidate);
+}
+
 .chat-panel__input {
   position: relative;
   z-index: 1;
@@ -8264,6 +8329,16 @@ function onRateChange(event: Event): void {
 
 :deep(.md-offer) {
   background: var(--token-offer);
+}
+
+:deep(.md-candidate) {
+  border-radius: 3px;
+  box-decoration-break: clone;
+  background: var(--token-candidate);
+}
+
+:deep(.md-token.is-auto) {
+  background: var(--token-auto);
 }
 
 /* Панель кнопок токенов над полем — прозрачная: под ней видна лента,

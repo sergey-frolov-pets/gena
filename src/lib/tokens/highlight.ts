@@ -19,6 +19,20 @@ export interface HighlightSegment {
   token: boolean;
   /** Значение справочника ещё открытым текстом: его можно заменить или отклонить. */
   offer?: boolean;
+  /** Найденное моделью/правилами ПД: решение ещё не принято, подсветка отдельная. */
+  candidate?: boolean;
+  /** Токен создан автоскрытием (`source: "auto"`), а не человеком. */
+  auto?: boolean;
+}
+
+/** Кусок «значение в тексте»: справочник (`offer`) или находка щита (`candidate`). */
+export interface MarkSpan {
+  start: number;
+  end: number;
+  /** `candidate` — находка щита ПД, `offer` (по умолчанию) — значение справочника. */
+  kind?: "offer" | "candidate";
+  /** Имя записи справочника (у находки щита его нет). */
+  name?: string;
 }
 
 /**
@@ -29,27 +43,31 @@ export interface HighlightSegment {
  * среди одноимённых: расшифровка может зависеть от места («вклада ВТБ» в одном
  * месте и «вклад ВТБ» в другом), поэтому одной функции «токен → значение»
  * недостаточно. Сумма текстов всегда равна видимому тексту поля.
+ *
+ * `isAuto` отвечает, создан ли токен автоскрытием: такие подсвечиваем другим
+ * цветом, чтобы человек видел, что защиту поставила программа, а не он.
  */
 export function highlightSegments(
   tokenText: string,
   showValues: boolean,
   restore: (text: string, name: string, index: number) => string,
-  offers: readonly { start: number; end: number }[] = [],
+  marks: readonly MarkSpan[] = [],
+  isAuto?: (name: string) => boolean,
 ): HighlightSegment[] {
   const source = String(tokenText ?? "");
   const tokens = tokenSpans(source);
-  const marks: { start: number; end: number; token: boolean }[] = [];
-  for (const span of tokens) marks.push({ start: span.start, end: span.end, token: true });
-  for (const span of offers) {
+  const spans: { start: number; end: number; token: boolean; candidate: boolean }[] = [];
+  for (const span of tokens) spans.push({ start: span.start, end: span.end, token: true, candidate: false });
+  for (const span of marks) {
     if (span.end <= span.start) continue;
     if (tokens.some((token) => span.start < token.end && span.end > token.start)) continue;
-    marks.push({ start: span.start, end: span.end, token: false });
+    spans.push({ start: span.start, end: span.end, token: false, candidate: span.kind === "candidate" });
   }
-  marks.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token));
+  spans.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token));
   const segments: HighlightSegment[] = [];
   const counters = new Map<string, number>();
   let last = 0;
-  for (const span of marks) {
+  for (const span of spans) {
     if (span.start < last) {
       // Пересечение с уже подсвеченным: подсветка не должна наползать сама
       // на себя, поэтому кусок обрезаем по концу предыдущего.
@@ -61,14 +79,23 @@ export function highlightSegments(
     }
     const raw = source.slice(span.start, span.end);
     if (!span.token) {
-      if (raw) segments.push({ text: raw, token: false, offer: true });
+      if (raw) {
+        segments.push(
+          span.candidate
+            ? { text: raw, token: false, candidate: true }
+            : { text: raw, token: false, offer: true },
+        );
+      }
     } else {
       const name = normalizeTokenName(raw.slice(1, -1));
       const key = name.toLocaleLowerCase();
       const index = counters.get(key) ?? 0;
       counters.set(key, index + 1);
       const text = showValues ? String(restore(raw, name, index) ?? "") : raw;
-      if (text) segments.push({ text, token: true });
+      if (text) {
+        const auto = isAuto ? isAuto(name) === true : false;
+        segments.push(auto ? { text, token: true, auto: true } : { text, token: true });
+      }
     }
     last = span.end;
   }
@@ -101,20 +128,27 @@ export function markChatHtml(
   tokenText: string,
   showValues: boolean,
   restore: (raw: string, name: string, index: number) => string,
-  offers: readonly { start: number; end: number; name: string }[] = [],
+  spans: readonly MarkSpan[] = [],
+  isAuto?: (name: string) => boolean,
 ): string {
   const source = String(tokenText ?? "");
   const tokens = tokenSpans(source);
-  const marks: { start: number; end: number; token: boolean; name: string }[] = [];
+  const marks: { start: number; end: number; token: boolean; candidate: boolean; name: string }[] = [];
   for (const span of tokens) {
     const raw = source.slice(span.start, span.end);
     const name = normalizeTokenName(raw.slice(1, -1));
-    marks.push({ start: span.start, end: span.end, token: true, name });
+    marks.push({ start: span.start, end: span.end, token: true, candidate: false, name });
   }
-  for (const span of offers) {
+  for (const span of spans) {
     if (span.end <= span.start) continue;
     if (tokens.some((token) => span.start < token.end && span.end > token.start)) continue;
-    marks.push({ start: span.start, end: span.end, token: false, name: span.name });
+    marks.push({
+      start: span.start,
+      end: span.end,
+      token: false,
+      candidate: span.kind === "candidate",
+      name: span.kind === "candidate" ? "" : (span.name ?? source.slice(span.start, span.end)),
+    });
   }
   marks.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token));
   const counters = new Map<string, number>();
@@ -131,9 +165,10 @@ export function markChatHtml(
       counters.set(key, index + 1);
       text = String(restore(raw, span.name, index) ?? "");
     }
-    const klass = span.token ? "md-token" : "md-offer";
+    const classes = [span.token ? "md-token" : span.candidate ? "md-candidate" : "md-offer"];
+    if (span.token && isAuto && isAuto(span.name) === true) classes.push("is-auto");
     const name = escapeChat(span.name);
-    html += `<span class="${klass}" data-name="${name}" data-start="${span.start}" data-end="${span.end}">${escapeChat(text)}</span>`;
+    html += `<span class="${classes.join(" ")}" data-name="${name}" data-start="${span.start}" data-end="${span.end}">${escapeChat(text)}</span>`;
     last = span.end;
   }
   if (last < source.length) html += escapeChat(source.slice(last));

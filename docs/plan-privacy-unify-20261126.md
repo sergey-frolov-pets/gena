@@ -103,5 +103,10 @@ _План, 2026-11-26. Только план, код не менялся. Про
   `⟦имя⟧`; `onPrivacyUndo` возвращает текст и удаляет созданные записи, которых нет
   в истории диалога; новый диалог — через `noteSessionToken` (привязка при создании).
   Ошибка записи справочника текст не трогает.
-- **M4** (подсветка авто-токенов и кандидатов) — не начато: токены уже настоящие,
-  поэтому подсветка справочника работает; отдельный цвет для `source: "auto"` — следующий шаг.
+- **M4** — сделано: `HighlightSegment.auto` / `.candidate`, тип `MarkSpan`
+  (`kind: "offer" | "candidate"`), колбэк `isAuto` в `highlightSegments` и
+  `markChatHtml` (класс `md-token is-auto`). В `ChatView` — `autoTokenNames`
+  по `source: "auto"`, `candidateSpans` из `privacyFindings` (только на тексте,
+  который сканировали: `privacyFindText`), `markSpans` = offers + candidates.
+  CSS: `--token-auto` (синий) и `--token-candidate` (сиреневый), темы обе.
+  7 новых тестов в `highlight.test.ts`.
