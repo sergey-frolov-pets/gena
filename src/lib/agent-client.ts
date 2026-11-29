@@ -8,10 +8,10 @@
 
 import type { Agent, AgentSettings, Message } from "@/storage/types";
 import { sendModelFallback } from "./model-fallback";
-import { getTransport, type TransportEvents } from "./transports";
-import type { TransportAttachment } from "./transports/types";
-import type { CancelResult } from "./transports/types";
-import { trimHistory } from "./transports/history";
+import { getTransport, type TransportEvents } from "@/infrastructure/transports";
+import type { TransportAttachment } from "@/infrastructure/transports/types";
+import type { CancelResult } from "@/infrastructure/transports/types";
+import { trimHistory } from "@/infrastructure/transports/history";
 
 export interface AgentRequest {
   message: string;
@@ -35,8 +35,8 @@ export interface AgentResponse {
   usage?: unknown;
 }
 
-export { AgentClientError, type AgentClientErrorCode } from "./transports";
-export type { TransportAttachment } from "./transports/types";
+export { AgentClientError, type AgentClientErrorCode } from "@/infrastructure/transports";
+export type { TransportAttachment } from "@/infrastructure/transports/types";
 export { trimHistory };
 
 export interface SendOptions {

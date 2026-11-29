@@ -7,12 +7,14 @@
 
 import { AgentClientError } from "./client-error";
 import { toWireMessage, trimHistory } from "./history";
+import { NotSupportedError } from "@/domain/protocol";
 import { HTTP_CAPABILITIES } from "./capabilities";
 import type { AgentTransport, TransportEvents, TransportRequest } from "./types";
 
 export const httpJsonTransport: AgentTransport = {
   capabilities: HTTP_CAPABILITIES,
   async send(req: TransportRequest, _ev: TransportEvents): Promise<{ reply: string }> {
+    if (req.media?.length) throw new NotSupportedError("http_json", "media");
     const agent = req.agent;
     if (!agent.address) {
       throw new AgentClientError("agent address is not set", undefined, "no_address");

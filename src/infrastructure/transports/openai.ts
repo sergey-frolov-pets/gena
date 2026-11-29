@@ -11,6 +11,7 @@
 
 import { newId } from "@/lib/id";
 import type { OpenAIConfig } from "@/storage/types";
+import { NotSupportedError } from "@/domain/protocol";
 import { OPENAI_CAPABILITIES } from "./capabilities";
 import { AgentClientError } from "./client-error";
 import {
@@ -160,6 +161,9 @@ export async function readSseStream(
 export const openaiTransport: AgentTransport = {
   capabilities: OPENAI_CAPABILITIES,
   async send(req: TransportRequest, ev: TransportEvents): Promise<{ reply: string }> {
+    if (req.media?.length) {
+      throw new NotSupportedError(req.agent.protocol ?? "openai", "media");
+    }
     const agent = req.agent;
     if (!agent.address) {
       throw new AgentClientError("agent address is not set", undefined, "no_address");

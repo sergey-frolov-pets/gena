@@ -6,6 +6,7 @@
  */
 
 import type { Agent, Message } from "@/storage/types";
+import type { TransportCapabilities } from "@/domain/protocol";
 
 /** Запрос к агенту. `fetchImpl` нужен только для тестов (по умолчанию глобальный fetch). */
 export interface TransportRequest {
@@ -106,16 +107,8 @@ export interface TransportEvents {
   onLinkState?: (state: "reconnecting" | "restored") => void;
 }
 
-/** Что умеет протокол. UI спрашивает таблицу, а не сравнивает строку протокола. */
-export interface TransportCapabilities {
-  media: boolean;
-  stream: boolean;
-  resume: boolean;
-  cancel: boolean;
-  tools: boolean;
-  /** Прямой разговор с моделью, а не с агентом. */
-  llm: boolean;
-}
+/** Что умеет протокол — таблица живёт в `@/domain/protocol`. */
+export type { TransportCapabilities } from "@/domain/protocol";
 
 export interface AgentTransport {
   capabilities: TransportCapabilities;

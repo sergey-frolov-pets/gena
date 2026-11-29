@@ -11,9 +11,9 @@ import type { Agent, ModelMixConfig, ModelPoolConfig, PoolModel } from "@/storag
 import { toCount } from "@/storage/types";
 import type { Message } from "@/storage/types";
 import { canCall, recordCall } from "@/storage/usage";
-import { AgentClientError } from "./transports/client-error";
-import { openaiTransport } from "./transports/openai";
-import type { TransportEvents } from "./transports/types";
+import { AgentClientError } from "@/infrastructure/transports/client-error";
+import { openaiTransport } from "@/infrastructure/transports/openai";
+import type { TransportEvents } from "@/infrastructure/transports/types";
 
 export interface ModelSlot {
   /** Ключ дневного счётчика. У OpenAI-провайдера совпадает с id агента. */

@@ -150,7 +150,7 @@ import {
 import { readQueued, toPersisted, type RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
 import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
-import { capabilitiesOf } from "@/lib/transports";
+import { capabilitiesOf } from "@/infrastructure/transports";
 import { isBusySession as isSessionBusy, liveSessionCount, pickRunnable } from "@/lib/turn-queue";
 import { useSessionTabs } from "@/composables/useSessionTabs";
 import { tabAfterClose } from "@/domain/turn/tabs";
