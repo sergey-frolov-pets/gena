@@ -38,16 +38,14 @@ import {
 import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
 import { collectTags } from "@/lib/session-tags";
-import { composerFieldHeight, isSendKey } from "@/lib/composer";
+import { isSendKey } from "@/lib/composer";
 import { clampShiftX } from "@/lib/popover-clamp";
+import { composerButtonsSignature } from "@/lib/composerLayout";
 import {
-  COMPOSER_LAYOUTS,
-  COMPOSER_SIDE_GAPS,
-  composerButtonsSignature,
-  layoutForLines,
-  resolveComposerLayout,
-  type ComposerLayout,
-} from "@/lib/composerLayout";
+  COMPOSER_MANUAL_MAX,
+  COMPOSER_MANUAL_MIN,
+  useComposer,
+} from "@/ui/composables/useComposer";
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
@@ -1184,7 +1182,7 @@ async function commitDialogName(name: string, source: string): Promise<string | 
  * Замер высоты поля на мгновение обнуляет textarea. Событие select в этот
  * момент видит пустое выделение и закрывало плашку, которую только что открыли.
  */
-let measuringComposer = false;
+/** Флаг замера живёт в useComposer; здесь только чтение. */
 /** Палец ещё на поле: пустое выделение в начале жеста — не тап и не сброс плашки. */
 let composerPointerDown = false;
 
@@ -1201,7 +1199,7 @@ function onComposerPointerUp(): void {
 function onComposerSelect(): void {
   // Вхождение выбрано программно стрелкой плашки — серию не сбрасываем.
   // Замер высоты тоже двигает выделение сам и не должен закрывать плашку.
-  if (occurrencePicking || measuringComposer) return;
+  if (occurrencePicking || composerMeasuring.value) return;
   if (!isTokenSession(activeSession.value)) {
     clearSelection();
     finishOccurrences();
@@ -1554,7 +1552,7 @@ function hideTokenPicks(): void {
 
 /** Перетаскивание выделения мышью/пальцем: поле ввода или лента сообщений. */
 function onDocSelectionChange(): void {
-  if (measuringComposer) return;
+  if (composerMeasuring.value) return;
   const el = composerEl.value;
   if (el && document.activeElement === el) {
     onComposerSelectSoon();
@@ -2381,25 +2379,9 @@ const highlightParts = computed(() => {
       )
     : [];
 });
-/** Прокрутка поля: подложка едет вместе с текстом. */
-const marksScroll = ref({ left: 0, top: 0 });
-/**
- * Ширина полосы прокрутки поля: у подложки своей полосы нет, и без этого
- * запаса текст в ней переносится позже, чем в поле.
- */
-const marksGutter = ref(0);
-
 /** Поле прокрутилось: подложку ставим на место. */
 function onComposerScroll(): void {
   syncMarksScroll();
-}
-
-/** Запомнить, сколько места съедает полоса прокрутки поля. */
-function measureMarksGutter(): void {
-  const el = composerEl.value;
-  if (!el) return;
-  const gutter = Math.max(0, el.offsetWidth - el.clientWidth);
-  if (gutter !== marksGutter.value) marksGutter.value = gutter;
 }
 
 /* ── Тап по полю: токен ⇄ значение прямо в поле ввода ─────────────────── */
@@ -2679,68 +2661,30 @@ let composerWidth = 0;
 /** Переход в справочник из панели защищённого режима. */
 const emit = defineEmits<{ (e: "open-tokens"): void; (e: "open-about"): void }>();
 
-const composerEl = ref<HTMLTextAreaElement | null>(null);
-/** Контейнер композера: его ширина не зависит от раскладки кнопок. */
-const composerBoxEl = ref<HTMLElement | null>(null);
-/** Замеренная ширина боковых групп по раскладкам; null — ещё не мерили. */
-const composerSideWidths = ref<Record<ComposerLayout, number> | null>(null);
-/** Ключ набора кнопок — по нему сбрасываем кеш ширин боковых групп. */
-const composerSideWidthsKey = ref("");
-/** Ширина полосы прокрутки поля (стабильна при `scrollbar-gutter: stable`). */
-const composerGutter = ref<number | null>(null);
-/** Последний warn об обрезанном верхе — чтобы не спамить в консоль на каждый символ. */
-const lastGrowWarn = ref(0);
-/** Сколько строк занимает текст. Высота шагает ровно на одну строку за раз. */
-const composerLines = ref(1);
-/** Ширина поля на последнем замере: по ней видно, что переносы надо пересчитать. */
-const composerMeasureWidth = ref(0);
-/** line-height и padding последнего замера — чтобы ручная высота переводилась в строки. */
-const composerLineHeight = ref(20);
-const composerPad = ref(12);
-/** Ручная высота поля ввода в пикселях; null — авторасчёт по строкам. */
-const composerManualHeight = ref<number | null>(null);
-/**
- * «Свернуть» не прячет поле: текст остаётся, видно одну строку, остальное в прокрутке.
- * Снимается ручкой или когда текста снова хватает на одну строку.
- */
-const composerCollapsed = ref(false);
-/** Границы ручного растяжения: одна строка и примерно 14 строк. */
-const COMPOSER_MANUAL_MIN = 38;
-const COMPOSER_MANUAL_MAX = 360;
-/** С этой высоты у колонок появляются «Очистить» и «Свернуть». */
-const COMPOSER_TOP_BUTTON_LINES = 4;
-/**
- * «Свернуть» нужно только на предельной высоте: ниже четырёх строк в поле
- * и так видно всё. Правило Сергея 26.11.2026.
- */
-const COMPOSER_COLLAPSE_LINES = 4;
-
-
-/** Сколько строк видно сейчас, а не сколько их в тексте. */
-const composerShownLines = computed(() => {
-  if (composerCollapsed.value) return 1;
-  if (composerManualHeight.value !== null) {
-    const line = composerLineHeight.value > 0 ? composerLineHeight.value : 20;
-    const content = Math.max(0, composerManualHeight.value - composerPad.value);
-    return Math.max(1, Math.round(content / line));
-  }
-  return composerLines.value;
+const {
+  el: composerEl,
+  boxEl: composerBoxEl,
+  sideWidths: composerSideWidths,
+  manualHeight: composerManualHeight,
+  collapsed: composerCollapsed,
+  isMeasuring: composerMeasuring,
+  marksScroll,
+  marksGutter,
+  tall: composerTall,
+  collapsible: composerCollapsible,
+  layout: composerLayout,
+  autoGrow,
+  syncMarksScroll,
+} = useComposer({
+  buttonsKey: () =>
+    composerButtonsSignature({
+      dictation: dictationAvailable.value,
+      quick: quickReplies.value.length > 0,
+      sending: busy.value,
+      tall: composerTall.value,
+      collapsible: composerCollapsible.value,
+    }),
 });
-/** «Очистить» — верх левой колонки, с четырёх строк. */
-const composerTall = computed(() => composerShownLines.value >= COMPOSER_TOP_BUTTON_LINES);
-/** «Свернуть» — только с четырёх строк, то есть на предельной высоте поля. */
-const composerCollapsible = computed(
-  () => composerShownLines.value >= COMPOSER_COLLAPSE_LINES,
-);
-
-/**
- * Раскладка кнопок вокруг поля (правило Сергея 27.11.2026): одна и две строки —
- * кнопки в ряд, как в однострочном поле; с трёх строк — столбцы кнопок слева
- * и справа; с четырёх сверху добавляются «Очистить» и «Свернуть».
- */
-const composerLayout = computed<ComposerLayout>(() =>
-  layoutForLines(composerShownLines.value),
-);
 /** Шит истории диалогов (как в AiChatPanel). */
 const historyOpen = ref(false);
 /** Серверы Gena и серверные сессии: кнопка «＋» в шапке. */
@@ -3898,223 +3842,6 @@ watch([messages, liveStreaming, liveTyping], () => settleToBottom(), { flush: "p
  * текст ещё помещается целиком, лишняя строка не нужна. Высоту на время
  * проверки меняем, окончательную ставит autoGrow.
  */
-/**
- * Скрытое зеркало поля ввода.
- *
- * Раньше высоту мерили на самом поле: на миг ставили height: 0, читали
- * scrollHeight и возвращали высоту. При наборе у конца строки это видно как
- * мерцание. Зеркало живёт вне раскладки, поэтому видимое поле не меняется
- * вовсе — высота ставится один раз, уже посчитанной.
- */
-let composerMirror: HTMLTextAreaElement | null = null;
-
-/** Свойства, от которых зависит перенос строк и высота строки. */
-const MIRROR_STYLE_KEYS = [
-  "fontFamily",
-  "fontSize",
-  "fontWeight",
-  "fontStyle",
-  "fontVariant",
-  "letterSpacing",
-  "wordSpacing",
-  "textTransform",
-  "lineHeight",
-  "textIndent",
-  "whiteSpace",
-  "overflowWrap",
-  "wordBreak",
-  "boxSizing",
-  "paddingTop",
-  "paddingRight",
-  "paddingBottom",
-  "paddingLeft",
-  "borderTopWidth",
-  "borderRightWidth",
-  "borderBottomWidth",
-  "borderLeftWidth",
-] as const;
-
-function composerMirrorEl(): HTMLTextAreaElement {
-  if (composerMirror?.isConnected) return composerMirror;
-  const mirror = document.createElement("textarea");
-  mirror.setAttribute("aria-hidden", "true");
-  mirror.tabIndex = -1;
-  mirror.readOnly = true;
-  const box = mirror.style;
-  box.position = "fixed";
-  box.top = "-10000px";
-  box.left = "-10000px";
-  box.zIndex = "-1";
-  box.visibility = "hidden";
-  box.pointerEvents = "none";
-  box.minHeight = "0";
-  box.height = "0";
-  box.overflow = "hidden";
-  box.resize = "none";
-  box.background = "transparent";
-  box.color = "transparent";
-  document.body.appendChild(mirror);
-  composerMirror = mirror;
-  return mirror;
-}
-
-/** Высота текста без padding — замер по зеркалу той же ширины. */
-function measureComposerContent(
-  el: HTMLTextAreaElement,
-  width: number,
-  padding: number,
-): number {
-  const mirror = composerMirrorEl();
-  const live = window.getComputedStyle(el) as unknown as Record<string, string>;
-  const copy = mirror.style as unknown as Record<string, string>;
-  for (const key of MIRROR_STYLE_KEYS) {
-    const value = live[key];
-    if (value !== undefined) copy[key] = value;
-  }
-  mirror.style.height = "0px";
-  mirror.style.width = Math.max(1, width || el.offsetWidth || 1) + "px";
-  mirror.value = el.value;
-  return Math.max(0, mirror.scrollHeight - padding);
-}
-
-/**
- * Ширина боковых групп кнопок для каждой раскладки.
- *
- * Кнопки имеют фиксированный размер в px и не зависят от ширины окна, поэтому
- * замер достаточно сделать один раз. На время замера контейнеру временно
- * присваивается класс каждой раскладки — на ширине контейнера это не отражается
- * (в отличие от поля), и цикл пересчётов не возникает.
- */
-function measureComposerSideWidths(): Record<ComposerLayout, number> | null {
-  const box = composerBoxEl.value;
-  if (!box) return null;
-  const lead = box.querySelector<HTMLElement>(".chat-panel__composer-lead");
-  const actions = box.querySelector<HTMLElement>(".chat-panel__composer-actions");
-  if (!lead || !actions) return null;
-  const classes = ["is-buttons-row", "is-buttons-column"];
-  const widths = {} as Record<ComposerLayout, number>;
-  for (const layout of COMPOSER_LAYOUTS) {
-    box.classList.remove(...classes);
-    box.classList.add(`is-buttons-${layout}`);
-    widths[layout] = lead.offsetWidth + actions.offsetWidth;
-  }
-  box.classList.remove(...classes);
-  box.classList.add(`is-buttons-${composerLayout.value}`);
-  composerSideWidths.value = widths;
-  return widths;
-}
-
-async function autoGrow(): Promise<void> {  await nextTick();
-  const el = composerEl.value;
-  if (!el) return;
-  // Замер на мгновение схлопывает поле. Без флага событие select видело пустое
-  // выделение и тут же закрывало плашку добавления токена.
-  measuringComposer = true;
-  const selectionStart = el.selectionStart;
-  const selectionEnd = el.selectionEnd;
-  const style = window.getComputedStyle(el);
-  const padding =
-    (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-  // "normal" в computed style — считаем от размера шрифта (line-height 1.4 в CSS).
-  const lineHeight =
-    parseFloat(style.lineHeight) || Math.round((parseFloat(style.fontSize) || 14.4) * 1.4);
-  // Ширину поля для замера берём из стабильной ширины контейнера, а не из
-  // текущей ширины самого поля: раскладка (и ширина поля) зависит от числа
-  // строк, поэтому замер по текущей ширине зацикливался (см. resolveComposerLayout).
-  const box = composerBoxEl.value;
-  const boxStyle = box ? window.getComputedStyle(box) : null;
-  const boxContentWidth = box
-    ? box.clientWidth -
-      (parseFloat(boxStyle!.paddingLeft) || 0) -
-      (parseFloat(boxStyle!.paddingRight) || 0)
-    : 0;
-  // Набор кнопок мог измениться (микрофон/молния появились, send↔stop 36↔30 px) —
-  // сбрасываем кеш ширин боковых групп по сигнатуре.
-  const buttonsKey = composerButtonsSignature({
-    dictation: dictationAvailable.value,
-    quick: quickReplies.value.length > 0,
-    sending: busy.value,
-    tall: composerTall.value,
-    collapsible: composerCollapsible.value,
-  });
-  if (buttonsKey !== composerSideWidthsKey.value) {
-    composerSideWidthsKey.value = buttonsKey;
-    composerSideWidths.value = null;
-  }
-  const sideWidth =
-    composerSideWidths.value ??
-    measureComposerSideWidths() ?? { row: 0, pair: 0, column: 0 };
-  // Полоса прокрутки сужает контентную ширину поля — вычитаем её из ширины
-  // замера. При scrollbar-gutter: stable резерв постоянен на любой высоте.
-  if (composerGutter.value === null) {
-    composerGutter.value = Math.max(0, el.offsetWidth - el.clientWidth);
-  }
-
-  let lines: number;
-  if (composerCollapsed.value) {
-    lines = 1;
-  } else if (composerManualHeight.value !== null) {
-    // Ручная высота: строки считаем от самой высоты, как composerShownLines.
-    const content = Math.max(0, composerManualHeight.value - padding);
-    lines = Math.max(1, Math.round(content / (lineHeight > 0 ? lineHeight : 20)));
-  } else {
-    lines = resolveComposerLayout(
-      {
-        boxContentWidth,
-        gaps: COMPOSER_SIDE_GAPS,
-        sideWidth,
-        lineHeight,
-        gutter: composerGutter.value ?? 0,
-      },
-      (fieldWidth) => measureComposerContent(el, fieldWidth, padding),
-    ).lines;
-  }
-
-  // Текст снова в одну строку — свёрнутое состояние больше не нужно.
-  if (composerCollapsed.value && lines <= 1) composerCollapsed.value = false;
-  composerLines.value = lines;
-  composerLineHeight.value = lineHeight;
-  composerPad.value = padding;
-  composerMeasureWidth.value = boxContentWidth;
-  const shown = composerShownLines.value;
-  const height =
-    !composerCollapsed.value && composerManualHeight.value !== null
-      ? composerManualHeight.value
-      : composerFieldHeight(shown, lineHeight, padding);
-  const nextHeight = height + "px";
-  if (el.style.height !== nextHeight) el.style.height = nextHeight;
-  if (import.meta.env.DEV && el.scrollHeight > el.clientHeight + 1) {
-    const now = performance.now();
-    if (now - lastGrowWarn.value > 500) {
-      lastGrowWarn.value = now;
-      console.warn("[composer] height < scrollHeight", {
-        clientHeight: el.clientHeight,
-        scrollHeight: el.scrollHeight,
-        lines,
-        layout: composerLayout.value,
-        gutter: composerGutter.value,
-      });
-    }
-  }
-  if (document.activeElement === el && selectionStart !== null && selectionEnd !== null) {
-    try {
-      el.setSelectionRange(selectionStart, selectionEnd);
-    } catch {
-      // Поле уже не в фокусе — ничего страшного.
-    }
-  }
-  measuringComposer = false;
-  // Поле стало ниже — подложка подсветки едет за текстом. Прокрутка при этом
-  // остаётся прежней, и подсветка «отставала» от текста: пересчитываем её.
-  syncMarksScroll();
-}
-
-/** Прокрутка поля → смещение подложки подсветки (и запас под полосу). */
-function syncMarksScroll(): void {
-  const el = composerEl.value;
-  marksScroll.value = { left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
-  measureMarksGutter();
-}
 watch(draft, () => {
   saveDraftSoon();
   if (draftFromField) {
@@ -6149,7 +5876,7 @@ onMounted(() => {
   if (typeof ResizeObserver !== "undefined" && composerBoxEl.value) {
     composerObserver = new ResizeObserver(() => {
       const box = composerBoxEl.value;
-      if (!box || measuringComposer) return;
+      if (!box || composerMeasuring.value) return;
       const boxWidth = box.clientWidth;
       if (boxWidth === composerWidth) return;
       composerWidth = boxWidth;
