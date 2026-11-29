@@ -2751,6 +2751,8 @@ const mdSaved = ref(false);
 const mdMenuOpen = ref(false);
 /** Размышления и вызовы инструментов в файл: каждый раз стартуем с «выкл». */
 const mdWithThoughts = ref(false);
+/** Само меню — нужно, чтобы при открытии подвинуть его внутрь экрана. */
+const mdMenuEl = ref<HTMLElement | null>(null);
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
 /** Изображения, готовые к отправке (полный data-URL живёт только в памяти). */
@@ -2998,6 +3000,24 @@ function toggleMdMenu(): void {
   agentMenuOpen.value = false;
   // Каждый раз без размышлений: выбор не запоминаем.
   mdWithThoughts.value = false;
+  void nextTick(clampMdMenu);
+}
+
+/**
+ * Меню висит на `right: 0` от кнопки. На узком экране кнопка стоит не у правого
+ * края — меню (240px) уезжает за границу слева/справа. Сдвигаем внутрь отступом.
+ */
+function clampMdMenu(): void {
+  const el = mdMenuEl.value;
+  if (!el) return;
+  el.style.marginLeft = "0px";
+  const r = el.getBoundingClientRect();
+  const pad = 8;
+  const vw = window.innerWidth || document.documentElement.clientWidth;
+  let dx = 0;
+  if (r.right > vw - pad) dx = vw - pad - r.right;
+  if (r.left + dx < pad) dx = pad - r.left;
+  el.style.marginLeft = `${Math.round(dx)}px`;
 }
 
 /** Агент сессии: следующие ответы и стандартные сообщения — от него. */
@@ -6000,6 +6020,8 @@ function syncViewport(): void {
   void nextTick(updateJumpHints);
   if (fieldPick.value) void placeFieldPick();
   if (chatPick.value) void placeChatPick();
+  // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
+  if (mdMenuOpen.value) clampMdMenu();
 }
 
 onMounted(() => {
@@ -6281,6 +6303,7 @@ function onRateChange(event: Event): void {
       </button>
       <div
         v-if="mdMenuOpen"
+        ref="mdMenuEl"
         class="chat-panel__md-menu"
         role="group"
         :aria-label="t('chat.saveMd')"
@@ -9417,7 +9440,7 @@ function onRateChange(event: Event): void {
   flex-direction: column;
   gap: 6px;
   min-width: 240px;
-  max-width: min(300px, 80vw);
+  max-width: min(300px, calc(100vw - 16px));
   padding: 8px;
   background: var(--panel);
   border: 1px solid var(--border);
