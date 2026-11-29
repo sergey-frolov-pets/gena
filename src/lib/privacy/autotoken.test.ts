@@ -28,13 +28,13 @@ function entry(name: string, value: string, type?: TokenEntry["type"]): TokenEnt
 }
 
 describe("privacy/autotoken", () => {
-  it("сумма становится настоящим токеном ⟦сумма⟧", () => {
+  it("сумма становится настоящим токеном ⟦сумма1⟧", () => {
     const text = "Вклад 1 200 000 ₽ до пятницы";
     const plan = planAutoTokens(text, [at(text, "money", "1 200 000 ₽")], null, []);
-    expect(plan.text).toBe("Вклад ⟦сумма⟧ до пятницы");
+    expect(plan.text).toBe("Вклад ⟦сумма1⟧ до пятницы");
     expect(plan.hidden).toBe(1);
     expect(plan.create).toEqual([
-      { name: "сумма", value: "1 200 000 ₽", type: "amount", confidence: 0.8 },
+      { name: "сумма1", value: "1 200 000 ₽", type: "amount", confidence: 0.8 },
     ]);
   });
 
@@ -46,7 +46,7 @@ describe("privacy/autotoken", () => {
       null,
       [],
     );
-    expect(plan.text).toBe("⟦сумма⟧ и ещё ⟦сумма⟧");
+    expect(plan.text).toBe("⟦сумма1⟧ и ещё ⟦сумма1⟧");
     expect(plan.create).toHaveLength(1);
     expect(plan.hidden).toBe(2);
   });
@@ -77,7 +77,7 @@ describe("privacy/autotoken", () => {
       new Set<FindingType>(["money"]),
       [],
     );
-    expect(plan.text).toBe("Иван, ⟦сумма⟧");
+    expect(plan.text).toBe("Иван, ⟦сумма1⟧");
     expect(plan.create.map((item) => item.type)).toEqual(["amount"]);
   });
 
@@ -89,7 +89,7 @@ describe("privacy/autotoken", () => {
       null,
       [],
     );
-    expect(plan.text).toBe("⟦сумма⟧ и ⟦сумма⟧");
+    expect(plan.text).toBe("⟦сумма⟧ и ⟦сумма1⟧");
     expect(plan.create).toHaveLength(1);
   });
 
@@ -101,7 +101,7 @@ describe("privacy/autotoken", () => {
       null,
       [],
     );
-    expect(plan.text).toBe("⟦телефон⟧");
+    expect(plan.text).toBe("⟦телефон1⟧");
     expect(plan.hidden).toBe(1);
   });
 
@@ -112,9 +112,11 @@ describe("privacy/autotoken", () => {
     expect(valueKey("")).toBe("");
   });
 
-  it("имя для авто-токена идёт от подписи типа", () => {
-    expect(autoTokenName("card", [])).toBe("карта");
+  it("имя для авто-токена всегда с номером, начиная с 1", () => {
+    expect(autoTokenName("card", [])).toBe("карта1");
     expect(autoTokenName("card", ["карта"])).toBe("карта1");
     expect(autoTokenName("card", ["карта", "карта1"])).toBe("карта2");
+    // Свободный младший номер важнее максимального: «карта2» занята — берём «карта1».
+    expect(autoTokenName("card", ["карта2"])).toBe("карта1");
   });
 });

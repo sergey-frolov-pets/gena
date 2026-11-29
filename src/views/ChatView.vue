@@ -328,6 +328,8 @@ const privacyUndoText = ref<string | null>(null);
 /** Записи, созданные последним автоскрытием: откат снимает их одним пакетом. */
 const privacyAutoIds = ref<string[]>([]);
 const privacyDismissed = ref<string | null>(null);
+/** Панель открыта, пока не нажали ×: «Скрыть» и «Вернуть текст» её не сворачивают. */
+const privacyPanelOpen = ref(false);
 let privacyTimer: ReturnType<typeof setTimeout> | null = null;
 let privacyMasking = false;
 
@@ -368,6 +370,8 @@ function schedulePrivacyCheck(text: string): void {
       if (seq !== privacyScanSeq) return;
       privacyFindings.value = findings;
       privacyFindText.value = text;
+      // Нашли что скрыть — панель открывается и дальше держится сама.
+      if (findings.length) privacyPanelOpen.value = true;
       privacyModelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
     });
   }, 250);
@@ -399,12 +403,15 @@ function resetPrivacyCheck(): void {
     clearTimeout(privacyTimer);
     privacyTimer = null;
   }
+  // Ответ скана, запущенного до сброса, больше не нужен.
+  privacyScanSeq += 1;
   privacyFindings.value = [];
   privacyFindText.value = "";
   privacyMasked.value = 0;
   privacyUndoText.value = null;
   privacyAutoIds.value = [];
   privacyDismissed.value = null;
+  privacyPanelOpen.value = false;
 }
 
 /**
@@ -447,6 +454,21 @@ const privacyAutoTokens = computed(() =>
 );
 
 /**
+ * Панель открыта, пока не нажали «×», и в ней есть что показать: находки,
+ * итог последнего скрытия или авто-токены с «Вернуть текст». Действия внутри
+ * панели её не закрывают — иначе после первого «Скрыть» пропадали бы
+ * остальные варианты.
+ */
+const privacyPanelVisible = computed(
+  () =>
+    isTokenSession(activeSession.value) &&
+    privacyPanelOpen.value &&
+    (privacyFindings.value.length > 0 ||
+      privacyMasked.value > 0 ||
+      privacyAutoTokens.value.length > 0),
+);
+
+/**
  * Вернуть значение авто-токена в черновик. Запись удаляется только если
  * токена нет в отправленной истории — иначе прошлые сообщения перестанут
  * раскрываться.
@@ -454,10 +476,15 @@ const privacyAutoTokens = computed(() =>
 async function onPrivacyReturnToken(id: string): Promise<void> {
   const entry = tokenEntries.value.find((item) => item.id === id);
   if (!entry) return;
+  privacyPanelOpen.value = true;
   const result = restoreTokenValue(draft.value, entry.name, entry.value);
   if (result.hits) {
     privacyMasking = true;
     draft.value = result.text;
+    // Если в черновике больше нет авто-токенов, статус «Скрыто: N» больше не врёт.
+    const autoNames = new Set(privacyAutoTokens.value.map((item) => tokenNameKey(item.name)));
+    const stillHidden = parseTokens(draft.value).some((token) => autoNames.has(tokenNameKey(token.name)));
+    if (!stillHidden) privacyMasked.value = 0;
     void nextTick(() => {
       privacyMasking = false;
       void autoGrow();
@@ -560,6 +587,7 @@ async function applyPrivacyMask(
     tokenEntries.value.map((entry) => entry.name),
   );
   if (!plan.hidden) return;
+  privacyPanelOpen.value = true;
 
   const before = draft.value;
   let created: TokenEntry[] = [];
@@ -606,6 +634,7 @@ async function applyPrivacyMask(
 async function onPrivacyUndo(): Promise<void> {
   const previous = privacyUndoText.value;
   if (previous === null) return;
+  privacyPanelOpen.value = true;
   const created = privacyAutoIds.value;
   privacyAutoIds.value = [];
   privacyMasking = true;
@@ -643,11 +672,18 @@ function onPrivacyTypes(types: FindingType[] | null): void {
 
 function onPrivacyDismiss(): void {
   privacyDismissed.value = draft.value;
+  if (privacyTimer) {
+    clearTimeout(privacyTimer);
+    privacyTimer = null;
+  }
+  // Скан, запущенный до «×», не должен открыть панель заново.
+  privacyScanSeq += 1;
   privacyFindings.value = [];
   privacyFindText.value = "";
   privacyMasked.value = 0;
   privacyUndoText.value = null;
   privacyAutoIds.value = [];
+  privacyPanelOpen.value = false;
 }
 
 /** Справочник нужен движку подстановки: читаем его до первого решения. */
@@ -6875,7 +6911,7 @@ function onRateChange(event: Event): void {
           @change="onFilesPicked"
         />
         <PrivacyCheckPanel
-          v-if="isTokenSession(activeSession) && (privacyFindings.length || privacyMasked)"
+          v-if="privacyPanelVisible"
           :findings="privacyFindings"
           :masked="privacyMasked"
           :auto-tokens="privacyAutoTokens"

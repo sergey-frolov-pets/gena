@@ -3,7 +3,7 @@
  *
  * Раньше «Скрыть» вставлял в текст `[сумма]` — просто текст. Значение
  * пропадало: ни показать, ни подсветить, ни вернуть. Здесь находка
- * превращается в обычный токен справочника `⟦сумма⟧`, который записывается
+ * превращается в обычный токен справочника `⟦сумма1⟧`, который записывается
  * записью с `source: "auto"`. Дальше всё работает общим кодом: показ значений
  * (`restoreValues`), подсветка (`highlight`), отправка (`outgoing`).
  *
@@ -14,7 +14,6 @@
 import type { Finding, FindingType } from "./detect";
 import { MASK_LABEL } from "./mask";
 import { formatToken, parseTokens, tokenNameKey } from "@/lib/tokens/format";
-import { nextBaseName } from "@/lib/tokens/name-bases";
 import type { TokenEntry } from "@/lib/tokens/registry";
 import type { TokenType } from "@/storage/types";
 
@@ -49,19 +48,17 @@ export function valueKey(raw: string): string {
 }
 
 /**
- * Следующее имя для авто-токена: основа без номера, если она свободна,
- * иначе «сумма2», «сумма3» — с учётом всех имён справочника.
+ * Имя для авто-токена: всегда с номером, начиная с 1 — «сумма1», «телефон1»,
+ * «имя1». Даже единственное вхождение получает номер. Номер берётся
+ * наименьший свободный: если «имя1» уже занято, будет «имя2». Старые
+ * записи без номера («сумма») номер не занимают.
  */
 export function autoTokenName(kind: FindingType, taken: readonly string[]): string {
   const base = MASK_LABEL[kind];
   const used = new Set(taken.map((name) => tokenNameKey(name)));
-  let name = base;
-  let guard = 0;
-  while (used.has(tokenNameKey(name)) && guard < 200) {
-    name = nextBaseName(base, [...taken, name]);
-    guard += 1;
-  }
-  return name;
+  let n = 1;
+  while (used.has(tokenNameKey(`${base}${n}`)) && n < 1000) n += 1;
+  return `${base}${n}`;
 }
 
 export interface PlannedToken {
@@ -83,10 +80,6 @@ export interface AutoTokenPlan {
 }
 
 /** Спаны уже стоящих в тексте токенов: находка внутри них не наша. */
-function tokenSpans(text: string): Array<{ start: number; end: number }> {
-  return parseTokens(text).map((token) => ({ start: token.start, end: token.end }));
-}
-
 function overlaps(
   span: { start: number; end: number },
   spans: ReadonlyArray<{ start: number; end: number }>,
@@ -114,14 +107,17 @@ export function planAutoTokens(
     .filter((finding) => finding.end > finding.start)
     .sort((a, b) => a.start - b.start);
 
-  const existingTokens = tokenSpans(source);
+  const textTokens = parseTokens(source);
+  const existingTokens = textTokens.map((token) => ({ start: token.start, end: token.end }));
   const byValue = new Map<string, string>();
   for (const entry of entries) {
     const key = valueKey(entry.value);
     if (key && !byValue.has(key)) byValue.set(key, entry.name);
   }
 
-  const names = [...taken];
+  // Имена токенов, уже стоящих в тексте, тоже заняты: иначе новый авто-токен
+  // мог бы получить то же имя, что и токен из прошлого сообщения.
+  const names = [...taken, ...textTokens.map((token) => token.name)];
   const create: PlannedToken[] = [];
   const reused: string[] = [];
   const pieces: string[] = [];

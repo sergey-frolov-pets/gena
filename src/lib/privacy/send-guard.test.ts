@@ -22,7 +22,7 @@ describe("фиксация при отправке", () => {
     expect(plan.text).not.toContain("1 200 000");
     expect(plan.text).not.toContain("4111 1111");
     expect(plan.text).toContain("⟦");
-    expect(plan.create.map((item) => item.name)).toEqual(["сумма", "карта"]);
+    expect(plan.create.map((item) => item.name)).toEqual(["сумма1", "карта1"]);
   });
 
   it("уже существующая запись переиспользуется, дубля нет", async () => {

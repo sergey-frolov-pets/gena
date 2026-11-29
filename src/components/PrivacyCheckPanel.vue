@@ -105,7 +105,7 @@ function applyMask(): void {
 
 <template>
   <div
-    v-if="masked > 0 || findings.length"
+    v-if="masked > 0 || findings.length || tokens.length"
     class="privacy-check"
     :class="{ 'privacy-check--done': masked > 0 && !findings.length }"
     :role="masked > 0 && !findings.length ? 'status' : 'region'"
