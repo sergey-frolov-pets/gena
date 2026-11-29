@@ -9441,9 +9441,16 @@ function onRateChange(event: Event): void {
   background: var(--panel-2);
 }
 
+/* Глобальные input/select/textarea получают width:100%, padding и рамку —
+   для чекбокса это даёт 206px вместо 16px и выпихивает текст из меню. */
 .chat-panel__md-check {
   flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
   margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   accent-color: var(--accent);
   cursor: pointer;
 }
