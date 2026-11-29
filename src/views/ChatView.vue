@@ -37,6 +37,7 @@ import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
 import { collectTags } from "@/lib/session-tags";
 import { composerFieldHeight, isSendKey } from "@/lib/composer";
+import { clampShiftX } from "@/lib/popover-clamp";
 import {
   COMPOSER_LAYOUTS,
   COMPOSER_SIDE_GAPS,
@@ -3012,12 +3013,9 @@ function clampMdMenu(): void {
   if (!el) return;
   el.style.marginLeft = "0px";
   const r = el.getBoundingClientRect();
-  const pad = 8;
   const vw = window.innerWidth || document.documentElement.clientWidth;
-  let dx = 0;
-  if (r.right > vw - pad) dx = vw - pad - r.right;
-  if (r.left + dx < pad) dx = pad - r.left;
-  el.style.marginLeft = `${Math.round(dx)}px`;
+  const dx = clampShiftX(r, vw, 8);
+  el.style.marginLeft = `${dx}px`;
 }
 
 /** Агент сессии: следующие ответы и стандартные сообщения — от него. */
