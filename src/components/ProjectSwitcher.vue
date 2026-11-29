@@ -11,7 +11,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 import { clampShiftX } from "@/lib/popover-clamp";
-import { projectColor } from "@/lib/project-color";
+import { colorOfProject, projectColors } from "@/lib/project-color";
 import type { Project } from "@/storage/types";
 
 const props = defineProps<{
@@ -27,6 +27,8 @@ const emit = defineEmits<{
   select: [id: string | null];
   all: [];
   create: [];
+  /** Правка активного проекта: имя, цвет, описание, контекст. */
+  edit: [];
 }>();
 
 const { t } = useLocale();
@@ -38,11 +40,13 @@ const shiftX = ref(0);
 
 const active = computed(() => props.projects.find((project) => project.id === props.activeId) ?? null);
 const label = computed(() => active.value?.name ?? t("project.none"));
-const color = computed(() => (active.value ? projectColor(active.value.id) : "currentColor"));
+const color = computed(() => (active.value ? colorOfProject(active.value) : "currentColor"));
 
 const sorted = computed(() =>
   [...props.projects].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
 );
+
+const colorMap = computed(() => projectColors(props.projects));
 
 function place(): void {
   const menu = menuEl.value;
@@ -73,6 +77,11 @@ function onAll(): void {
 function onCreate(): void {
   close();
   emit("create");
+}
+
+function onEdit(): void {
+  close();
+  emit("edit");
 }
 
 function onDocPointer(event: PointerEvent): void {
@@ -152,11 +161,22 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': project.id === activeId }"
         @click="choose(project.id)"
       >
-        <span class="psw__dot" :style="{ background: projectColor(project.id) }" aria-hidden="true"></span>
+        <span class="psw__dot" :style="{ background: colorMap.get(project.id) }" aria-hidden="true"></span>
         <span class="psw__row-name">{{ project.name }}</span>
         <span class="psw__count">{{ counts[project.id] ?? 0 }}</span>
       </button>
       <div class="psw__sep" role="separator"></div>
+      <button
+        v-if="active"
+        type="button"
+        class="psw__row psw__row--action"
+        @click="onEdit"
+      >
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 20h4l10-10-4-4L4 16v4z" />
+        </svg>
+        <span class="psw__row-name">{{ t("project.editTitle") }}</span>
+      </button>
       <button type="button" class="psw__row psw__row--action" @click="onCreate">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />

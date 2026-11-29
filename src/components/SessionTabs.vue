@@ -8,7 +8,7 @@
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
-import { projectColor } from "@/lib/project-color";
+import { projectColors } from "@/lib/project-color";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{
@@ -35,17 +35,18 @@ const stripEl = ref<HTMLElement | null>(null);
  * Вкладка может быть из проекта — тогда у неё цветная точка. Если проекта нет
  * в списке (удалён, ещё не загружен), вкладка рисуется как обычная.
  */
-const projectNames = computed(() => {
-  const map = new Map<string, string>();
-  for (const project of props.projects ?? []) map.set(project.id, project.name);
+const projectMap = computed(() => {
+  const map = new Map<string, { name: string; color: string }>();
+  const colors = projectColors(props.projects ?? []);
+  for (const project of props.projects ?? []) {
+    map.set(project.id, { name: project.name, color: colors.get(project.id) ?? "" });
+  }
   return map;
 });
 
 function tabProject(session: Session): { name: string; color: string } | null {
   if (!session.projectId) return null;
-  const name = projectNames.value.get(session.projectId);
-  if (!name) return null;
-  return { name, color: projectColor(session.projectId) };
+  return projectMap.value.get(session.projectId) ?? null;
 }
 
 /**

@@ -4,7 +4,7 @@
  * (toolbar → stage с пузырями → dock с композером), данные и транспорт — Gena.
  * Голос: диктовка (Web Speech) и озвучка ответов (Speech Synthesis).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   activeProjectId,
   activeSessionId,
@@ -55,6 +55,7 @@ import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
 import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
+
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
 import MessageBubble from "@/components/MessageBubble.vue";
@@ -67,6 +68,7 @@ import {
   countByProject,
   createProject,
   migrateProjectLinks,
+  updateProject,
   removeProject,
   saveSessionSummary,
 } from "@/lib/projects";
@@ -229,6 +231,8 @@ import {
   type TokenTrigger,
 } from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
+/** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
+const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
@@ -6074,6 +6078,68 @@ function openAllProjects(): void {
   historyOpen.value = true;
 }
 
+/** Модалка проекта: null — создаём, иначе правим выбранный. */
+const projectModalOpen = ref(false);
+const projectEditing = ref<Project | null>(null);
+/** Проект, удаление которого ждёт подтверждения. */
+const confirmProjectDelete = ref<Project | null>(null);
+
+function openProjectCreate(): void {
+  projectEditing.value = null;
+  projectModalOpen.value = true;
+}
+
+function openProjectEditById(id: string): void {
+  projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? null;
+  projectModalOpen.value = true;
+}
+
+function openProjectEdit(): void {
+  if (activeProjectId.value) openProjectEditById(activeProjectId.value);
+  else openProjectCreate();
+}
+
+type ProjectDraft = { name: string; color: string; description: string; context: string };
+
+async function saveProject(draft: ProjectDraft): Promise<void> {
+  try {
+    if (projectEditing.value) {
+      await updateProject(projectEditing.value.id, draft);
+    } else {
+      const created = await createProject(draft.name);
+      await updateProject(created.id, draft);
+      setActiveProject(created.id);
+      newSession();
+    }
+    projectModalOpen.value = false;
+    projectEditing.value = null;
+    await refreshHeaderProjects();
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
+function askProjectDelete(id: string): void {
+  projectModalOpen.value = false;
+  confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
+}
+
+async function confirmProjectRemoval(): Promise<void> {
+  const project = confirmProjectDelete.value;
+  confirmProjectDelete.value = null;
+  if (!project) return;
+  try {
+    await removeProject(project.id);
+    if (activeProjectId.value === project.id) {
+      setActiveProject(null);
+      newSession();
+    }
+    await refreshHeaderProjects();
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
 
 watch(
   () => sessions.value.map((session) => session.id + ":" + (session.projectId ?? "")).join(","),
@@ -6245,7 +6311,8 @@ function onRateChange(event: Event): void {
         :loose-count="headerLoose"
         @select="selectProject"
         @all="openAllProjects"
-        @create="openAllProjects"
+        @create="openProjectCreate"
+        @edit="openProjectEdit"
       />
       <button
         type="button"
@@ -6483,7 +6550,11 @@ function onRateChange(event: Event): void {
         :servers="servers"
         :active-id="activeSessionId"
         :busy-ids="busySessionIds"
+        :projects="headerProjects"
+        :active-project-id="activeProjectId"
         @close="historyOpen = false"
+        @create-project="openProjectCreate"
+        @edit-project="openProjectEditById"
         @pick="onTabClick"
         @pin="togglePin"
         @duplicate="duplicate"
@@ -7619,6 +7690,24 @@ function onRateChange(event: Event): void {
       :cancel-label="t('chat.cancel')"
       @confirm="confirmSelectionReplace"
       @cancel="selectionConfirm = null"
+    />
+
+    <ProjectModal
+      :open="projectModalOpen"
+      :project="projectEditing"
+      @save="saveProject"
+      @cancel="projectModalOpen = false"
+      @remove="askProjectDelete"
+    />
+
+    <ConfirmModal
+      :open="Boolean(confirmProjectDelete)"
+      :title="t('project.delete')"
+      :message="t('project.deleteMessage', { name: confirmProjectDelete?.name ?? '' })"
+      :confirm-label="t('project.delete')"
+      :cancel-label="t('chat.cancel')"
+      @confirm="confirmProjectRemoval"
+      @cancel="confirmProjectDelete = null"
     />
 
     <ConfirmModal

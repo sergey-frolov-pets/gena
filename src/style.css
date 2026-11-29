@@ -130,6 +130,35 @@ label {
   }
 }
 
+/* Чип проекта в истории: точка цвета перед названием. */
+.chat-panel__chip-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.chat-panel__filter-chip.is-own {
+  border-style: dashed;
+}
+
+.chat-panel__filter-chip--add {
+  font-weight: 600;
+  min-width: 28px;
+}
+
+/* Точка проекта перед названием диалога в списке истории. */
+.chat-panel__row-project {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
 /* Точка проекта на вкладке диалога: цвет — по id проекта (см. project-color.ts). */
 .chat-panel__tab-project {
   flex: 0 0 auto;

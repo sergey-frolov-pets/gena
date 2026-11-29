@@ -14,6 +14,7 @@ import {
   removeSessionFromProject,
   setProjectSessions,
   syncProjectSessionIds,
+  updateProject,
 } from "./projects";
 import { activeProjectId, createSession, setActiveProject } from "./store";
 import { closeDb, listProjects, listSessions, putProject, putSession } from "@/storage/db";
@@ -34,6 +35,31 @@ describe("projects: состав и канон projectId", () => {
     const projects = await listProjects();
     expect(projects.find((item) => item.id === project.id)?.sessionIds).toEqual([session.id]);
     expect(projectSessions(projects[0], stored).map((item) => item.id)).toEqual([session.id]);
+  });
+
+  it("updateProject правит цвет, описание и контекст, пустые — сбрасывает", async () => {
+    const project = await createProject("  Дизайн   системы ");
+    expect(project.name).toBe("Дизайн системы");
+
+    const edited = await updateProject(project.id, {
+      name: "Дизайн и код",
+      color: "#2f9e6e",
+      description: "  общий UI  ",
+      context: "  Термины: лента, вкладка  ",
+    });
+    expect(edited.name).toBe("Дизайн и код");
+    expect(edited.color).toBe("#2f9e6e");
+    expect(edited.description).toBe("общий UI");
+    expect(edited.context).toBe("Термины: лента, вкладка");
+
+    const cleared = await updateProject(project.id, { color: "  ", description: "", context: "" });
+    expect(cleared.color).toBeUndefined();
+    expect(cleared.description).toBeUndefined();
+    expect(cleared.context).toBeUndefined();
+  });
+
+  it("updateProject не падает на отсутствующем проекте", async () => {
+    await expect(updateProject("нет-такого", { name: "X" })).rejects.toThrow("проект не найден");
   });
 
   it("активный проект запоминается и сбрасывается", () => {

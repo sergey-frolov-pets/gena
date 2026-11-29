@@ -12,10 +12,11 @@
 
 import { computed, ref, watch } from "vue";
 import { useAgentFilter } from "@/composables/useAgentFilter";
+import { projectColors } from "@/lib/project-color";
 import { visibleSessions } from "@/lib/session-list";
 import { collectTags } from "@/lib/session-tags";
 import { useLocale } from "@/i18n";
-import type { Session } from "@/storage/types";
+import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{
   /** Панель открыта. */
@@ -30,6 +31,10 @@ const props = defineProps<{
   activeId: string | null;
   /** Диалоги, где агент отвечает или ждёт очереди. */
   busyIds: Set<string>;
+  /** Проекты — для фильтра-чипов и точки в строке. */
+  projects?: Project[];
+  /** Активный проект: его чип подсвечен, как «свой» раздел. */
+  activeProjectId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -47,6 +52,10 @@ const emit = defineEmits<{
   summary: [session: Session];
   /** Отправить диалог на сервер Gena. */
   upload: [session: Session];
+  /** Создать проект — модалку открывает вызывающий. */
+  createProject: [];
+  /** Править проект — модалку открывает вызывающий. */
+  editProject: [id: string];
 }>();
 
 const { t } = useLocale();
@@ -71,11 +80,41 @@ const filteredSessions = computed<Session[]>(() =>
   visibleSessions(sessionsOfAgent.value, query.value, tagFilter.value),
 );
 
+/** Фильтр по проекту: undefined — все, null — без проекта, строка — id. */
+const projectFilter = ref<string | null | undefined>(undefined);
+
+const projectChips = computed(() =>
+  [...(props.projects ?? [])].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+);
+
+const colorMap = computed(() => projectColors(props.projects ?? []));
+
+const projectFiltered = computed<Session[]>(() => {
+  const filter = projectFilter.value;
+  if (filter === undefined) return filteredSessions.value;
+  return filteredSessions.value.filter((session) => (session.projectId ?? null) === filter);
+});
+
+/** Точка проекта в строке: цвет и подсказка. */
+function rowProject(session: Session): { id: string; name: string; color: string } | null {
+  if (!session.projectId) return null;
+  const project = props.projects?.find((item) => item.id === session.projectId);
+  if (!project) return null;
+  return { id: project.id, name: project.name, color: colorMap.value.get(project.id) ?? "" };
+}
+
 /** Теги, которые есть у диалогов, — для чипов фильтра. */
 const tagsInUse = computed(() => collectTags(props.sessions));
 
 watch(tagsInUse, (list) => {
   if (tagFilter.value && !list.includes(tagFilter.value)) tagFilter.value = "";
+});
+
+watch(projectChips, (list) => {
+  const filter = projectFilter.value;
+  if (typeof filter === "string" && !list.some((project) => project.id === filter)) {
+    projectFilter.value = undefined;
+  }
 });
 
 
@@ -145,6 +184,52 @@ function serverNameOf(session: Session): string {
         {{ agent.name }}
       </button>
     </div>
+    <div class="chat-panel__filter-chips chat-panel__filter-chips--projects" role="group" :aria-label="t('project.title')">
+      <button
+        type="button"
+        class="chat-panel__filter-chip"
+        :class="{ 'is-on': projectFilter === undefined }"
+        :aria-pressed="projectFilter === undefined"
+        @click="projectFilter = undefined"
+      >
+        {{ t("project.all") }}
+      </button>
+      <button
+        type="button"
+        class="chat-panel__filter-chip"
+        :class="{ 'is-on': projectFilter === null }"
+        :aria-pressed="projectFilter === null"
+        @click="projectFilter = null"
+      >
+        {{ t("project.none") }}
+      </button>
+      <button
+        v-for="project in projectChips"
+        :key="project.id"
+        type="button"
+        class="chat-panel__filter-chip"
+        :class="{ 'is-on': projectFilter === project.id, 'is-own': activeProjectId === project.id }"
+        :aria-pressed="projectFilter === project.id"
+        @click="projectFilter = project.id"
+        @dblclick="emit('editProject', project.id)"
+      >
+        <span
+          class="chat-panel__chip-dot"
+          :style="{ background: colorMap.get(project.id) }"
+          aria-hidden="true"
+        ></span>
+        {{ project.name }}
+      </button>
+      <button
+        type="button"
+        class="chat-panel__filter-chip chat-panel__filter-chip--add"
+        v-tip="t('project.new')"
+        :aria-label="t('project.new')"
+        @click="emit('createProject')"
+      >
+        +
+      </button>
+    </div>
     <div
       v-if="tagsInUse.length > 0"
       class="chat-panel__filter-chips chat-panel__filter-chips--tags"
@@ -172,12 +257,12 @@ function serverNameOf(session: Session): string {
         {{ tag }}
       </button>
     </div>
-    <p v-if="filteredSessions.length === 0" class="chat-panel__muted">
+    <p v-if="projectFiltered.length === 0" class="chat-panel__muted">
       {{ t("chat.selectOrCreate") }}
     </p>
     <ul class="chat-panel__session-list">
       <li
-        v-for="s in filteredSessions"
+        v-for="s in projectFiltered"
         :key="s.id"
         class="chat-panel__session"
         :class="{
@@ -194,6 +279,13 @@ function serverNameOf(session: Session): string {
         >
           <span class="chat-panel__session-main">
             <span class="chat-panel__session-title">
+              <span
+                v-if="rowProject(s)"
+                class="chat-panel__row-project"
+                :style="{ background: rowProject(s)!.color }"
+                :title="t('project.title') + ': ' + rowProject(s)!.name"
+                aria-hidden="true"
+              />
               <span
                 v-if="busyIds.has(s.id)"
                 class="chat-panel__busy-dot"

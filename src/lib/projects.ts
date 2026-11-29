@@ -184,6 +184,27 @@ export async function renameProject(id: string, name: string): Promise<Project> 
   return project;
 }
 
+/** Правка полей проекта: имя, цвет, описание, контекст. */
+export async function updateProject(
+  id: string,
+  patch: { name?: string; color?: string; description?: string; context?: string },
+): Promise<Project> {
+  const projects = await listProjects();
+  const project = projects.find((item) => item.id === id);
+  if (!project) throw new Error("проект не найден");
+  if (patch.name !== undefined) project.name = cleanProjectName(patch.name);
+  if (patch.color !== undefined) project.color = patch.color.trim() || undefined;
+  if (patch.description !== undefined) {
+    project.description = patch.description.trim().slice(0, 500) || undefined;
+  }
+  if (patch.context !== undefined) {
+    project.context = patch.context.trim().slice(0, 4000) || undefined;
+  }
+  project.updatedAt = Date.now();
+  await putProject(project);
+  return project;
+}
+
 /** Удаляет проект; сессии остаются, но теряют привязку. */
 export async function removeProject(id: string): Promise<void> {
   const sessions = await listSessions();
