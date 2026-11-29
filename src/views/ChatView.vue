@@ -151,7 +151,7 @@ import { readQueued, toPersisted, type RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
 import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
-import { isBusySession as isSessionBusy, liveSessionCount, pickRunnable } from "@/lib/turn-queue";
+import { createTurnRunner } from "@/application/turn-runner";
 import { useSessionTabs } from "@/composables/useSessionTabs";
 import { tabAfterClose } from "@/domain/turn/tabs";
 import { useLiveTurns } from "@/composables/useLiveTurns";
@@ -3172,8 +3172,27 @@ interface QueuedMessage extends ComposerPayload {
   at: number;
 }
 
+/**
+ * Очередь при занятом агенте: очередь, отметки начатой отправки и потолок
+ * одновременных ходов живут в `application/turn-runner`.
+ */
+const runner = createTurnRunner<QueuedMessage>({
+  limit: 3,
+  // `dispatch` объявлена ниже — вызов происходит уже после старта компонента.
+  dispatch: (item, sessionId) => dispatch(item, item.persist, sessionId),
+  hasTurn: (sessionId) => turns.value[sessionId] !== undefined,
+  openTurnIds: () => Object.keys(turns.value),
+  sessionExists: (sessionId) => sessions.value.some((session) => session.id === sessionId),
+  onError: (e) => {
+    error.value = describeError(e, t);
+  },
+  onMissingSession: () => {
+    error.value = t("chat.error.noSession");
+  },
+});
+
 /** Очередь при занятом агенте: можно отправить, изменить или убрать. */
-const queue = ref<QueuedMessage[]>([]);
+const queue = runner.queue;
 
 /** Контекст, приложенный к следующей реплике (чипы над полем ввода). */
 const contextChips = ref<ContextChip[]>([]);
@@ -3461,71 +3480,21 @@ watch(
  */
 const immediate = ref<Record<string, QueuedMessage>>({});
 
-/** Сколько ходов одновременно: больше — очередь ждёт, чтобы не забить сеть. */
-const MAX_LIVE_TURNS = 3;
-/** Диалоги, где отправка уже началась, но ход ещё не открыт. */
-const dispatching = ref<string[]>([]);
-
 /** Ход в диалоге идёт или вот-вот начнётся. */
-function isBusySession(sessionId: string | null | undefined): boolean {
-  return isSessionBusy(turns.value, dispatching.value, sessionId);
-}
+const isBusySession = runner.isBusy;
 
 /** Сколько диалогов работает прямо сейчас. */
-function liveTurnCount(): number {
-  return liveSessionCount(turns.value, dispatching.value);
-}
-
-function markDispatching(sessionId: string, on: boolean): void {
-  const has = dispatching.value.includes(sessionId);
-  if (on && !has) dispatching.value = [...dispatching.value, sessionId];
-  if (!on && has) dispatching.value = dispatching.value.filter((id) => id !== sessionId);
-}
+const liveTurnCount = runner.live;
 
 /** Отправить реплику из очереди в её диалог, не дожидаясь чужих ходов. */
-function startQueued(item: QueuedMessage): void {
-  const key = item.sessionId ?? activeSessionId.value ?? "";
-  if (key) markDispatching(key, true);
-  let sent = false;
-  void dispatch(item, item.persist, item.sessionId)
-    .then((ok) => {
-      sent = ok;
-      // Не ушло (нет ключа, лимит) — возвращаем в начало, чтобы не потерять.
-      if (!ok) queue.value = [item, ...queue.value];
-    })
-    .catch((e) => {
-      error.value = describeError(e, t);
-    })
-    .finally(() => {
-      if (key) markDispatching(key, false);
-      // Упавшую реплику сразу не переспрашиваем: иначе бесконечный круг
-      // «взяли из очереди → не ушло → положили обратно».
-      void pumpQueue(sent ? undefined : key);
-    });
-}
+const startQueued = runner.start;
 
 /**
  * Раздать очередь по диалогам: каждая сессия берёт свою первую реплику,
- * но не больше `MAX_LIVE_TURNS` одновременных ходов.
+ * но не больше потолка одновременных ходов (`runner.limit`).
  */
 async function pumpQueue(skipSessionId?: string): Promise<void> {
-  for (;;) {
-    const item = pickRunnable(queue.value, {
-      isBusy: isBusySession,
-      live: liveTurnCount(),
-      limit: MAX_LIVE_TURNS,
-      skipSessionId,
-    });
-    if (!item) return;
-    // Диалог удалили, пока реплика ждала: в другой её не переносим.
-    if (item.sessionId && !sessions.value.some((s) => s.id === item.sessionId)) {
-      queue.value = queue.value.filter((q) => q.id !== item.id);
-      error.value = t("chat.error.noSession");
-      continue;
-    }
-    queue.value = queue.value.filter((q) => q.id !== item.id);
-    startQueued(item);
-  }
+  await runner.pump(skipSessionId);
 }
 /**
  * Реплика, забранная в поле ввода. Из ленты она убрана, отправка создаст
@@ -3670,7 +3639,7 @@ const {
 /** Сессии, где агент сейчас отвечает или ждёт своей очереди. */
 const busySessionIds = computed<Set<string>>(() => {
   const ids = new Set<string>(Object.keys(turns.value));
-  for (const id of dispatching.value) ids.add(id);
+  for (const id of runner.dispatching.value) ids.add(id);
   for (const item of queue.value) {
     if (item.sessionId) ids.add(item.sessionId);
   }
@@ -4807,7 +4776,7 @@ async function sendNow(): Promise<void> {
   // В этом диалоге уже идёт ход или одновременно работают все слоты —
   // реплика ждёт в очереди своего диалога. Чужой ход ей не помеха.
   const targetId = activeSessionId.value;
-  if ((targetId && isBusySession(targetId)) || liveTurnCount() >= MAX_LIVE_TURNS) {
+  if ((targetId && isBusySession(targetId)) || liveTurnCount() >= runner.limit) {
     await dropLifted();
     await enqueue(payload);
     return;
