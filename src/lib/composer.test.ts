@@ -111,3 +111,44 @@ describe("composer: строки по измеренной высоте текс
     expect(composerLinesForContent(0, 0, 0)).toBe(1);
   });
 });
+
+describe("composer: характеризация перед рефакторингом", () => {
+  it("Alt+Enter не отправляет и остаётся переносом строки", () => {
+    expect(isSendKey(key({ altKey: true }))).toBe(false);
+    expect(isNewlineKey(key({ altKey: true }))).toBe(true);
+  });
+
+  it("keyCode 229 (IME) блокирует и отправку, и перенос", () => {
+    const e = key({ shiftKey: true, keyCode: 229 });
+    expect(isSendKey(e)).toBe(false);
+    expect(isNewlineKey(e)).toBe(false);
+  });
+
+  it("мусорный lineHeight и NaN не ломают высоту", () => {
+    expect(composerFieldHeight(2, 0, 0)).toBe(2 * 20);
+    expect(composerFieldHeight(Number.NaN, 20, 0)).toBe(20);
+  });
+
+  it("высота не убывает с ростом числа строк", () => {
+    let prev = -1;
+    for (let lines = 1; lines <= 6; lines += 0.5) {
+      const h = composerFieldHeight(lines, 20, 12);
+      expect(h).toBeGreaterThanOrEqual(prev);
+      prev = h;
+    }
+  });
+
+  it("число строк не убывает с ростом высоты текста", () => {
+    let prev = 0;
+    for (let content = 0; content <= 120; content += 3) {
+      const lines = composerLinesForContent(content, COMPOSER_MAX_LINES, 20);
+      expect(lines).toBeGreaterThanOrEqual(prev);
+      prev = lines;
+    }
+  });
+
+  it("высота упирается в потолок из четырёх строк", () => {
+    expect(composerFieldHeight(4, 20, 12)).toBe(4 * 20 + 12);
+    expect(composerFieldHeight(9, 20, 12)).toBe(4 * 20 + 12);
+  });
+});
