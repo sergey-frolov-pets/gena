@@ -10,7 +10,7 @@
  * сбрасывались бы при каждом закрытии.
  */
 
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAgentFilter } from "@/composables/useAgentFilter";
 import { projectColors } from "@/lib/project-color";
 import { visibleSessions } from "@/lib/session-list";
@@ -56,12 +56,98 @@ const emit = defineEmits<{
   createProject: [];
   /** Править проект — модалку открывает вызывающий. */
   editProject: [id: string];
+  /** Диалог переносят в проект (`null` — «Без проекта»). */
+  moveProject: [payload: { sessionId: string; projectId: string | null }];
 }>();
 
 const { t } = useLocale();
 
 /** Поиск по названию — живёт здесь, чтобы не сбрасываться при закрытии. */
 const query = ref("");
+
+// --- Меню строки ⋮ -------------------------------------------------------
+// Строка держит быстрые кнопки (теги, саммари, пин, копия, отправка), а
+// редкие действия — переименование, перенос в проект, удаление — в меню.
+
+/** Диалог, у которого открыто меню. */
+const menuFor = ref<string | null>(null);
+/** Внутри меню раскрыт список проектов для переноса. */
+const menuProjectPick = ref(false);
+/** Меню не помещается вниз — раскрываем вверх. */
+const menuUp = ref(false);
+
+function closeMenu(): void {
+  menuFor.value = null;
+  menuProjectPick.value = false;
+}
+
+const MENU_HEIGHT = 220;
+
+function toggleMenu(id: string, event: MouseEvent): void {
+  if (menuFor.value === id) {
+    closeMenu();
+    return;
+  }
+  // Лист истории — скролл-контейнер: меню у нижней строки иначе обрежется.
+  const button = event.currentTarget as HTMLElement | null;
+  const sheet = button?.closest(".chat-panel__sheet");
+  const bottom = sheet?.getBoundingClientRect().bottom ?? window.innerHeight;
+  menuUp.value = (button?.getBoundingClientRect().bottom ?? 0) + MENU_HEIGHT > bottom;
+  menuFor.value = id;
+  menuProjectPick.value = false;
+}
+
+function pickRename(session: Session): void {
+  closeMenu();
+  emit("title", session.title);
+}
+
+function pickDelete(session: Session): void {
+  closeMenu();
+  emit("delete", session.id);
+}
+
+function moveTo(session: Session, projectId: string | null): void {
+  closeMenu();
+  if ((session.projectId ?? null) === projectId) return;
+  emit("moveProject", { sessionId: session.id, projectId });
+}
+
+function onMenuOutside(event: PointerEvent): void {
+  if (!menuFor.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("[data-session-menu]")) return;
+  closeMenu();
+}
+
+function onMenuEscape(event: KeyboardEvent): void {
+  if (event.key === "Escape" && menuFor.value) closeMenu();
+}
+
+/** Список прокрутили — меню «уезжает» от своей строки, закрываем. */
+function onMenuScroll(): void {
+  if (menuFor.value) closeMenu();
+}
+
+onMounted(() => {
+  document.addEventListener("pointerdown", onMenuOutside, true);
+  document.addEventListener("scroll", onMenuScroll, true);
+  window.addEventListener("keydown", onMenuEscape);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", onMenuOutside, true);
+  document.removeEventListener("scroll", onMenuScroll, true);
+  window.removeEventListener("keydown", onMenuEscape);
+});
+
+// Лист закрыли — меню не должно «ждать» следующего открытия.
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) closeMenu();
+  },
+);
 
 const {
   filter: agentFilter,
@@ -369,17 +455,64 @@ function serverNameOf(session: Session): string {
               <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
             </svg>
           </button>
-          <button
-            type="button"
-            class="chat-panel__action is-danger"
-            v-tip="t('chat.deleteDialog')"
-            :aria-label="t('chat.deleteDialog')"
-            @click="emit('delete', s.id)"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13" />
-            </svg>
-          </button>
+          <div class="chat-panel__menu" data-session-menu>
+            <button
+              type="button"
+              class="chat-panel__action"
+              :class="{ 'is-on': menuFor === s.id }"
+              :aria-expanded="menuFor === s.id"
+              :aria-label="t('chat.more')"
+              v-tip="t('chat.more')"
+              @click="toggleMenu(s.id, $event)"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="5" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="12" cy="19" r="1.7" />
+              </svg>
+            </button>
+            <div
+              v-if="menuFor === s.id"
+              class="chat-panel__menu-pop"
+              :class="{ 'is-up': menuUp }"
+              role="menu"
+            >
+              <button type="button" class="chat-panel__menu-item" role="menuitem" @click="pickRename(s)">
+                {{ t("chat.rename") }}
+              </button>
+              <button
+                type="button"
+                class="chat-panel__menu-item"
+                role="menuitem"
+                :aria-expanded="menuProjectPick"
+                @click="menuProjectPick = !menuProjectPick"
+              >
+                <span class="chat-panel__menu-label">{{ t("project.moveTo") }}</span>
+                <span class="chat-panel__menu-arrow" aria-hidden="true">{{ menuProjectPick ? "▴" : "▾" }}</span>
+              </button>
+              <div v-if="menuProjectPick" class="chat-panel__menu-sub">
+                <button type="button" class="chat-panel__menu-item" @click="moveTo(s, null)">
+                  <span class="chat-panel__menu-dot is-none" aria-hidden="true" />
+                  <span class="chat-panel__menu-label">{{ t("project.none") }}</span>
+                  <span v-if="!s.projectId" class="chat-panel__menu-check" aria-hidden="true">✓</span>
+                </button>
+                <button
+                  v-for="p in projects ?? []"
+                  :key="p.id"
+                  type="button"
+                  class="chat-panel__menu-item"
+                  @click="moveTo(s, p.id)"
+                >
+                  <span class="chat-panel__menu-dot" :style="{ background: p.color }" aria-hidden="true" />
+                  <span class="chat-panel__menu-label">{{ p.name }}</span>
+                  <span v-if="s.projectId === p.id" class="chat-panel__menu-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
+              <button type="button" class="chat-panel__menu-item is-danger" role="menuitem" @click="pickDelete(s)">
+                {{ t("chat.deleteDialog") }}
+              </button>
+            </div>
+          </div>
         </div>
       </li>
     </ul>
@@ -545,6 +678,96 @@ function serverNameOf(session: Session): string {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+/* Меню ⋮: якорь — сама строка, панель висит над соседними строками. */
+.chat-panel__menu {
+  position: relative;
+  display: flex;
+}
+
+.chat-panel__menu-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel, var(--surface, #1b1d21));
+  box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
+}
+
+.chat-panel__menu-pop.is-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.chat-panel__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-panel__menu-item:hover,
+.chat-panel__menu-item:focus-visible {
+  background: var(--hover, rgb(255 255 255 / 7%));
+  outline: none;
+}
+
+.chat-panel__menu-item.is-danger {
+  color: var(--danger, #ff6b6b);
+}
+
+.chat-panel__menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-panel__menu-sub {
+  margin: 2px 0;
+  padding: 2px 0 2px 4px;
+  border-left: 1px solid var(--border);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.chat-panel__menu-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.chat-panel__menu-dot.is-none {
+  border: 1px solid var(--border);
+  background: transparent;
+}
+
+.chat-panel__menu-check {
+  flex: 0 0 auto;
+  color: var(--accent, #6aa9ff);
+  font-size: 0.78rem;
+}
+
+.chat-panel__menu-arrow {
+  color: var(--muted);
+  font-size: 0.7rem;
 }
 
 .chat-panel__session-actions {

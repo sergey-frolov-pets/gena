@@ -65,9 +65,11 @@ import ContextPicker from "@/components/ContextPicker.vue";
 import { makeChip, type ContextChip } from "@/lib/context-bridge";
 import { resolveContext, withContext } from "@/lib/context-resolve";
 import {
+  addSessionToProject,
   countByProject,
   createProject,
   migrateProjectLinks,
+  removeSessionFromProject,
   updateProject,
   removeProject,
   saveSessionSummary,
@@ -6119,6 +6121,25 @@ async function saveProject(draft: ProjectDraft): Promise<void> {
   }
 }
 
+/**
+ * Перенос диалога в проект из меню строки истории: сначала привязываем к
+ * целевому, потом отпускаем прежний проект. Снятие старой привязки после
+ * добавления — чтобы диалог ни на миг не остался без проекта при сбое.
+ */
+async function moveDialogToProject(payload: { sessionId: string; projectId: string | null }): Promise<void> {
+  const session = sessions.value.find((item) => item.id === payload.sessionId);
+  const from = session?.projectId ?? null;
+  if (from === payload.projectId) return;
+  try {
+    if (payload.projectId) await addSessionToProject(payload.projectId, payload.sessionId);
+    if (from) await removeSessionFromProject(from, payload.sessionId);
+    await loadSessions();
+    await refreshHeaderProjects();
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
 function askProjectDelete(id: string): void {
   projectModalOpen.value = false;
   confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
@@ -6563,6 +6584,7 @@ function onRateChange(event: Event): void {
         @summary="summarizeDialog"
         @upload="sendDialogToServer"
         @tags="tagsTarget = $event"
+        @move-project="moveDialogToProject"
       />
 
       <div
