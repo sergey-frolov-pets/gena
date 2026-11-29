@@ -446,3 +446,33 @@ git status --short
 - [ ] `npm run build` и `npx vitest run` зелёные до первой правки.
 - [ ] Договорено окно заморозки ChatView на этапы 5 и 7 (по 2 дня).
 - [ ] Проверено, что в `main` нет незакоммиченных правок ChatView.
+
+---
+
+## Ход работ
+
+### Этап 0 — подготовка (29.11.2026, выполнено)
+
+- Ветка `refactor/deep-20261129` от 0.2.137, тег `refactor-baseline-20261129`.
+- Базовая линия: `docs/refactor-baseline.md` — 100 файлов / 935 тестов (83 с), типы 18 с, сборка 13 с, `dist/assets` 2.9 МБ, `src` 329 файлов / 57 205 строк, ChatView 10 121.
+- Характеризационные тесты композера: +13 кейсов (устойчивость раскладки, порядок замеров, gutter, потолок строк, Alt+Enter, IME 229, мусорный `lineHeight`, монотонность) → 948 тестов.
+- Из git сняты `server/gena-server.new` и `.bak-review` файл, `server/*.new` в `.gitignore`.
+- Дизайн-токены: `src/ui/styles/tokens.css` (`:root` + `[data-theme="light"]`), `style.css` 223 → 161 строка.
+
+### Этап 1 — домен (29.11.2026, выполнено)
+
+| Что | Куда | Коммит |
+|---|---|---|
+| `src/turn` | `src/domain/turn` | `1a835dd` |
+| чистые модули токенов (format, insert, substitute, selection, caret-point, dialog-alias, name-bases, trigger, morph/{analyze,format,sample}) | `src/domain/token` | `8b7d70b` |
+| детект и маскировка ПД (detect, mask, mode, panel, gc, autotoken, declined) | `src/domain/privacy` | `6224f07` |
+| 30 типов из `storage/types.ts` | `src/domain/{agent,session,message,token-record,audit}.ts` | `8f51cf7` |
+
+Уточнение против плана: не всё из `lib/privacy` и `lib/tokens` — домен. Внутри лежат Vue-реактивность, crypto и сеть:
+
+- остались в `lib/privacy`: `model-scan` (сеть), `model-settings` (vue + crypto), `scan` (оркестратор), `trusted-providers` (vue);
+- остались в `lib/tokens`: `registry`, `transfer`, `outgoing`, `agent-lock`, `mode-intent`, `occurrences`, `session-mode`, `session-scope`, `morph/{loader,service}`;
+- `storage/types.ts` 565 → 89 строк, типы ре-экспортируются — 100+ импортёров пока не трогаем;
+- попутно убран дубль `UsageRecord` (`84b7227`).
+
+Следующий шаг: этап 2 — `capabilities.ts` (768 строк) → `domain/protocol.ts` + провайдеры в `infrastructure/ai/`.
