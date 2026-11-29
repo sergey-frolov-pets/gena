@@ -54,6 +54,7 @@ import AppFooter from "@/components/AppFooter.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
+import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
 import MessageBubble from "@/components/MessageBubble.vue";
@@ -63,6 +64,7 @@ import ContextPicker from "@/components/ContextPicker.vue";
 import { makeChip, type ContextChip } from "@/lib/context-bridge";
 import { resolveContext, withContext } from "@/lib/context-resolve";
 import {
+  countByProject,
   createProject,
   migrateProjectLinks,
   removeProject,
@@ -80,7 +82,7 @@ import { viewerHtml, viewerKindOf, type ViewerKind, type ViewerLabels } from "@/
 import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
 import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
-import { listMessages, listProjects, listServers, putSession } from "@/storage/db";
+import { listMessages, listProjects, listServers, listSessions, putSession } from "@/storage/db";
 import {
   createServerSession,
   listServerSessions,
@@ -6032,17 +6034,53 @@ function syncViewport(): void {
  * Проекты на старте: миграция старых привязок и проверка активного проекта.
  * Ошибка не должна блокировать чат — проекты это надстройка над сессиями.
  */
+/** Проекты для шапки: список и число диалогов в каждом. */
+const headerProjects = ref<Project[]>([]);
+const headerCounts = ref<Record<string, number>>({});
+const headerLoose = ref(0);
+
+async function refreshHeaderProjects(): Promise<void> {
+  const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
+  headerProjects.value = projects;
+  const { counts, loose } = countByProject(allSessions);
+  headerCounts.value = counts;
+  headerLoose.value = loose;
+}
+
 async function prepareProjects(): Promise<void> {
   try {
     await migrateProjectLinks();
+    await refreshHeaderProjects();
     const id = activeProjectId.value;
-    if (!id) return;
-    const projects = await listProjects();
-    if (!projects.some((project) => project.id === id)) setActiveProject(null);
+    if (id && !headerProjects.value.some((project) => project.id === id)) setActiveProject(null);
   } catch {
     // Проекты недоступны — чат работает без них, история покажет свою ошибку.
   }
 }
+
+/**
+ * Переключение проекта: если открытый диалог из другого проекта — уходим в
+ * «новый диалог», который поднимет черновик выбранного проекта.
+ */
+function selectProject(id: string | null): void {
+  if (id === activeProjectId.value) return;
+  setActiveProject(id);
+  const current = activeSession.value;
+  if (current && (current.projectId ?? null) === id) return;
+  newSession();
+}
+
+function openAllProjects(): void {
+  historyOpen.value = true;
+}
+
+
+watch(
+  () => sessions.value.map((session) => session.id + ":" + (session.projectId ?? "")).join(","),
+  () => {
+    void refreshHeaderProjects();
+  },
+);
 
 onMounted(() => {
   syncViewport();
@@ -6200,6 +6238,15 @@ function onRateChange(event: Event): void {
       >
         {{ activeSession?.title || t("chat.newDialog") }}
       </span>
+      <ProjectSwitcher
+        :projects="headerProjects"
+        :active-id="activeProjectId"
+        :counts="headerCounts"
+        :loose-count="headerLoose"
+        @select="selectProject"
+        @all="openAllProjects"
+        @create="openAllProjects"
+      />
       <button
         type="button"
         class="chat-panel__tool"

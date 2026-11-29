@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   addSessionToProject,
+  countByProject,
   createProject,
   migrateProjectLinks,
   projectSessions,
@@ -109,6 +110,18 @@ describe("projects: состав и канон projectId", () => {
     expect((await listProjects()).find((item) => item.id === project.id)?.sessionIds).toEqual([
       "sess-legacy-1",
     ]);
+  });
+
+  it("счётчик диалогов по проектам и без проекта", () => {
+    const { counts, loose } = countByProject([
+      { projectId: "p1" },
+      { projectId: "p1" },
+      { projectId: "p2" },
+      {},
+      { projectId: undefined },
+    ]);
+    expect(counts).toEqual({ p1: 2, p2: 1 });
+    expect(loose).toBe(2);
   });
 
   it("syncProjectSessionIds пересчитывает производное поле", async () => {

@@ -31,6 +31,22 @@ export function cleanProjectName(name: string): string {
 }
 
 /**
+ * Сколько диалогов в каждом проекте. `loose` — диалоги без проекта, они
+ * стоят отдельной строкой «Без проекта».
+ */
+export function countByProject(
+  sessions: Pick<Session, "projectId">[],
+): { counts: Record<string, number>; loose: number } {
+  const counts: Record<string, number> = {};
+  let loose = 0;
+  for (const session of sessions) {
+    if (session.projectId) counts[session.projectId] = (counts[session.projectId] ?? 0) + 1;
+    else loose += 1;
+  }
+  return { counts, loose };
+}
+
+/**
  * Сессии проекта в порядке «свежие сверху».
  *
  * Канон состава — `session.projectId`: проект не хранит истину, а `sessionIds`
