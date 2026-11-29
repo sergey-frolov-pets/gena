@@ -5,11 +5,7 @@
  * ровно её значения, иначе UI скроет контрол, а операция всё-таки отработает.
  */
 import { describe, expect, it } from "vitest";
-import {
-  CAPABILITIES,
-  NotSupportedError,
-  capabilitiesOfProtocol,
-} from "@/domain/protocol";
+import { CAPABILITIES, NotSupportedError, capabilitiesOfProtocol, protocolForm, FORMS } from "@/domain/protocol";
 import type { Protocol } from "@/domain/agent";
 import { getTransport } from "@/infrastructure/transports";
 import { httpJsonTransport } from "@/infrastructure/transports/http-json";
@@ -110,5 +106,79 @@ describe("NotSupportedError", () => {
     const e = new NotSupportedError("http_json", "media");
     expect(e.message).toBe("protocol http_json does not support media");
     expect(e.name).toBe("NotSupportedError");
+  });
+});
+
+describe("поля формы подключения", () => {
+  it("таблица покрывает все протоколы и все поля", () => {
+    const fields = Object.keys(FORMS.http_json);
+    for (const protocol of Object.keys(CAPABILITIES) as Protocol[]) {
+      expect(Object.keys(FORMS[protocol]).sort()).toEqual([...fields].sort());
+    }
+  });
+
+  it("http_json: адрес, лимиты, модель, без пула", () => {
+    expect(protocolForm("http_json")).toMatchObject({
+      address: true,
+      models: false,
+      routes: false,
+      contextSize: true,
+      callLimit: true,
+      llmModel: true,
+      systemPrompt: false,
+    });
+  });
+
+  it("openai: пресет провайдера, модели, системный промпт", () => {
+    expect(protocolForm("openai")).toMatchObject({
+      providerPreset: true,
+      models: true,
+      routes: false,
+      callLimit: true,
+      llmModel: false,
+      systemPrompt: true,
+    });
+  });
+
+  it("model_pool: без лимита вызовов, как у одного подключения", () => {
+    expect(protocolForm("model_pool")).toMatchObject({
+      models: true,
+      preferFree: true,
+      callLimit: false,
+      systemPrompt: true,
+    });
+  });
+
+  it("model_mix: маршруты вместо адреса и ключа", () => {
+    expect(protocolForm("model_mix")).toMatchObject({
+      address: false,
+      key: false,
+      routes: true,
+      preferFree: true,
+      models: false,
+      callLimit: false,
+    });
+  });
+
+  it("pico_ws: без размера контекста и без модели", () => {
+    expect(protocolForm("pico_ws")).toMatchObject({
+      contextSize: false,
+      callLimit: true,
+      llmModel: false,
+      providerPreset: false,
+    });
+  });
+
+  it("неизвестный протокол — как http_json", () => {
+    expect(protocolForm(undefined)).toEqual(FORMS.http_json);
+  });
+
+  it("список моделей и маршруты — только у протоколов прямого разговора с моделью", () => {
+    for (const protocol of Object.keys(CAPABILITIES) as Protocol[]) {
+      const form = FORMS[protocol];
+      const llm = CAPABILITIES[protocol].llm;
+      // Прямой разговор с моделью всегда чем-то задаётся: списком моделей или маршрутами.
+      expect(form.models || form.routes).toBe(llm);
+    }
   });
 });

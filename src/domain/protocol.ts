@@ -66,3 +66,70 @@ export class NotSupportedError extends Error {
     this.name = "NotSupportedError";
   }
 }
+
+/**
+ * Какие поля формы подключения нужны протоколу.
+ *
+ * Форма в `ConnectionsView` не сравнивает строку протокола, а спрашивает
+ * `protocolForm()`; новый протокол добавляется правкой одной таблицы.
+ */
+export type FormField =
+  | "providerPreset"
+  | "address"
+  | "key"
+  | "models"
+  | "preferFree"
+  | "routes"
+  | "contextSize"
+  | "callLimit"
+  | "llmModel"
+  | "systemPrompt";
+
+export type ProtocolForm = Readonly<Record<FormField, boolean>>;
+
+const BASE_FORM: ProtocolForm = {
+  providerPreset: false,
+  address: true,
+  key: true,
+  models: false,
+  preferFree: false,
+  routes: false,
+  contextSize: true,
+  callLimit: true,
+  llmModel: false,
+  systemPrompt: false,
+};
+
+/** Таблица «протокол → поля формы». */
+export const FORMS: Record<Protocol, ProtocolForm> = {
+  http_json: { ...BASE_FORM, llmModel: true },
+  openai: {
+    ...BASE_FORM,
+    providerPreset: true,
+    models: true,
+    preferFree: true,
+    systemPrompt: true,
+  },
+  model_pool: {
+    ...BASE_FORM,
+    providerPreset: true,
+    models: true,
+    preferFree: true,
+    callLimit: false,
+    systemPrompt: true,
+  },
+  model_mix: {
+    ...BASE_FORM,
+    address: false,
+    key: false,
+    routes: true,
+    preferFree: true,
+    callLimit: false,
+  },
+  pico_ws: { ...BASE_FORM, contextSize: false },
+};
+
+/** Поля формы протокола (неизвестный протокол → как у `http_json`). */
+export function protocolForm(protocol: Protocol | undefined): ProtocolForm {
+  return FORMS[protocol ?? "http_json"] ?? FORMS.http_json;
+}

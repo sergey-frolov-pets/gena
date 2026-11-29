@@ -40,6 +40,7 @@ import {
   type AccountSnapshot,
 } from "@/lib/provider-account";
 import { connectableProviders, providerByBaseUrl } from "@/lib/providers";
+import { protocolForm } from "@/domain/protocol";
 import { isTrustedProvider, resolvePrivacyMode } from "@/domain/privacy/mode";
 import {
   isPrivacyModelReady,
@@ -143,6 +144,8 @@ const providerUntrusted = computed(
 /** Агент, у которого берём готовый набор стандартных сообщений. */
 const importFromId = ref("");
 const protocol = ref<Protocol>("http_json");
+/** Поля формы по протоколу — таблица в `domain/protocol.ts`. */
+const form = computed(() => protocolForm(protocol.value));
 const model = ref("");
 const systemPrompt = ref("");
 const preferFree = ref(false);
@@ -405,7 +408,7 @@ const matchedProviderId = computed(() => providerByBaseUrl(address.value)?.id ??
 
 /** Ключ уже в форме или сохранён у редактируемого агента — можно спросить /models. */
 const canListModels = computed(() => {
-  if (protocol.value !== "openai" && protocol.value !== "model_pool") return false;
+  if (!form.value.models) return false;
   if (!address.value.trim()) return false;
   if (apiKey.value.trim()) return true;
   if (!editingId.value) return false;
@@ -859,7 +862,7 @@ function addMixRoute(): void {
         </div>
       </div>
 
-      <div class="field" v-if="protocol === 'openai' || protocol === 'model_pool'">
+      <div class="field" v-if="form.providerPreset">
         <label>{{ t("connections.field.providerPreset") }}</label>
         <select :value="matchedProviderId" @change="applyProvider">
           <option value="">{{ t("connections.field.providerCustom") }}</option>
@@ -869,7 +872,7 @@ function addMixRoute(): void {
         </select>
       </div>
 
-      <div v-if="protocol !== 'model_mix'" class="pair" :class="{ 'pair-one': editingId }">
+      <div v-if="form.address" class="pair" :class="{ 'pair-one': editingId }">
         <div class="field">
           <label>{{ addressLabel }}</label>
           <input v-model="address" :placeholder="addressPlaceholder" />
@@ -885,7 +888,7 @@ function addMixRoute(): void {
         </div>
       </div>
 
-      <template v-if="protocol === 'openai' || protocol === 'model_pool'">
+      <template v-if="form.providerPreset">
         <div class="field">
           <div class="model-head">
             <span>{{ t("connections.field.models") }}</span>
@@ -934,7 +937,7 @@ function addMixRoute(): void {
         </label>
       </template>
 
-      <template v-if="protocol === 'model_mix'">
+      <template v-if="form.routes">
         <div class="field">
           <label>{{ t("connections.field.routes") }}</label>
           <div v-for="(row, index) in mixRoutes" :key="index" class="model-row">
@@ -965,15 +968,15 @@ function addMixRoute(): void {
       </template>
 
       <div class="row">
-        <div class="field" v-if="protocol !== 'pico_ws'">
+        <div class="field" v-if="form.contextSize">
           <label>{{ t("connections.field.contextSize") }}</label>
           <input v-model.number="contextSize" type="number" min="0" />
         </div>
-        <div class="field" v-if="protocol !== 'model_pool' && protocol !== 'model_mix'">
+        <div class="field" v-if="form.callLimit">
           <label>{{ t("connections.field.callLimit") }}</label>
           <input v-model.number="callLimit" type="number" min="0" />
         </div>
-        <div class="field" v-if="protocol === 'http_json'">
+        <div class="field" v-if="form.llmModel">
           <label>{{ t("connections.field.llmModel") }}</label>
           <input v-model="llmModel" :placeholder="t('connections.field.llmModelPlaceholder')" />
         </div>
@@ -1003,7 +1006,7 @@ function addMixRoute(): void {
 
       <details class="extras">
         <summary>{{ t("connections.extras") }}</summary>
-        <div v-if="protocol === 'openai' || protocol === 'model_pool'" class="field">
+        <div v-if="form.providerPreset" class="field">
           <label>{{ t("connections.field.systemPrompt") }}</label>
           <input v-model="systemPrompt" type="text" />
         </div>
@@ -1035,7 +1038,7 @@ function addMixRoute(): void {
       </div>
       </details>
 
-      <p v-if="protocol === 'pico_ws'" class="muted small">
+      <p v-if="!form.contextSize" class="muted small">
         {{ t("connections.hint.picoContextIgnored") }}
       </p>
 
@@ -1154,7 +1157,7 @@ function addMixRoute(): void {
           })
         }}
       </div>
-      <details v-if="agent.protocol !== 'model_mix'" class="extras">
+      <details v-if="!protocolForm(agent.protocol).routes" class="extras">
         <summary>{{ t("connections.updateKey") }}</summary>
         <p v-if="accounts[agent.id]?.expiresAt" class="muted small">
           {{ t("connections.col.expires") }}: {{ accounts[agent.id].expiresAt }}
