@@ -79,6 +79,11 @@ const VERSION = "0.2.137";
   color: var(--muted);
   font-size: 12px;
   line-height: 1;
+  flex-shrink: 0;
+}
+
+.app-footer__year {
+  white-space: nowrap;
 }
 
 .app-footer__logo {
@@ -90,6 +95,8 @@ const VERSION = "0.2.137";
 .app-footer__links {
   display: flex;
   gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .app-footer__links a,
@@ -124,12 +131,14 @@ const VERSION = "0.2.137";
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .app-footer__version {
   color: var(--muted);
   font-size: 12px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {
@@ -146,11 +155,20 @@ const VERSION = "0.2.137";
 
 @media (max-width: 420px) {
   .app-footer {
-    gap: 6px;
-    padding-inline: 8px;
+    gap: 4px;
+    padding-inline: 6px;
   }
   .app-footer__links {
-    gap: 8px;
+    gap: 4px;
+  }
+  .app-footer__brand,
+  .app-footer__links a,
+  .app-footer__text,
+  .app-footer__version {
+    font-size: 11px;
+  }
+  .app-footer__brand {
+    gap: 4px;
   }
 }
 
