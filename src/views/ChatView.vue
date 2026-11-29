@@ -49,6 +49,7 @@ import {
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
+import ComposerField from "@/ui/components/ComposerField.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -2685,6 +2686,16 @@ const {
       collapsible: composerCollapsible.value,
     }),
 });
+
+/** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
+const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
+watch(
+  () => composerFieldRef.value?.el ?? null,
+  (value) => {
+    composerEl.value = value;
+  },
+  { immediate: true, flush: "post" },
+);
 /** Шит истории диалогов (как в AiChatPanel). */
 const historyOpen = ref(false);
 /** Серверы Gena и серверные сессии: кнопка «＋» в шапке. */
@@ -6896,54 +6907,26 @@ function onRateChange(event: Event): void {
           </div>
           </div>
           </div>
-          <div class="chat-panel__field">
-          <div
-            v-if="isTokenSession(activeSession)"
-            class="chat-panel__marks"
-            aria-hidden="true"
-          >
-            <div
-              class="chat-panel__marks-inner"
-              :style="{
-                transform: `translate(${-marksScroll.left}px, ${-marksScroll.top}px)`,
-                paddingRight: marksGutter ? `${marksGutter}px` : undefined,
-              }"
-            >
-              <span
-                v-for="(part, i) in highlightParts"
-                :key="i"
-                :class="{
-                  'is-token': part.token,
-                  'is-offer': part.offer,
-                  'is-candidate': part.candidate,
-                  'is-auto': part.auto,
-                }"
-                >{{ part.text }}</span
-              >
-            </div>
-          </div>
-          <textarea
-            ref="composerEl"
+          <ComposerField
+            ref="composerFieldRef"
             v-model="composerField"
-            class="chat-panel__input"
-            rows="1"
-            enterkeyhint="enter"
-            :placeholder="composerPlaceholder"
-            :aria-label="composerPlaceholder"
             :disabled="composerDisabled"
+            :placeholder="composerPlaceholder"
+            :token-mode="isTokenSession(activeSession)"
+            :parts="highlightParts"
+            :scroll="marksScroll"
+            :gutter="marksGutter"
+            @input="onComposerInput"
             @keydown="onComposerKey"
             @pointerdown="onComposerPointerDown"
-            @input="onComposerInput"
             @select="onComposerSelect"
             @pointerup="onComposerPointerUp"
-            @touchend="onComposerPointerUp"
             @keyup="onComposerRelease"
             @mouseup="onComposerRelease"
             @focus="onComposerSelectSoon"
             @paste="onPaste"
             @scroll="onComposerScroll"
           />
-          </div>
           </div>
           <div class="chat-panel__composer-actions">
           <div class="chat-panel__composer-edge chat-panel__composer-edge--top">
@@ -7998,112 +7981,7 @@ function onRateChange(event: Event): void {
   border-color: var(--danger);
 }
 
-.chat-panel__field {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  /* Высота — по полю, иначе подложка выше текста и подсветка съезжает. */
-  align-self: flex-start;
-  min-width: 0;
-}
-
-/* Подложка поля: тот же шрифт и переносы, что у textarea, но текст прозрачный —
-   видно только фон под ⟦токенами⟧. Лежит под полем, тапы не перехватывает.
-   Переносы задаются здесь, а не наследуются: у .chat-panel__field по умолчанию
-   white-space: normal, и подсветка ломалась бы по словам, а поле — по символам;
-   отсюда и наползание строк друг на друга по высоте. */
-.chat-panel__marks {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  padding: 6px 0;
-  overflow: hidden;
-  color: transparent;
-  font-size: 0.9rem;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  pointer-events: none;
-  user-select: none;
-}
-
-/* Внутренний слой едет за прокруткой поля: он и есть «страница» текста. */
-.chat-panel__marks-inner {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-panel__marks .is-token {
-  border-radius: 3px;
-  background: var(--token-mark);
-}
-
-/* Ещё не заменённая форма справочника: другой цвет, тап решает судьбу. */
-.chat-panel__marks .is-offer {
-  border-radius: 3px;
-  background: var(--token-offer);
-}
-
-/* Токен поставило автоскрытие, а не человек. */
-.chat-panel__marks .is-token.is-auto {
-  background: var(--token-auto);
-}
-
-/* Находка щита ПД: пока не скрыта, стоит в тексте открытым значением. */
-.chat-panel__marks .is-candidate {
-  border-radius: 3px;
-  background: var(--token-candidate);
-}
-
-.chat-panel__input {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  align-self: center;
-  width: 100%;
-  min-width: 0;
-  min-height: 32px;
-  user-select: text;
-  -webkit-user-select: text;
-  /* Высоту считает autoGrow() по замеру строк; field-sizing: content
-     конфликтует с ним и даёт мерцание на границе строк. */
-  padding: 6px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 0.9rem;
-  line-height: 1.4;
-  resize: none;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-panel__input:focus {
-  outline: none;
-}
-
-/* Подсказка мельче текста, но строка та же: иначе глифы сидят выше середины поля. */
-.chat-panel__input::placeholder {
-  font-size: 0.72rem;
-  line-height: calc(0.9rem * 1.4);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 @media (max-width: 720px) {
-  .chat-panel__marks,
-  .chat-panel__input {
-    font-size: 1rem;
-  }
-  .chat-panel__input::placeholder {
-    font-size: 0.84rem;
-    line-height: 1.4;
-  }
   /* Кнопки держим узкими на телефоне: в ряду (одна строка) они не должны
      съедать ширину у текста. Раскладка по строкам от этого не меняется. */
   .chat-panel__composer-box .chat-panel__icon-btn,
