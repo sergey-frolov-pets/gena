@@ -142,12 +142,11 @@ import {
   withoutToolCalls,
 } from "@/lib/turns";
 import { planResume, type PendingTurn } from "@/lib/resume";
-import type { RestoredQueue } from "@/lib/queue";
+import { readQueued, toPersisted, type RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
 import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
 import { createTurnRunner } from "@/application/turn-runner";
-import { createQueueStore } from "@/application/queue-store";
 import { createPendingTurns } from "@/application/pending-turns";
 import { useSessionTabs } from "@/composables/useSessionTabs";
 import { tabAfterClose } from "@/domain/turn/tabs";
@@ -3370,8 +3369,39 @@ async function sendDialogToServer(session: Session): Promise<void> {
 
 /* ── Очередь в IndexedDB: закрыл вкладку — реплики не пропали ──────────── */
 
+const QUEUE_SAVE_DELAY = 150;
+let queueSaveTimer: ReturnType<typeof setTimeout> | null = null;
+/** Очередь прочитана из базы; до этого сохранённое не перезаписываем. */
+let queueLoaded = false;
 /** Сессии прочитаны — можно проверять, живы ли диалоги из очереди. */
 let sessionsReady = false;
+
+function scheduleQueueSave(): void {
+  if (!queueLoaded) return;
+  if (queueSaveTimer) clearTimeout(queueSaveTimer);
+  queueSaveTimer = setTimeout(() => {
+    queueSaveTimer = null;
+    void saveQueue();
+  }, QUEUE_SAVE_DELAY);
+}
+
+async function saveQueue(): Promise<void> {
+  const now = Date.now();
+  try {
+    await replaceQueued(queue.value.map((item) => toPersisted(item, now)));
+  } catch {
+    // Хранилище недоступно или переполнено — очередь продолжает жить в памяти.
+  }
+}
+
+/** Записать очередь немедленно — перед закрытием вкладки. */
+function flushQueue(): void {
+  if (queueSaveTimer) {
+    clearTimeout(queueSaveTimer);
+    queueSaveTimer = null;
+  }
+  void saveQueue();
+}
 
 function toQueuedMessage(item: RestoredQueue): QueuedMessage {
   return {
@@ -3390,35 +3420,27 @@ function toQueuedMessage(item: RestoredQueue): QueuedMessage {
  * Отправить первую реплику восстановленной очереди — но только когда
  * известно, что её диалог ещё существует.
  */
-/** Сохранение очереди: пауза, «записать сейчас», подъём при старте. */
-const queueStore = createQueueStore<QueuedMessage>({
-  load: () => listQueued(),
-  save: (items) => replaceQueued(items),
-  adapt: toQueuedMessage,
-  items: () => queue.value,
-  delayMs: 150,
-});
-
-/** Записать очередь немедленно — перед закрытием вкладки. */
-function flushQueue(): void {
-  queueStore.flush();
-}
-
 function drainRestored(): void {
-  if (!queueStore.loaded.value || !sessionsReady) return;
+  if (!queueLoaded || !sessionsReady) return;
   if (queue.value.length > 0) void pumpQueue();
 }
 
 /** Поднять очередь из IndexedDB: текст, документы и порядок реплик. */
 async function restoreQueue(): Promise<void> {
-  const { items, lostImages, skipped } = await queueStore.restore();
+  let raw: unknown = [];
+  try {
+    raw = await listQueued();
+  } catch {
+    raw = [];
+  }
+  const { items, lostImages, skipped } = readQueued(raw);
+  queueLoaded = true;
   if (items.length > 0) {
-    queue.value = [...items, ...queue.value];
+    queue.value = [...items.map(toQueuedMessage), ...queue.value];
     if (lostImages > 0) notice.value = t("chat.queue.imagesLost");
   }
-  // Битые записи или потерянные картинки — привести стор в порядок
-  // (после того как восстановленное легло в очередь, иначе запись его сотрёт).
-  if (skipped > 0 || lostImages > 0) queueStore.scheduleSave();
+  // Битые записи или потерянные картинки — привести стор в порядок.
+  if (skipped > 0 || lostImages > 0) void saveQueue();
   drainRestored();
 }
 
@@ -3430,7 +3452,7 @@ function pruneQueue(): void {
   if (kept.length !== queue.value.length) queue.value = kept;
 }
 
-watch(queue, () => queueStore.scheduleSave(), { deep: true });
+watch(queue, scheduleQueueSave, { deep: true });
 watch(() => sessions.value.length, pruneQueue);
 watch(
   sessionsLoaded,
