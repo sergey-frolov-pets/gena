@@ -23,7 +23,7 @@
  * подменить число итераций незаметно не получится.
  */
 
-import { isValidTokenName, normalizeTokenName } from "@/lib/tokens/format";
+import { isValidTokenName, normalizeTokenName } from "@/domain/token/format";
 import { requireSubtleCrypto, secureRandom } from "@/crypto/subtle";
 import type {
   TokenAllowForAgent,

@@ -8,7 +8,7 @@ import {
   NOUN_SLOTS,
   type MorphDictionary,
   type MorphLemmaEntry,
-} from "./format";
+} from "@/domain/token/morph/format";
 
 /** Собрать запись существительного из 12 форм. */
 export function noun(gender: "m" | "f" | "n" | "", ...forms: (string | null)[]): MorphLemmaEntry {

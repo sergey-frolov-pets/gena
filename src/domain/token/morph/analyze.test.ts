@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildMorphIndex, caseVariants } from "./analyze";
-import { SAMPLE } from "./sample";
+import { buildMorphIndex, caseVariants } from "@/domain/token/morph/analyze";
+import { SAMPLE } from "@/domain/token/morph/sample";
 
 const index = buildMorphIndex(SAMPLE);
 

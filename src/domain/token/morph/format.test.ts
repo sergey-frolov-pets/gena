@@ -9,8 +9,8 @@ import {
   parseMorphDictionary,
   readMorphJson,
   type MorphFileErrorCode,
-} from "./format";
-import { SAMPLE, noun } from "./sample";
+} from "@/domain/token/morph/format";
+import { SAMPLE, noun } from "@/domain/token/morph/sample";
 
 function codeOf(input: unknown): MorphFileErrorCode {
   try {

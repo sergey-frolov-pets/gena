@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { attachMorphDictionary, declineValue } from "./morph/service";
-import { SAMPLE } from "./morph/sample";
+import { SAMPLE } from "@/domain/token/morph/sample";
 import {
   caseAfterPreposition,
   declineWithContext,

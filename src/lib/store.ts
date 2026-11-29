@@ -30,7 +30,7 @@ import {
 import { openAgentKey, sealAgentKey } from "@/crypto/agent-key-cipher";
 import { clearSnapshot } from "@/storage/snapshot";
 import { replaceValues, restoreValues } from "@/lib/tokens/registry";
-import { expandDialogAliases, upsertAlias } from "@/lib/tokens/dialog-alias";
+import { expandDialogAliases, upsertAlias } from "@/domain/token/dialog-alias";
 import { normalizeTags } from "@/lib/session-tags";
 import { newId } from "@/lib/id";
 import { scheduleServerSync, deleteServerSession } from "@/lib/server-sessions";

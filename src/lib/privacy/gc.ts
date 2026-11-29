@@ -9,7 +9,7 @@
  * история останется с `⟦имя⟧` без значения и перестанет раскрываться.
  */
 
-import { formatToken } from "@/lib/tokens/format";
+import { formatToken } from "@/domain/token/format";
 import type { TokenEntry } from "@/lib/tokens/registry";
 
 /**

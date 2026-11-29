@@ -14,8 +14,8 @@ import {
   MORPH_FORMAT,
   MORPH_VERSION,
   type MorphDictionary,
-} from "./format";
-import { buildMorphIndex, caseVariants, declineToCase, yoeForms, type MorphIndex } from "./analyze";
+} from "@/domain/token/morph/format";
+import { buildMorphIndex, caseVariants, declineToCase, yoeForms, type MorphIndex } from "@/domain/token/morph/analyze";
 import { fetchMorphDictionary, MorphLoadError, MORPH_URL } from "./loader";
 import { MORPH_ID, clearMorphRecord, readMorphRecord, writeMorphRecord } from "@/storage/morph";
 import type { MorphRecord } from "@/storage/types";

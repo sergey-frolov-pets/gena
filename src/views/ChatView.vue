@@ -46,7 +46,7 @@ import {
   resolveComposerLayout,
   type ComposerLayout,
 } from "@/lib/composerLayout";
-import { measureCaret, placeBubble } from "@/lib/tokens/caret-point";
+import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
@@ -175,10 +175,10 @@ import {
   TokenError,
   type TokenEntry,
 } from "@/lib/tokens/registry";
-import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/lib/tokens/format";
-import { aliasByName, upsertAlias } from "@/lib/tokens/dialog-alias";
-import { findSelectionEntry, replaceRange } from "@/lib/tokens/selection";
-import { loadNameBases, suggestBaseNames } from "@/lib/tokens/name-bases";
+import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { aliasByName, upsertAlias } from "@/domain/token/dialog-alias";
+import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
+import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { replaceSelectionWithToken, replaceTokenWithValue } from "@/lib/tokens/message-replace";
 import {
   applyForms,
@@ -212,17 +212,17 @@ import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
 import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
 import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
-import { findOfferSpans } from "@/lib/tokens/substitute";
+import { findOfferSpans } from "@/domain/token/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, historyForAgent, tokensReady } from "@/lib/tokens/outgoing";
-import { insertTokenAt } from "@/lib/tokens/insert";
+import { insertTokenAt } from "@/domain/token/insert";
 import {
   applyTokenPick,
   filterTokenNames,
   findTokenTrigger,
   type TokenTrigger,
-} from "@/lib/tokens/trigger";
+} from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";

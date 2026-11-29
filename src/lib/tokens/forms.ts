@@ -10,7 +10,7 @@
  * На диск не пишем: значение на диск не попадает (черновик хранит токены).
  */
 
-import { normalizeTokenName, parseTokens } from "./format";
+import { normalizeTokenName, parseTokens } from "@/domain/token/format";
 import { tokenSpans } from "./occurrences";
 
 /** Имя+номер вхождения → исходная форма. */

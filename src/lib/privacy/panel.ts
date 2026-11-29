@@ -6,7 +6,7 @@
  * а компонент остаётся тонкой разметкой.
  */
 
-import { formatToken } from "@/lib/tokens/format";
+import { formatToken } from "@/domain/token/format";
 
 import type { Finding, FindingType } from "./detect";
 

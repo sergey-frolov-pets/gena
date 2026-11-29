@@ -6,7 +6,7 @@
  * Session — диалог с агентом. Message — сообщение в сессии.
  */
 
-import type { MorphLemmaEntry } from "@/lib/tokens/morph/format";
+import type { MorphLemmaEntry } from "@/domain/token/morph/format";
 
 export interface AgentSettings {
   /** Сколько последних сообщений отправлять агенту как контекст. */

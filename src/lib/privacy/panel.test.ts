@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseTokens } from "@/lib/tokens/format";
+import { parseTokens } from "@/domain/token/format";
 
 import type { Finding, FindingType } from "./detect";
 import { maskPreview, maskValuePreview } from "./mask";

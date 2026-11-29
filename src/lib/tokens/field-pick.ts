@@ -8,10 +8,10 @@
  * Модуль чистый — что показывать и куда писать решает экран.
  */
 
-import { formatToken } from "./format";
+import { formatToken } from "@/domain/token/format";
 import { replaceSpan, tokenSpans } from "./occurrences";
-import { normalizeFragment } from "./selection";
-import { findOfferSpans } from "./substitute";
+import { normalizeFragment } from "@/domain/token/selection";
+import { findOfferSpans } from "@/domain/token/substitute";
 
 export interface PickEntry {
   name: string;

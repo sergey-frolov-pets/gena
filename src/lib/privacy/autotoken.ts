@@ -13,7 +13,7 @@
 
 import type { Finding, FindingType } from "./detect";
 import { MASK_LABEL } from "./mask";
-import { formatToken, parseTokens, tokenNameKey } from "@/lib/tokens/format";
+import { formatToken, parseTokens, tokenNameKey } from "@/domain/token/format";
 import type { TokenEntry } from "@/lib/tokens/registry";
 import type { TokenType } from "@/storage/types";
 

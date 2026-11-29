@@ -22,7 +22,7 @@ import {
   NOUN_SLOTS,
   type MorphDictionary,
   type MorphLemmaEntry,
-} from "./format";
+} from "@/domain/token/morph/format";
 
 export interface MorphParse {
   lemma: string;
