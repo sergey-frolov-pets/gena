@@ -6449,6 +6449,7 @@ function onRateChange(event: Event): void {
       :tabs="recentTabs"
       :active-id="activeSessionId"
       :busy-ids="busySessionIds"
+      :projects="headerProjects"
       @open="onTabClick"
       @close="closeChatTab"
       @rename="openRename"

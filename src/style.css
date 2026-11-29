@@ -130,6 +130,14 @@ label {
   }
 }
 
+/* Точка проекта на вкладке диалога: цвет — по id проекта (см. project-color.ts). */
+.chat-panel__tab-project {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
 /* Индикатор «агент работает»: точка в вкладке диалога и в списке истории. */
 .chat-panel__busy-dot {
   flex: 0 0 auto;

@@ -8,13 +8,10 @@
  * Компонент ничего не сохраняет: выбор уходит наверх событием `select`.
  */
 <script setup lang="ts">
-/**
- * Точка проекта красится по id: палитра фиксирована, оттенок не меняется
- * между перезагрузками и не зависит от порядка списка.
- */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 import { clampShiftX } from "@/lib/popover-clamp";
+import { projectColor } from "@/lib/project-color";
 import type { Project } from "@/storage/types";
 
 const props = defineProps<{
@@ -38,17 +35,10 @@ const rootEl = ref<HTMLElement | null>(null);
 const menuEl = ref<HTMLElement | null>(null);
 const shiftX = ref(0);
 
-const COLORS = ["#7c5cff", "#2f9e6e", "#c2410c", "#0f766e", "#b45309", "#be185d"];
-
-function colorOf(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  return COLORS[hash % COLORS.length];
-}
 
 const active = computed(() => props.projects.find((project) => project.id === props.activeId) ?? null);
 const label = computed(() => active.value?.name ?? t("project.none"));
-const color = computed(() => (active.value ? colorOf(active.value.id) : "currentColor"));
+const color = computed(() => (active.value ? projectColor(active.value.id) : "currentColor"));
 
 const sorted = computed(() =>
   [...props.projects].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
@@ -162,7 +152,7 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': project.id === activeId }"
         @click="choose(project.id)"
       >
-        <span class="psw__dot" :style="{ background: colorOf(project.id) }" aria-hidden="true"></span>
+        <span class="psw__dot" :style="{ background: projectColor(project.id) }" aria-hidden="true"></span>
         <span class="psw__row-name">{{ project.name }}</span>
         <span class="psw__count">{{ counts[project.id] ?? 0 }}</span>
       </button>

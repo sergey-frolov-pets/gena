@@ -8,7 +8,8 @@
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
-import type { Session } from "@/storage/types";
+import { projectColor } from "@/lib/project-color";
+import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{
   /** Видимые вкладки в сохранённом порядке: выбранная не переезжает в начало. */
@@ -16,6 +17,8 @@ const props = defineProps<{
   activeId: string | null;
   /** Диалоги, где агент отвечает или ждёт очереди. */
   busyIds: Set<string>;
+  /** Проекты: на вкладке рисуется точка проекта, в подсказке — имя. */
+  projects?: Project[];
 }>();
 
 const emit = defineEmits<{
@@ -27,6 +30,23 @@ const emit = defineEmits<{
 
 const { t } = useLocale();
 const stripEl = ref<HTMLElement | null>(null);
+
+/**
+ * Вкладка может быть из проекта — тогда у неё цветная точка. Если проекта нет
+ * в списке (удалён, ещё не загружен), вкладка рисуется как обычная.
+ */
+const projectNames = computed(() => {
+  const map = new Map<string, string>();
+  for (const project of props.projects ?? []) map.set(project.id, project.name);
+  return map;
+});
+
+function tabProject(session: Session): { name: string; color: string } | null {
+  if (!session.projectId) return null;
+  const name = projectNames.value.get(session.projectId);
+  if (!name) return null;
+  return { name, color: projectColor(session.projectId) };
+}
 
 /**
  * До трёх вкладок заголовки делят ширину полоски поровну: одна вкладка — весь
@@ -158,6 +178,13 @@ onBeforeUnmount(() => {
           v-longpress="() => emit('rename', s.id, s.title)"
           @click="emit('open', s.id)"
         >
+          <span
+            v-if="tabProject(s)"
+            class="chat-panel__tab-project"
+            :style="{ background: tabProject(s)!.color }"
+            :title="t('project.title') + ': ' + tabProject(s)!.name"
+            aria-hidden="true"
+          />
           <span v-if="busyIds.has(s.id)" class="chat-panel__busy-dot" aria-hidden="true" />
           <span
             v-if="s.tokenMode"
