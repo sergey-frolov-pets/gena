@@ -6,13 +6,29 @@
 
 import type { Message, Session } from "@/storage/types";
 
-export function sessionToMarkdown(session: Session, messages: Message[]): string {
+export interface SessionExportOptions {
+  /** Размышления модели и вызовы инструментов. По умолчанию в файл не попадают. */
+  withThoughts?: boolean;
+}
+
+/** Служебные сообщения: мысли модели и JSON вызовов инструментов. */
+function isService(message: Message): boolean {
+  return message.kind === "thought" || message.kind === "tool_calls";
+}
+
+export function sessionToMarkdown(
+  session: Session,
+  messages: Message[],
+  options: SessionExportOptions = {},
+): string {
+  const withThoughts = options.withThoughts === true;
+  const list = withThoughts ? messages : messages.filter((message) => !isService(message));
   const lines: string[] = [];
   lines.push(`# ${session.title || "Новый диалог"}`, "");
-  const head = [`Gena · создан ${formatTime(session.createdAt)}`, `сообщений: ${messages.length}`];
+  const head = [`Gena · создан ${formatTime(session.createdAt)}`, `сообщений: ${list.length}`];
   if (session.tags?.length) head.push(`теги: ${session.tags.join(", ")}`);
   lines.push(`_${head.join(" · ")}_`, "", "---", "");
-  for (const message of messages) {
+  for (const message of list) {
     lines.push(messageHeader(message), "", messageBody(message), "");
   }
   return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;

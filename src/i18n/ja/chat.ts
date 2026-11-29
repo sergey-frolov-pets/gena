@@ -168,6 +168,8 @@ export const chatMessages = {
   "chat.serverSyncFailed": "Server rejected changes: {error}",
   "chat.saveMd": "Save as md",
   "chat.saveMdDone": "Saved",
+  "chat.saveMdThoughts": "モデルの思考も含める",
+  "chat.saveMdRun": "保存",
   "chat.ctx.title": "他のチャットからのコンテキスト",
   "chat.ctx.search": "チャットとプロジェクトを検索",
   "chat.ctx.close": "閉じる",

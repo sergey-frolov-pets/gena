@@ -168,6 +168,8 @@ export const chatMessages = {
   "chat.serverSyncFailed": "Сервер не принял изменения: {error}",
   "chat.saveMd": "Сохранить в md",
   "chat.saveMdDone": "Файл сохранён",
+  "chat.saveMdThoughts": "Сохранить вместе с размышлениями",
+  "chat.saveMdRun": "Сохранить",
   "chat.ctx.title": "Контекст из других диалогов",
   "chat.ctx.search": "Поиск по диалогам и проектам",
   "chat.ctx.close": "Закрыть",

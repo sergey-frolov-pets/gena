@@ -2747,6 +2747,10 @@ const serverChoice = ref("");
 const serverSessions = ref<ServerSession[]>([]);
 const serverNotice = ref("");
 const mdSaved = ref(false);
+/** Мини-меню у кнопки «Сохранить в md»: галочка «вместе с размышлениями». */
+const mdMenuOpen = ref(false);
+/** Размышления и вызовы инструментов в файл: каждый раз стартуем с «выкл». */
+const mdWithThoughts = ref(false);
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
 /** Изображения, готовые к отправке (полный data-URL живёт только в памяти). */
@@ -2956,6 +2960,10 @@ function onQuickOutside(event: Event): void {
       agentMenuOpen.value = false;
     }
   }
+  // Мини-меню «Сохранить в md»: галочка и кнопка живут внутри своей обёртки.
+  if (mdMenuOpen.value && !target.closest("[data-md-trigger]")) {
+    mdMenuOpen.value = false;
+  }
   // Облачко в ленте закрывает только тап мимо него: клик по самому токену
   // приходит со stopPropagation, а клик внутри облачка — по его кнопкам.
   if ((fieldPick.value || chatPick.value) && !target.closest(".chat-panel__pick")) {
@@ -2967,6 +2975,7 @@ function onQuickKey(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
   quickOpen.value = false;
   agentMenuOpen.value = false;
+  mdMenuOpen.value = false;
   if (fieldPick.value || chatPick.value) {
     event.preventDefault();
     hideTokenPicks();
@@ -2975,7 +2984,20 @@ function onQuickKey(event: KeyboardEvent): void {
 
 function toggleAgentMenu(): void {
   agentMenuOpen.value = !agentMenuOpen.value;
-  if (agentMenuOpen.value) quickOpen.value = false;
+  if (agentMenuOpen.value) {
+    quickOpen.value = false;
+    mdMenuOpen.value = false;
+  }
+}
+
+/** Кнопка «Сохранить в md» открывает мини-меню: галочка + «Сохранить». */
+function toggleMdMenu(): void {
+  mdMenuOpen.value = !mdMenuOpen.value;
+  if (!mdMenuOpen.value) return;
+  quickOpen.value = false;
+  agentMenuOpen.value = false;
+  // Каждый раз без размышлений: выбор не запоминаем.
+  mdWithThoughts.value = false;
 }
 
 /** Агент сессии: следующие ответы и стандартные сообщения — от него. */
@@ -5674,11 +5696,12 @@ async function openRemoteSession(remoteId: string): Promise<void> {
 }
 
 /** «Сохранить в md» — локальная история, сервер не нужен. */
-async function saveSessionMarkdown(): Promise<void> {
+async function saveSessionMarkdown(withThoughts = false): Promise<void> {
   const session = activeSession.value;
   if (!session) return;
+  mdMenuOpen.value = false;
   const list = await listMessages(session.id);
-  downloadText(markdownFileName(session.title), sessionToMarkdown(session, list));
+  downloadText(markdownFileName(session.title), sessionToMarkdown(session, list, { withThoughts }));
   mdSaved.value = true;
   window.setTimeout(() => {
     mdSaved.value = false;
@@ -6239,13 +6262,16 @@ function onRateChange(event: Event): void {
           aria-hidden="true"
         >S</span>
       </button>
+      <div class="chat-panel__md-pick" data-md-trigger>
       <button
         type="button"
         class="chat-panel__tool"
+        :class="{ 'is-on': mdMenuOpen }"
         v-tip="mdSaved ? t('chat.saveMdDone') : t('chat.saveMd')"
         :aria-label="t('chat.saveMd')"
+        :aria-expanded="mdMenuOpen"
         :disabled="!activeSession"
-        @click="saveSessionMarkdown"
+        @click="toggleMdMenu"
       >
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 4v10" />
@@ -6253,6 +6279,25 @@ function onRateChange(event: Event): void {
           <path d="M5 19h14" />
         </svg>
       </button>
+      <div
+        v-if="mdMenuOpen"
+        class="chat-panel__md-menu"
+        role="group"
+        :aria-label="t('chat.saveMd')"
+      >
+        <label class="chat-panel__md-option">
+          <input v-model="mdWithThoughts" type="checkbox" class="chat-panel__md-check" />
+          <span>{{ t("chat.saveMdThoughts") }}</span>
+        </label>
+        <button
+          type="button"
+          class="chat-panel__md-run"
+          @click="saveSessionMarkdown(mdWithThoughts)"
+        >
+          {{ t("chat.saveMdRun") }}
+        </button>
+      </div>
+      </div>
       <button
         v-if="speechAvailable"
         type="button"
@@ -9353,6 +9398,69 @@ function onRateChange(event: Event): void {
   position: relative;
   display: flex;
   flex: 0 0 auto;
+}
+
+/* Мини-меню «Сохранить в md»: галочка «вместе с размышлениями» + кнопка.
+   Панель вниз от кнопки, прижата к правому краю: кнопка стоит у края тулбара. */
+.chat-panel__md-pick {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.chat-panel__md-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+  max-width: min(300px, 80vw);
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.chat-panel__md-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.chat-panel__md-option:hover {
+  background: var(--panel-2);
+}
+
+.chat-panel__md-check {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.chat-panel__md-run {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.chat-panel__md-run:hover {
+  border-color: var(--accent);
 }
 
 .chat-panel__agent-menu {

@@ -168,6 +168,8 @@ export const chatMessages = {
   "chat.serverSyncFailed": "Server rejected changes: {error}",
   "chat.saveMd": "Save as md",
   "chat.saveMdDone": "Saved",
+  "chat.saveMdThoughts": "包含模型的思考过程",
+  "chat.saveMdRun": "保存",
   "chat.ctx.title": "来自其他对话的上下文",
   "chat.ctx.search": "搜索对话和项目",
   "chat.ctx.close": "关闭",

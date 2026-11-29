@@ -27,14 +27,33 @@ const messages: Message[] = [
 ];
 
 describe("экспорт диалога в markdown", () => {
-  it("заголовок, участники, модель и мысли модели", () => {
-    const text = sessionToMarkdown(session, messages);
+  const tools: Message = {
+    id: "m4",
+    sessionId: "sess_1",
+    role: "assistant",
+    content: '{"name":"moex_quote"}',
+    kind: "tool_calls",
+    createdAt: 1_700_000_080_000,
+  };
+
+  it("по умолчанию без размышлений и вызовов инструментов", () => {
+    const text = sessionToMarkdown(session, [...messages, tools]);
     expect(text).toContain("# Вклады и ставки");
     expect(text).toContain("**Вы**");
     expect(text).toContain("**Агент** · `ds-pro`");
-    expect(text).toContain("> думаю");
     expect(text).toContain("теги: вклады");
+    expect(text).not.toContain("думаю");
+    expect(text).not.toContain("moex_quote");
+    expect(text).toContain("сообщений: 2");
     expect(text.endsWith("\n")).toBe(true);
+  });
+
+  it("с размышлениями — мысли и вызовы инструментов на месте", () => {
+    const text = sessionToMarkdown(session, [...messages, tools], { withThoughts: true });
+    expect(text).toContain("> думаю");
+    expect(text).toContain("_вызов инструмента_");
+    expect(text).toContain("moex_quote");
+    expect(text).toContain("сообщений: 4");
   });
 
   it("пустой диалог не падает", () => {
