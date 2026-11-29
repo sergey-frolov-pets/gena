@@ -11,7 +11,7 @@ import {
   withoutToolCalls,
   setStepOpen,
   setStepsOpen,
-} from "./turns";
+} from "./message-steps";
 
 function msg(id: string, role: Message["role"], kind?: Message["kind"]): Message {
   return {

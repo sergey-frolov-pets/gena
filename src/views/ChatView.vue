@@ -140,8 +140,8 @@ import {
   collectTurnThoughts,
   thoughtText,
   withoutToolCalls,
-} from "@/lib/turns";
-import { planResume, type PendingTurn } from "@/lib/resume";
+} from "@/domain/message-steps";
+import { planResume, type PendingTurn } from "@/domain/turn/resume";
 import type { RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
 import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
