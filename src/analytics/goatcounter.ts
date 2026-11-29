@@ -18,6 +18,25 @@ interface GoatCounterApi {
   count?: (options: GoatCounterCountOptions) => void;
 }
 
+/**
+ * Что попадает в отчёт: просмотры вкладок (`/chat`) и события Gena
+ * (`visit/app`, `page/tokens`, `chat/simple`, `click/site/<имя>`,
+ * `provider/<провайдер>/<модель>`, `protocol/<протокол>/<агент>`,
+ * `model/<модель>`, `language/<язык>`).
+ *
+ * Белый список, а не «лишь бы без пробелов»: адрес страницы в отчёт не
+ * передаётся никогда. Иначе открытый кем угодно URL (404-страница — это тот же
+ * index.html со счётчиком) становится строкой статистики, как случилось с
+ * `/wave-roblox-executor`.
+ */
+const REPORT_PATH =
+  /^(?:\/[a-z]+|(?:visit|page|chat|click|provider|protocol|model|language)(?:\/[a-z0-9._-]+){1,2})$/;
+
+/** Можно ли отправлять этот путь в GoatCounter. */
+export function isReportPath(path: string): boolean {
+  return REPORT_PATH.test(path);
+}
+
 declare global {
   interface Window {
     goatcounter?: GoatCounterApi;
@@ -50,6 +69,8 @@ function flush(): void {
 
 function send(options: GoatCounterCountOptions): void {
   if (!isAnalyticsEnabled()) return;
+  // Отчёт принимает только известные пути; чужой адрес страницы отбрасываем.
+  if (!isReportPath(options.path)) return;
   const counter = api();
   if (counter?.count && pending.length === 0) {
     counter.count(options);

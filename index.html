@@ -35,6 +35,12 @@
         var origin = configured.trim();
         if (origin === "") return;
         origin = origin.replace(/\/+$/, "");
+        // Считаем только свои события (trackPageview/trackEvent). Без этого
+        // count.js при загрузке отправлял текущий адрес страницы, и в отчёт
+        // попадал любой URL, который открыл бот: GitHub Pages отдаёт 404.html
+        // (копию index.html) с этим же счётчиком, поэтому появлялись чужие
+        // пути вроде /wave-roblox-executor.
+        window.goatcounter = { no_onload: true };
         var script = document.createElement("script");
         script.async = true;
         script.dataset.goatcounter = origin + "/count";
