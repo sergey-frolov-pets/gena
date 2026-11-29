@@ -3,7 +3,7 @@
  * Имена ключей не меняются: уже записанные черновики остаются на месте.
  */
 
-import type { PendingTurn } from "@/domain/turn/resume";
+import type { PendingTurn } from "@/lib/resume";
 
 export const DRAFT_PREFIX = "gena.chat.draft.";
 /** Отказы от автоподсказок по диалогу: только хеши значений, не сами значения. */

@@ -15,7 +15,7 @@ import {
   pendingFor,
   rememberPending,
 } from "@/domain/turn/draft";
-import type { PendingTurn } from "@/domain/turn/resume";
+import type { PendingTurn } from "@/lib/resume";
 
 export interface PendingTurnsDeps {
   /** Прочитать сырое значение из хранилища (`null` — ничего нет). */
