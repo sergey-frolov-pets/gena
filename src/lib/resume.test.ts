@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@/storage/types";
-import { hasAnswerSince, isPendingFresh, PENDING_TTL_MS, shouldResume, type PendingTurn } from "./resume";
+import {
+  hasAnswerSince,
+  isPendingFresh,
+  PENDING_TTL_MS,
+  planResume,
+  shouldResume,
+  type PendingTurn,
+} from "./resume";
 
 const NOW = 1_000_000_000;
 const turn = (text = "вопрос", at = NOW - 60_000): PendingTurn => ({
@@ -9,8 +16,14 @@ const turn = (text = "вопрос", at = NOW - 60_000): PendingTurn => ({
   at,
 });
 
-function msg(id: string, role: Message["role"], content = id, kind?: Message["kind"]): Message {
-  return { id, sessionId: "s1", role, content, createdAt: 0, kind };
+function msg(
+  id: string,
+  role: Message["role"],
+  content = id,
+  kind?: Message["kind"],
+  createdAt = 0,
+): Message {
+  return { id, sessionId: "s1", role, content, createdAt, kind };
 }
 
 describe("незавершённый ход", () => {
@@ -84,5 +97,33 @@ describe("ответ после отправки", () => {
   it("старый ответ до реплики не закрывает догон", () => {
     expect(hasAnswerSince([answered(at - 60_000)], at)).toBe(false);
     expect(hasAnswerSince([], at)).toBe(false);
+  });
+});
+
+describe("planResume", () => {
+  it("хода нет — ничего не делаем", () => {
+    expect(planResume([], null, NOW)).toBe("skip");
+  });
+
+  it("ход протух — не догоняем", () => {
+    expect(planResume([msg("m1", "user", "вопрос")], turn("вопрос", NOW - PENDING_TTL_MS - 1), NOW)).toBe("skip");
+  });
+
+  it("ответ уже в истории — забыть", () => {
+    const list = [
+      msg("m1", "user", "вопрос"),
+      msg("m2", "assistant", "ответ", undefined, NOW - 30_000),
+    ];
+    expect(planResume(list, turn("вопрос", NOW - 60_000), NOW)).toBe("answered");
+  });
+
+  it("реплика есть, ответа нет — слушать и повторить", () => {
+    const list = [msg("m1", "user", "вопрос")];
+    expect(planResume(list, turn("вопрос", NOW - 60_000), NOW)).toBe("listen_and_resend");
+  });
+
+  it("реплики в истории нет — только слушать, без повтора", () => {
+    const list = [msg("m1", "user", "другое")];
+    expect(planResume(list, turn("вопрос", NOW - 60_000), NOW)).toBe("listen");
   });
 });

@@ -92,6 +92,11 @@ export interface TurnRunner<T extends QueueEntry> {
   push: (...items: T[]) => void;
   /** Убрать реплики по признаку. */
   drop: (predicate: (item: T) => boolean) => void;
+  /**
+   * Догон незавершённого хода: только если диалог свободен и догон ещё
+   * не идёт. `false` — уже занято, второй раз не лезем.
+   */
+  withResume: (sessionId: string, task: () => Promise<void>) => Promise<boolean>;
 }
 
 /** Очередь по диалогам с потолком одновременных ходов. */
@@ -101,6 +106,8 @@ export function createTurnRunner<T extends QueueEntry>(
   const limit = deps.limit ?? 3;
   const queue = ref<T[]>([]) as Ref<T[]>;
   const dispatching = ref<string[]>([]);
+  /** Диалоги, где сейчас догоняется незавершённый ход. */
+  const resuming = new Set<string>();
 
   function markDispatching(sessionId: string, on: boolean): void {
     const has = dispatching.value.includes(sessionId);
@@ -159,6 +166,17 @@ export function createTurnRunner<T extends QueueEntry>(
       });
   }
 
+  async function withResume(sessionId: string, task: () => Promise<void>): Promise<boolean> {
+    if (isBusy(sessionId) || resuming.has(sessionId)) return false;
+    resuming.add(sessionId);
+    try {
+      await task();
+    } finally {
+      resuming.delete(sessionId);
+    }
+    return true;
+  }
+
   async function pump(skipSessionId?: string): Promise<void> {
     // Порядок реплик на входе прохода: по нему неотправленные возвращаются на место.
     const order = new Map(queue.value.map((item, index) => [item.id, index]));
@@ -196,5 +214,6 @@ export function createTurnRunner<T extends QueueEntry>(
     drop: (predicate: (item: T) => boolean) => {
       queue.value = queue.value.filter((item) => !predicate(item));
     },
+    withResume,
   };
 }

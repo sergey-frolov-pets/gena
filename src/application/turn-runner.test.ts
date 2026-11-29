@@ -164,3 +164,39 @@ describe("раздатчик очереди", () => {
     expect(h.runner.isBusy("a")).toBe(false);
   });
 });
+
+describe("догон незавершённого хода", () => {
+  it("пускает один догон на диалог", async () => {
+    const h = harness();
+    let started = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const task = async () => {
+      started += 1;
+      await gate;
+    };
+    const first = h.runner.withResume("a", task);
+    expect(await h.runner.withResume("a", task)).toBe(false);
+    release();
+    expect(await first).toBe(true);
+    expect(started).toBe(1);
+  });
+
+  it("занятый диалог не догоняем", async () => {
+    const h = harness();
+    h.runner.push({ id: "1", sessionId: "a" });
+    await h.runner.pump();
+    await settle();
+    let called = false;
+    expect(await h.runner.withResume("a", async () => { called = true; })).toBe(false);
+    expect(called).toBe(false);
+  });
+
+  it("упавший догон освобождает диалог", async () => {
+    const h = harness();
+    await expect(h.runner.withResume("a", async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+    expect(await h.runner.withResume("a", async () => {})).toBe(true);
+  });
+});

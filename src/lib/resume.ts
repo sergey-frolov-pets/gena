@@ -80,3 +80,24 @@ export function shouldResume(
     .slice(userIndex + 1)
     .some((message) => message.role === "assistant" && isFinalText(message));
 }
+
+/**
+ * Что делать с незавершённым ходом при открытии диалога.
+ *
+ * Решение чистое и без сети: вью только читает историю и исполняет план.
+ * - `skip`              — хода нет, он протух или текста не осталось;
+ * - `answered`          — ответ уже в истории, забыть;
+ * - `listen`            — послушать сессию, но не повторять (реплики нет в истории);
+ * - `listen_and_resend` — послушать, нет ответа — повторить тот же текст.
+ */
+export type ResumePlan = "skip" | "answered" | "listen" | "listen_and_resend";
+
+export function planResume(
+  messages: readonly Message[],
+  pending: PendingTurn | null,
+  now: number,
+): ResumePlan {
+  if (!pending || !isPendingFresh(pending, now)) return "skip";
+  if (hasAnswerSince(messages, pending.at)) return "answered";
+  return shouldResume(messages, pending, now) ? "listen_and_resend" : "listen";
+}

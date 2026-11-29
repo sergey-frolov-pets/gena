@@ -141,32 +141,22 @@ import {
   thoughtText,
   withoutToolCalls,
 } from "@/lib/turns";
-import {
-  hasAnswerSince,
-  isPendingFresh,
-  shouldResume,
-  type PendingTurn,
-} from "@/lib/resume";
+import { planResume, type PendingTurn } from "@/lib/resume";
 import { readQueued, toPersisted, type RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
 import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
 import { createTurnRunner } from "@/application/turn-runner";
+import { createPendingTurns } from "@/application/pending-turns";
 import { useSessionTabs } from "@/composables/useSessionTabs";
 import { tabAfterClose } from "@/domain/turn/tabs";
 import { useLiveTurns } from "@/composables/useLiveTurns";
 import {
   AGENT_STORAGE_KEY,
   FEED_WINDOW,
-  MAX_PENDING,
-  PENDING_KEY,
   declinedKey,
   draftKey,
-  forgetPending,
-  parsePending,
-  pendingFor,
   readStoredText,
-  rememberPending,
   writeStoredText,
 } from "@/domain/turn/draft";
 import { idleTurn, stepTurn } from "@/domain/turn/machine";
@@ -2830,25 +2820,23 @@ function restoreLiftOnHide(): void {
   if (lifted.value) lifted.value = null;
 }
 
-function readPending(): PendingTurn[] {
-  return parsePending(readText(PENDING_KEY));
-}
-
-function writePending(list: PendingTurn[]): void {
-  writeText(PENDING_KEY, JSON.stringify(list.slice(-MAX_PENDING)));
-}
+/** Незавершённые ходы: чтение и запись — целиком в application-хранилище. */
+const pendingTurns = createPendingTurns({
+  read: (key) => readText(key),
+  write: (key, raw) => writeText(key, raw),
+});
 
 function rememberPendingTurn(turn: PendingTurn): void {
-  writePending(rememberPending(readPending(), turn));
+  pendingTurns.remember(turn);
 }
 
 function forgetPendingTurn(sessionId: string, text: string): void {
-  writePending(forgetPending(readPending(), sessionId, text));
+  pendingTurns.forget(sessionId, text);
 }
 
 /** Последний незавершённый ход этого диалога. */
 function pendingTurnFor(sessionId: string): PendingTurn | null {
-  return pendingFor(readPending(), sessionId);
+  return pendingTurns.forSession(sessionId);
 }
 
 /* ── Окно ввода на телефоне: по тапу, поверх чата ─────────────────────── */
@@ -4351,9 +4339,6 @@ async function openLastSession(forAgent = agentId.value): Promise<void> {
   void resumePending(last.id);
 }
 
-/** Диалоги, по которым уже идёт догон, — чтобы не отправить дважды. */
-const resuming = new Set<string>();
-
 /** Окно одного пассивного подключения. */
 const RESUME_LISTEN_MS = 8_000;
 /** Пока сервер подаёт признаки жизни, ждём ответ до этого предела. */
@@ -4482,22 +4467,30 @@ async function listenTurn(
  *    но только если ответа после этой реплики в истории ещё нет.
  */
 async function resumePending(sessionId: string): Promise<void> {
-  if (isBusySession(sessionId) || resuming.has(sessionId)) return;
+  // Один догон на диалог: занятость и повторный вход стережёт раннер.
+  await runner.withResume(sessionId, () => runResume(sessionId));
+}
+
+/**
+ * Тело догона. Что делать — решает `planResume` (чистое правило без сети),
+ * здесь только исполнение: слушаем сессию, при необходимости повторяем текст.
+ */
+async function runResume(sessionId: string): Promise<void> {
   const pending = pendingTurnFor(sessionId);
-  if (!pending || !isPendingFresh(pending, Date.now())) return;
   const session = sessions.value.find((s) => s.id === sessionId);
   const agent = session && agents.value.find((a) => a.id === session.agentId);
-  if (!session || !agent?.sealedKey) return;
+  if (!session || !agent?.sealedKey || !pending) return;
   const list = await listMessages(sessionId);
+  const plan = planResume(list, pending, Date.now());
+  if (plan === "skip") return;
   // Ответ уже в истории — догонять нечего.
-  if (hasAnswerSince(list, pending.at)) {
+  if (plan === "answered") {
     forgetPendingTurn(sessionId, pending.text);
     return;
   }
   // Реплику повторять можно только если её текст нашёлся в истории: иначе
   // это дубль в контексте модели. Но послушать сессию можно и без повтора.
-  const canResend = shouldResume(list, pending, Date.now());
-  resuming.add(sessionId);
+  const canResend = plan === "listen_and_resend";
   openTurn(sessionId);
   patchTurn(sessionId, { startedAt: pending.at });
   if (sessionId === activeSessionId.value) notice.value = t("chat.resumeTurn");
@@ -4520,7 +4513,6 @@ async function resumePending(sessionId: string): Promise<void> {
   } finally {
     closeTurn(sessionId);
     if (sessionId === activeSessionId.value) notice.value = "";
-    resuming.delete(sessionId);
   }
   if (answered) {
     forgetPendingTurn(sessionId, pending.text);
