@@ -5,7 +5,7 @@
  * ровно её значения, иначе UI скроет контрол, а операция всё-таки отработает.
  */
 import { describe, expect, it } from "vitest";
-import { CAPABILITIES, NotSupportedError, capabilitiesOfProtocol, protocolForm, FORMS } from "@/domain/protocol";
+import { CAPABILITIES, MODEL_SOURCES, NotSupportedError, capabilitiesOfProtocol, modelSourceOf, protocolForm, FORMS } from "@/domain/protocol";
 import type { Protocol } from "@/domain/agent";
 import { getTransport } from "@/infrastructure/transports";
 import { httpJsonTransport } from "@/infrastructure/transports/http-json";
@@ -13,7 +13,7 @@ import { openaiTransport } from "@/infrastructure/transports/openai";
 import { picoTransport } from "@/infrastructure/transports/pico-ws";
 
 const PROTOCOLS: Protocol[] = ["http_json", "openai", "model_pool", "model_mix", "pico_ws"];
-const KEYS = ["media", "stream", "resume", "cancel", "tools", "llm"] as const;
+const KEYS = ["media", "stream", "resume", "cancel", "tools", "llm", "balance"] as const;
 
 function agentWith(protocol: Protocol) {
   return { protocol } as never;
@@ -37,12 +37,19 @@ describe("таблица возможностей", () => {
         PROTOCOLS.map((p) => [p, KEYS.map((k) => (CAPABILITIES[p][k] ? 1 : 0)).join("")]),
       ),
     ).toEqual({
-      http_json: "000000",
-      openai: "010001",
-      model_pool: "010001",
-      model_mix: "010001",
-      pico_ws: "111110",
+      http_json: "0000000",
+      openai: "0100011",
+      model_pool: "0100011",
+      model_mix: "0100010",
+      pico_ws: "1111100",
     });
+  });
+
+  it("баланс есть только у провайдеров с прямым API", () => {
+    const withBalance = (Object.keys(CAPABILITIES) as Protocol[]).filter(
+      (p) => CAPABILITIES[p].balance,
+    );
+    expect(withBalance.sort()).toEqual(["model_pool", "openai"]);
   });
 });
 
@@ -179,6 +186,30 @@ describe("поля формы подключения", () => {
       const llm = CAPABILITIES[protocol].llm;
       // Прямой разговор с моделью всегда чем-то задаётся: списком моделей или маршрутами.
       expect(form.models || form.routes).toBe(llm);
+    }
+  });
+});
+
+describe("источник списка моделей", () => {
+  it("таблица покрывает все протоколы", () => {
+    for (const p of PROTOCOLS) expect(MODEL_SOURCES[p], p).toBeDefined();
+  });
+
+  it("одна модель у openai, пул у model_pool, нигде больше", () => {
+    expect(modelSourceOf("openai")).toBe("single");
+    expect(modelSourceOf("model_pool")).toBe("pool");
+    expect(modelSourceOf("model_mix")).toBe("none");
+    expect(modelSourceOf("http_json")).toBe("none");
+    expect(modelSourceOf("pico_ws")).toBe("none");
+  });
+
+  it("нет поля protocol → none", () => {
+    expect(modelSourceOf(undefined)).toBe("none");
+  });
+
+  it("источник моделей есть только там, где баланс", () => {
+    for (const p of PROTOCOLS) {
+      if (modelSourceOf(p) !== "none") expect(CAPABILITIES[p].balance, p).toBe(true);
     }
   });
 });

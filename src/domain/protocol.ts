@@ -22,6 +22,8 @@ export interface TransportCapabilities {
   tools: boolean;
   /** Прямой разговор с моделью, а не с агентом. */
   llm: boolean;
+  /** Провайдер отдаёт баланс и прайс моделей (`/user/balance`, `/models`). */
+  balance: boolean;
 }
 
 const NONE: TransportCapabilities = {
@@ -31,13 +33,14 @@ const NONE: TransportCapabilities = {
   cancel: false,
   tools: false,
   llm: false,
+  balance: false,
 };
 
 /** Таблица «протокол → возможности». */
 export const CAPABILITIES: Record<Protocol, TransportCapabilities> = {
   http_json: NONE,
-  openai: { ...NONE, stream: true, llm: true },
-  model_pool: { ...NONE, stream: true, llm: true },
+  openai: { ...NONE, stream: true, llm: true, balance: true },
+  model_pool: { ...NONE, stream: true, llm: true, balance: true },
   model_mix: { ...NONE, stream: true, llm: true },
   pico_ws: {
     media: true,
@@ -46,6 +49,7 @@ export const CAPABILITIES: Record<Protocol, TransportCapabilities> = {
     cancel: true,
     tools: true,
     llm: false,
+    balance: false,
   },
 };
 
@@ -132,4 +136,24 @@ export const FORMS: Record<Protocol, ProtocolForm> = {
 /** Поля формы протокола (неизвестный протокол → как у `http_json`). */
 export function protocolForm(protocol: Protocol | undefined): ProtocolForm {
   return FORMS[protocol ?? "http_json"] ?? FORMS.http_json;
+}
+
+/**
+ * Откуда брать модели для таблицы цен: одна модель в настройках агента,
+ * пул моделей из `config.models`, или ниоткуда.
+ */
+export type ModelSource = "none" | "single" | "pool";
+
+/** Таблица «протокол → источник списка моделей». */
+export const MODEL_SOURCES: Record<Protocol, ModelSource> = {
+  http_json: "none",
+  openai: "single",
+  model_pool: "pool",
+  model_mix: "none",
+  pico_ws: "none",
+};
+
+/** Источник моделей протокола (неизвестный протокол → `none`). */
+export function modelSourceOf(protocol: Protocol | undefined): ModelSource {
+  return MODEL_SOURCES[protocol ?? "http_json"] ?? "none";
 }

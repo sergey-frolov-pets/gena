@@ -18,6 +18,7 @@ import {
   writeSnapshot,
   type AccountSnapshot,
 } from "@/lib/provider-account";
+import { capabilitiesOfProtocol, modelSourceOf } from "@/domain/protocol";
 import { reportSiteClick } from "@/analytics/usage";
 
 const { t, locale } = useLocale();
@@ -38,7 +39,7 @@ onMounted(() => {
 const budgetAgents = computed(() =>
   agents.value.filter(
     (agent) =>
-      (agent.protocol === "openai" || agent.protocol === "model_pool") &&
+      capabilitiesOfProtocol(agent.protocol).balance &&
       Boolean(agent.sealedKey) &&
       Boolean(agent.address),
   ),
@@ -47,7 +48,8 @@ const budgetAgents = computed(() =>
 const modelLines = computed(() => {
   const lines: { key: string; provider: string; model: string; limit: string }[] = [];
   for (const agent of agents.value) {
-    if (agent.protocol === "openai") {
+    const source = modelSourceOf(agent.protocol);
+    if (source === "single") {
       const modelId = (
         (agent.config as { model?: string } | undefined)?.model || agent.settings.llmModel
       ).trim();
@@ -59,7 +61,7 @@ const modelLines = computed(() => {
         limit: limitLabel(false, agent.settings.callLimit),
       });
     }
-    if (agent.protocol === "model_pool") {
+    if (source === "pool") {
       const models =
         (agent.config as { models?: { id?: string; free?: boolean; dailyLimit?: number }[] } | undefined)
           ?.models ?? [];
