@@ -6,6 +6,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import {
+  activeProjectId,
   activeSessionId,
   agents,
   appendMessage,
@@ -21,6 +22,7 @@ import {
   loadSessions,
   messages,
   pinSession,
+  setActiveProject,
   setSessionTags,
   removeMessage,
   removeMessageByServerId,
@@ -62,6 +64,7 @@ import { makeChip, type ContextChip } from "@/lib/context-bridge";
 import { resolveContext, withContext } from "@/lib/context-resolve";
 import {
   createProject,
+  migrateProjectLinks,
   removeProject,
   saveSessionSummary,
 } from "@/lib/projects";
@@ -2792,16 +2795,16 @@ let draftTimer: ReturnType<typeof setTimeout> | null = null;
 /** Черновик сохраняется с задержкой, чтобы не писать в localStorage на каждый символ. */
 function saveDraftSoon(): void {
   if (draftTimer) clearTimeout(draftTimer);
-  const key = draftKey(activeSessionId.value);
+  const key = draftKey(activeSessionId.value, activeProjectId.value);
   const value = draft.value;
   draftTimer = setTimeout(() => {
     writeText(key, value);
   }, 200);
 }
 
-/** Восстановить черновик диалога (или «нового»). */
+/** Восстановить черновик диалога (или «нового» — свой на каждый проект). */
 function restoreDraft(id: string | null): void {
-  draft.value = readText(draftKey(id));
+  draft.value = readText(draftKey(id, activeProjectId.value));
   void autoGrow();
 }
 
@@ -2811,7 +2814,7 @@ function flushDraft(): void {
     clearTimeout(draftTimer);
     draftTimer = null;
   }
-  writeText(draftKey(activeSessionId.value), draft.value);
+  writeText(draftKey(activeSessionId.value, activeProjectId.value), draft.value);
 }
 
 /** Уходим со страницы — забранная реплика возвращается в ленту, текст остаётся в поле. */
@@ -4323,6 +4326,9 @@ async function openSession(id: string): Promise<void> {
   // сообщения должны показывать его агента, а не выбранного ранее.
   const target = sessions.value.find((s) => s.id === id);
   if (target && target.agentId !== agentId.value) agentId.value = target.agentId;
+  // Активный проект следует за открытым диалогом: шапка и «+» показывают,
+  // где мы находимся, а диалог без проекта честно переключает на «Без проекта».
+  if (target) setActiveProject(target.projectId ?? null);
   restoreDraft(id);
   rememberTab(id);
   historyOpen.value = false;
@@ -4713,7 +4719,7 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSession(agent.id, sessionTitle(text));
+  const created = await createSession(agent.id, sessionTitle(text), activeProjectId.value ?? undefined);
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
   }
@@ -4861,7 +4867,7 @@ async function dispatch(
       return false;
     }
     const title = sessionTitle(text);
-    session = await createSession(agent.id, title);
+    session = await createSession(agent.id, title, activeProjectId.value ?? undefined);
     // Намерение защищённого режима переносим в запись до первой записи истории.
     await claimPendingTokens(session.id);
     await applyPendingTokenMode(session.id, agent);
@@ -6022,8 +6028,27 @@ function syncViewport(): void {
   if (mdMenuOpen.value) clampMdMenu();
 }
 
+/**
+ * Проекты на старте: миграция старых привязок и проверка активного проекта.
+ * Ошибка не должна блокировать чат — проекты это надстройка над сессиями.
+ */
+async function prepareProjects(): Promise<void> {
+  try {
+    await migrateProjectLinks();
+    const id = activeProjectId.value;
+    if (!id) return;
+    const projects = await listProjects();
+    if (!projects.some((project) => project.id === id)) setActiveProject(null);
+  } catch {
+    // Проекты недоступны — чат работает без них, история покажет свою ошибку.
+  }
+}
+
 onMounted(() => {
   syncViewport();
+  // Проекты: старые записи приводим к канону `session.projectId`, активный
+  // проект проверяем — удалённый не должен оставаться в шапке.
+  void prepareProjects();
   // Список серверов нужен кнопке «＋ серверная сессия» до открытия окна.
   void loadGenaServers();
   // Окно чата открылось снова — справочник читаем с диска, не из памяти.

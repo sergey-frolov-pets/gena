@@ -1,0 +1,127 @@
+/**
+ * Состав проекта: канон `session.projectId`, `project.sessionIds` — производное.
+ * Проверяем создание сессии в проекте, перенос, открепление и миграцию старых
+ * записей, где сессии лежали только в `sessionIds`.
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  addSessionToProject,
+  createProject,
+  migrateProjectLinks,
+  projectSessions,
+  removeProject,
+  removeSessionFromProject,
+  setProjectSessions,
+  syncProjectSessionIds,
+} from "./projects";
+import { activeProjectId, createSession, setActiveProject } from "./store";
+import { closeDb, listProjects, listSessions, putProject, putSession } from "@/storage/db";
+
+describe("projects: состав и канон projectId", () => {
+  beforeEach(async () => {
+    await closeDb();
+    setActiveProject(null);
+  });
+
+  it("сессия, созданная в проекте, попадает в его состав", async () => {
+    const project = await createProject("Первый");
+    const session = await createSession("agent-p1", "В проекте", project.id);
+
+    const stored = await listSessions();
+    expect(stored.find((item) => item.id === session.id)?.projectId).toBe(project.id);
+
+    const projects = await listProjects();
+    expect(projects.find((item) => item.id === project.id)?.sessionIds).toEqual([session.id]);
+    expect(projectSessions(projects[0], stored).map((item) => item.id)).toEqual([session.id]);
+  });
+
+  it("активный проект запоминается и сбрасывается", () => {
+    setActiveProject("proj-x");
+    expect(activeProjectId.value).toBe("proj-x");
+    setActiveProject(null);
+    expect(activeProjectId.value).toBeNull();
+  });
+
+  it("перенос в проект и обратно правит привязку сессии", async () => {
+    const first = await createProject("Первый");
+    const second = await createProject("Второй");
+    const session = await createSession("agent-p2", "Диалог", first.id);
+
+    await addSessionToProject(second.id, session.id);
+    await removeSessionFromProject(first.id, session.id);
+
+    const stored = (await listSessions()).find((item) => item.id === session.id);
+    expect(stored?.projectId).toBe(second.id);
+    const projects = await listProjects();
+    expect(projects.find((item) => item.id === first.id)?.sessionIds).toEqual([]);
+    expect(projects.find((item) => item.id === second.id)?.sessionIds).toEqual([session.id]);
+  });
+
+  it("открытая сессия вне списка открепляется, даже если sessionIds разошёлся", async () => {
+    const project = await createProject("Третий");
+    const a = await createSession("agent-p3", "А", project.id);
+    const b = await createSession("agent-p4", "Б", project.id);
+    // Имитация рассинхрона: в проекте записан только «А», а «Б» уже привязана.
+    const stored = (await listProjects()).find((item) => item.id === project.id)!;
+    await putProject({ ...stored, sessionIds: [a.id] });
+
+    await setProjectSessions(project.id, [a.id]);
+
+    const sessions = await listSessions();
+    expect(sessions.find((item) => item.id === a.id)?.projectId).toBe(project.id);
+    expect(sessions.find((item) => item.id === b.id)?.projectId).toBeUndefined();
+  });
+
+  it("удаление проекта оставляет диалоги без проекта", async () => {
+    const project = await createProject("Четвёртый");
+    const session = await createSession("agent-p5", "Останется", project.id);
+
+    await removeProject(project.id);
+
+    const stored = (await listSessions()).find((item) => item.id === session.id);
+    expect(stored?.projectId).toBeUndefined();
+    expect((await listProjects()).some((item) => item.id === project.id)).toBe(false);
+  });
+
+  it("миграция поднимает старые sessionIds в projectId и не портит новый состав", async () => {
+    const project = await createProject("Пятый");
+    const now = Date.now();
+    await putSession({
+      id: "sess-legacy-1",
+      agentId: "agent-legacy",
+      title: "Старый диалог",
+      createdAt: now,
+      updatedAt: now,
+      messageCount: 0,
+    });
+    // Старая запись проекта: состав есть, привязки сессии нет.
+    await putProject({ ...project, sessionIds: ["sess-legacy-1"] });
+
+    await migrateProjectLinks();
+
+    const stored = (await listSessions()).find((item) => item.id === "sess-legacy-1");
+    expect(stored?.projectId).toBe(project.id);
+    const after = (await listProjects()).find((item) => item.id === project.id);
+    expect(after?.sessionIds).toEqual(["sess-legacy-1"]);
+
+    // Повторный запуск ничего не меняет.
+    await migrateProjectLinks();
+    expect((await listProjects()).find((item) => item.id === project.id)?.sessionIds).toEqual([
+      "sess-legacy-1",
+    ]);
+  });
+
+  it("syncProjectSessionIds пересчитывает производное поле", async () => {
+    const project = await createProject("Шестой");
+    const session = await createSession("agent-p6", "Диалог");
+    // Привязку ставим в обход createSession — как это делает синхронизация.
+    const stored = (await listSessions()).find((item) => item.id === session.id)!;
+    await putSession({ ...stored, projectId: project.id });
+
+    await syncProjectSessionIds(project.id);
+
+    expect((await listProjects()).find((item) => item.id === project.id)?.sessionIds).toEqual([
+      session.id,
+    ]);
+  });
+});

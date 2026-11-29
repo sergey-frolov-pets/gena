@@ -21,8 +21,14 @@ export interface TextStore {
   removeItem(key: string): void;
 }
 
-export function draftKey(id: string | null): string {
-  return `${DRAFT_PREFIX}${id ?? "new"}`;
+/**
+ * Ключ черновика. У «нового диалога» он свой на каждый проект: переключил
+ * проект — вернулся его недописанный текст. Без проекта — прежний ключ,
+ * уже сохранённые черновики остаются на месте.
+ */
+export function draftKey(id: string | null, projectId?: string | null): string {
+  if (id) return `${DRAFT_PREFIX}${id}`;
+  return projectId ? `${DRAFT_PREFIX}new.${projectId}` : `${DRAFT_PREFIX}new`;
 }
 
 /** Ключ набора отказов: у нового диалога свой, отдельно от черновика. */

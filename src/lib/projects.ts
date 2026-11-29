@@ -30,8 +30,16 @@ export function cleanProjectName(name: string): string {
   return value.slice(0, PROJECT_NAME_LIMIT) || "Проект";
 }
 
-/** Сессии проекта в порядке «свежие сверху». */
+/**
+ * Сессии проекта в порядке «свежие сверху».
+ *
+ * Канон состава — `session.projectId`: проект не хранит истину, а `sessionIds`
+ * остаётся производным полем (старые записи, серверная синхронизация).
+ * Если привязок ещё нет — данные до миграции, читаем по `sessionIds`.
+ */
 export function projectSessions(project: Project, sessions: Session[]): Session[] {
+  const own = sessions.filter((session) => session.projectId === project.id);
+  if (own.length > 0) return own.sort((a, b) => b.updatedAt - a.updatedAt);
   const index = new Map(sessions.map((session) => [session.id, session]));
   return project.sessionIds
     .map((id) => index.get(id))
@@ -55,7 +63,13 @@ export async function createProject(name: string, sessionIds: string[] = []): Pr
   return project;
 }
 
-/** Состав проекта: чистит повторы и несуществующие сессии, правит их `projectId`. */
+/**
+ * Состав проекта: канон — `session.projectId`, `project.sessionIds` пересчитывается.
+ *
+ * Повторы и несуществующие сессии отбрасываются. Сессии, которые были в проекте,
+ * но не попали в список, открепляются — даже если `sessionIds` успел разойтись
+ * с реальностью (раньше это условие оставляло «висячие» привязки).
+ */
 export async function setProjectSessions(id: string, sessionIds: string[]): Promise<Project> {
   const projects = await listProjects();
   const project = projects.find((item) => item.id === id);
@@ -66,29 +80,72 @@ export async function setProjectSessions(id: string, sessionIds: string[]): Prom
   for (const sessionId of sessionIds) {
     if (known.has(sessionId) && !next.includes(sessionId)) next.push(sessionId);
   }
-  const previous = new Set(project.sessionIds);
-  project.sessionIds = next;
-  project.updatedAt = Date.now();
-  await putProject(project);
-  // Сессии, выбывшие из проекта, открепляем; вошедшие — привязываем.
+  const inside = new Set(next);
   for (const session of sessions) {
-    const inside = next.includes(session.id);
-    if (inside && session.projectId !== id) {
+    const shouldBe = inside.has(session.id);
+    const isIn = session.projectId === id;
+    if (shouldBe && !isIn) {
       await putSession({ ...session, projectId: id });
-    } else if (!inside && session.projectId === id && previous.has(session.id)) {
+    } else if (!shouldBe && isIn) {
       const copy = { ...session };
       delete copy.projectId;
       await putSession(copy);
     }
   }
+  project.sessionIds = next;
+  project.updatedAt = Date.now();
+  await putProject(project);
   return project;
 }
 
 export async function addSessionToProject(id: string, sessionId: string): Promise<Project> {
-  const projects = await listProjects();
+  const [projects, sessions] = await Promise.all([listProjects(), listSessions()]);
   const project = projects.find((item) => item.id === id);
   if (!project) throw new Error("проект не найден");
-  return setProjectSessions(id, [...project.sessionIds, sessionId]);
+  const current = projectSessions(project, sessions).map((session) => session.id);
+  if (current.includes(sessionId)) return project;
+  return setProjectSessions(id, [...current, sessionId]);
+}
+
+/**
+ * Пересчитать `sessionIds` по привязкам сессий — производное поле после
+ * создания сессии в проекте. Возвращает проект, если он существует.
+ */
+export async function syncProjectSessionIds(id: string): Promise<Project | undefined> {
+  const [projects, sessions] = await Promise.all([listProjects(), listSessions()]);
+  const project = projects.find((item) => item.id === id);
+  if (!project) return undefined;
+  const ids = sessions.filter((session) => session.projectId === id).map((session) => session.id);
+  const before = project.sessionIds ?? [];
+  const same = ids.length === before.length && ids.every((item) => before.includes(item));
+  if (same) return project;
+  project.sessionIds = ids;
+  project.updatedAt = Date.now();
+  await putProject(project);
+  return project;
+}
+
+/**
+ * Приведение старых записей к канону `session.projectId`.
+ *
+ * Старым сессиям из `sessionIds` проставляем `projectId`, затем `sessionIds`
+ * пересчитывается из привязок — производное поле больше не расходится с
+ * реальностью. Повторный запуск ничего не меняет.
+ */
+export async function migrateProjectLinks(): Promise<void> {
+  const [projects, sessions] = await Promise.all([listProjects(), listSessions()]);
+  if (projects.length === 0) return;
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  for (const project of projects) {
+    for (const sessionId of project.sessionIds ?? []) {
+      const session = byId.get(sessionId);
+      if (!session || session.projectId) continue;
+      const linked = { ...session, projectId: project.id };
+      byId.set(sessionId, linked);
+      await putSession(linked);
+    }
+  }
+  for (const project of projects) await syncProjectSessionIds(project.id);
 }
 
 export async function removeSessionFromProject(id: string, sessionId: string): Promise<Project> {
