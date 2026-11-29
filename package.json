@@ -11,7 +11,8 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "version:bump": "node scripts/bump-version.mjs",
-    "build:release": "npm run version:bump && npm run build"
+    "build:release": "npm run version:bump && npm run build",
+    "i18n:report": "node scripts/i18n-report.mjs"
   },
   "dependencies": {
     "idb": "^8.0.0",
