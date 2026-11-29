@@ -5,6 +5,7 @@ import { vLongPress } from "./lib/longpress";
 import { recordError } from "./lib/error-log";
 import { isBundleStale } from "./lib/bundle-version";
 import "./lib/appearance";
+import "./ui/styles/tokens.css";
 import "./style.css";
 
 const app = createApp(App);
