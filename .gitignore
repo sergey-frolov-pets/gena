@@ -12,3 +12,4 @@ server/gena-server
 
 # бэкапы дифф-ревью
 *.bak-review-*
+server/*.new
