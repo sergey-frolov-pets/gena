@@ -214,7 +214,9 @@ import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/hig
 import { findOfferSpans } from "@/domain/token/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
 import { loadMorph } from "@/lib/tokens/morph/service";
-import { forAgent, historyForAgent, tokensReady } from "@/lib/tokens/outgoing";
+import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
+import { historyFor, visibleHistory } from "@/application/history";
+import { classifyFailure } from "@/domain/turn/failure";
 import { insertTokenAt } from "@/domain/token/insert";
 import {
   applyTokenPick,
@@ -4494,9 +4496,7 @@ async function runResume(sessionId: string): Promise<void> {
   openTurn(sessionId);
   patchTurn(sessionId, { startedAt: pending.at });
   if (sessionId === activeSessionId.value) notice.value = t("chat.resumeTurn");
-  const history = historyForAgent(
-    list.filter((m) => m.role !== "system" && (m.kind === undefined || m.kind === "text")),
-  );
+  const history = historyFor(list);
   let answered = false;
   let alive = false;
   const deadline = Date.now() + RESUME_LISTEN_MAX_MS;
@@ -4912,16 +4912,10 @@ async function dispatch(
     await removeMessage(replace);
   }
   const visible = session.id === activeSessionId.value;
-  const history = (
-    visible ? messages.value : await listMessages(session.id)
-  )
-    .filter(
-      (m) =>
-        m.id !== replace?.id &&
-        m.role !== "system" &&
-        (m.kind === undefined || m.kind === "text"),
-    );
-  const agentHistory = historyForAgent(history);
+  const history = visibleHistory(
+    visible ? messages.value : await listMessages(session.id),
+  ).filter((m) => m.id !== replace?.id);
+  const agentHistory = historyFor(history);
   await exchange(session, agent, outgoing, payload.images.map((img) => img.dataUrl), agentHistory);
   return true;
 }
@@ -5153,24 +5147,21 @@ async function exchange(
     }
   } catch (e) {
     failed = true;
-    // Отмена и смысловые ошибки — не догоняем; сетевые обрывы оставляем до повтора.
-    const code = (e as { code?: string }).code;
-    const retryable = !controller.signal.aborted &&
-      code !== undefined &&
-      ["network", "ws_closed", "ws_timeout", "ws_connect", "turn_lost"].includes(code);
-    if (!retryable) forgetPendingTurn(session.id, pendingText);
-    if (code === "turn_lost" && allowResend && !controller.signal.aborted) {
-      // Сервер ход не начинал (сокет умер сразу после отправки) — повторяем.
+    // Что делать с ошибкой — решает домен; вью только рисует решение.
+    const verdict = classifyFailure(e, {
+      aborted: controller.signal.aborted,
+      stoppedByUser: turnOf(session.id)?.stoppedByUser === true,
+      allowResend,
+    });
+    if (!verdict.keepPending) forgetPendingTurn(session.id, pendingText);
+    if (verdict.action === "resend") {
       resend = true;
       fail("");
       notify(t("chat.link.resend"), 8_000);
-    } else if (turnOf(session.id)?.stoppedByUser) {
-      // «Стоп»: ход прекращён намеренно — это не ошибка, а сообщение-статус.
+    } else if (verdict.action === "stopped") {
       fail("");
       notify(t("chat.stopped"));
-    } else if (retryable && code !== "ws_timeout") {
-      // Обрыв связи — не ошибка пользователя. Строка статуса вместо красной
-      // плашки, ход догоняется сам, как только связь вернётся.
+    } else if (verdict.action === "link_lost") {
       fail("");
       notify(t("chat.link.lost"), 20_000);
       scheduleLinkRetry(session.id);
@@ -5251,11 +5242,7 @@ async function runRegenerate(m: Message): Promise<void> {
   if (!(await withinLimit(agent))) return;
   await deleteMessagesFrom(session.id, m.createdAt);
   const visible = session.id === activeSessionId.value;
-  const history = historyForAgent(
-    (visible ? messages.value : await listMessages(session.id)).filter(
-      (item) => item.role !== "system" && (item.kind === undefined || item.kind === "text"),
-    ),
-  );
+  const history = historyFor(visible ? messages.value : await listMessages(session.id));
   await exchange(session, agent, forAgent(prompt, { agent, sessionId: session.id }), [], history);
 }
 
