@@ -7,7 +7,7 @@
  */
 
 import { ref, type Ref } from "vue";
-import { idleTurn, type TurnState } from "@/turn/machine";
+import { idleTurn, type TurnState } from "@/domain/turn/machine";
 
 export interface LiveTurn {
   sessionId: string;

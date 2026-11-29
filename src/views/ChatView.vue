@@ -144,7 +144,7 @@ import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
 import { capabilitiesOf } from "@/lib/transports";
 import { isBusySession as isSessionBusy, liveSessionCount, pickRunnable } from "@/lib/turn-queue";
 import { useSessionTabs } from "@/composables/useSessionTabs";
-import { tabAfterClose } from "@/turn/tabs";
+import { tabAfterClose } from "@/domain/turn/tabs";
 import { useLiveTurns } from "@/composables/useLiveTurns";
 import {
   AGENT_STORAGE_KEY,
@@ -159,8 +159,8 @@ import {
   readStoredText,
   rememberPending,
   writeStoredText,
-} from "@/turn/draft";
-import { idleTurn, stepTurn } from "@/turn/machine";
+} from "@/domain/turn/draft";
+import { idleTurn, stepTurn } from "@/domain/turn/machine";
 import {
   entriesForSession,
   loadTokens,

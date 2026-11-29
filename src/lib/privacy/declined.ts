@@ -10,8 +10,8 @@
  * не работает, но и открытых значений в хранилище не появляется.
  */
 
-import type { TextStore } from "@/turn/draft";
-import { readStoredText, writeStoredText } from "@/turn/draft";
+import type { TextStore } from "@/domain/turn/draft";
+import { readStoredText, writeStoredText } from "@/domain/turn/draft";
 
 import { valueKey } from "./autotoken";
 import type { Finding } from "./detect";

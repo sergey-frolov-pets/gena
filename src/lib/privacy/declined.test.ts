@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { TextStore } from "@/turn/draft";
+import type { TextStore } from "@/domain/turn/draft";
 
 import type { Finding } from "./detect";
 import {

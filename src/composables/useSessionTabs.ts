@@ -6,7 +6,7 @@
  */
 
 import { ref, computed, type ComputedRef, type Ref } from "vue";
-import { TABS_HIDDEN_KEY, TABS_STORAGE_KEY } from "@/turn/draft";
+import { TABS_HIDDEN_KEY, TABS_STORAGE_KEY } from "@/domain/turn/draft";
 import {
   closeTab,
   openTab,
@@ -15,7 +15,7 @@ import {
   writeIdList,
   type IdListStore,
   type TabLists,
-} from "@/turn/tabs";
+} from "@/domain/turn/tabs";
 import type { Session } from "@/storage/types";
 
 export interface SessionTabs {

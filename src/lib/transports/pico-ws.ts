@@ -32,7 +32,7 @@ import { parseIncomingAttachments } from "@/lib/media";
 import { isTurnNotice } from "@/lib/notices";
 import { PICO_CAPABILITIES } from "./capabilities";
 import { AgentClientError } from "./client-error";
-import { idleTurn, stepTurn, type TurnState } from "@/turn/machine";
+import { idleTurn, stepTurn, type TurnState } from "@/domain/turn/machine";
 import { PicoConnection, WS_OPEN, type PicoFrame, type PicoSocketCtor } from "./pico-connection";
 import type {
   AgentTransport,
