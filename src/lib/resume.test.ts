@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@/storage/types";
-import { isPendingFresh, PENDING_TTL_MS, shouldResume, type PendingTurn } from "./resume";
+import { hasAnswerSince, isPendingFresh, PENDING_TTL_MS, shouldResume, type PendingTurn } from "./resume";
 
 const NOW = 1_000_000_000;
 const turn = (text = "вопрос", at = NOW - 60_000): PendingTurn => ({
@@ -54,5 +54,35 @@ describe("незавершённый ход", () => {
     expect(shouldResume([msg("u1", "user", "вопрос")], turn("вопрос", NOW - PENDING_TTL_MS), NOW)).toBe(
       false,
     );
+  });
+});
+
+describe("ответ после отправки", () => {
+  const at = NOW - 60_000;
+  const answered = (createdAt: number, role: Message["role"] = "assistant", kind?: Message["kind"]): Message => ({
+    id: "m",
+    sessionId: "s1",
+    role,
+    content: "текст",
+    createdAt,
+    kind,
+  });
+
+  it("ответ, легший после отправки, считается ответом", () => {
+    expect(hasAnswerSince([answered(at + 1_000)], at)).toBe(true);
+  });
+
+  it("ответ до отправки (часы телефона разошлись на секунду) тоже считается", () => {
+    expect(hasAnswerSince([answered(at - 1_000)], at)).toBe(true);
+  });
+
+  it("реплика пользователя и мысли ответом не считаются", () => {
+    expect(hasAnswerSince([answered(at + 1_000, "user")], at)).toBe(false);
+    expect(hasAnswerSince([answered(at + 1_000, "assistant", "thought")], at)).toBe(false);
+  });
+
+  it("старый ответ до реплики не закрывает догон", () => {
+    expect(hasAnswerSince([answered(at - 60_000)], at)).toBe(false);
+    expect(hasAnswerSince([], at)).toBe(false);
   });
 });

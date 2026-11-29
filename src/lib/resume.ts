@@ -33,6 +33,27 @@ function isFinalText(message: Message): boolean {
 }
 
 /**
+ * Есть ли после реплики настоящий ответ.
+ *
+ * `shouldResume` требует найти текст реплики в истории: без него повторять
+ * реплику нельзя (получится дубль в контексте модели). Но и терять ответ
+ * незачем — сервер копит кадры сессии, поэтому достаточно проверить по
+ * времени, не лёг ли ответ после отправки.
+ */
+export function hasAnswerSince(messages: readonly Message[], since: number): boolean {
+  return messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      isFinalText(message) &&
+      Number.isFinite(message.createdAt) &&
+      message.createdAt >= since - ANSWER_MARGIN_MS,
+  );
+}
+
+/** Ответ мог лечь в историю чуть раньше отметки отправки — часы телефона. */
+const ANSWER_MARGIN_MS = 2_000;
+
+/**
  * Нужно ли догонять ход: реплика есть в истории, ответа после неё нет,
  * ход не старше TTL. Текст сравниваем с точностью до пробелов по краям.
  */

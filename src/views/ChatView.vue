@@ -4,7 +4,7 @@
  * (toolbar → stage с пузырями → dock с композером), данные и транспорт — Gena.
  * Голос: диктовка (Web Speech) и озвучка ответов (Speech Synthesis).
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   activeSessionId,
   agents,
@@ -132,6 +132,7 @@ import {
   withoutToolCalls,
 } from "@/lib/turns";
 import {
+  hasAnswerSince,
   isPendingFresh,
   shouldResume,
   type PendingTurn,
@@ -590,11 +591,15 @@ async function applyPrivacyMask(
   privacyAutoIds.value = created.map((entry) => entry.id);
   privacyMasking = true;
   draft.value = plan.text;
+  // Позиции после замены сдвинулись, поэтому старый список не годится — но и
+  // закрывать панель нельзя: человек скрыл одно, а остальные находки должны
+  // остаться на месте. Чистим и сразу пересканируем новый текст.
   privacyFindings.value = [];
   privacyMasked.value = plan.hidden;
   void nextTick(() => {
     privacyMasking = false;
     void autoGrow();
+    schedulePrivacyCheck(plan.text);
   });
 }
 
@@ -1322,33 +1327,117 @@ function spellingsOf(name: string): string[] {
  * Облачко в ленте: те же написания и крестик, что у поля ввода.
  * Координаты — у выделения или у клика по подсветке.
  */
+/**
+ * Облачко в ленте: те же написания и крестик, что у поля ввода.
+ * Место считается по подсветке: прокрутка и клавиатура его не отрывают.
+ */
 const chatPick = ref<{
   messageId: string;
   name: string;
   start: number;
   end: number;
-  left: number;
-  top: number;
   /** Красная подсветка: токен уже стоит. Жёлтая — только предложение заменить. */
   tokenized: boolean;
 } | null>(null);
 const chatSpellings = computed(() => spellingsOf(chatPick.value?.name ?? ""));
 
-function openChatMark(mark: HTMLElement, messageId: string, x?: number, y?: number): boolean {
+/** Куда встало облачко ленты: считаем по месту подсветки, не по точке тапа. */
+const chatPickAnchor = ref<{ left: number; top: number; below: boolean } | null>(null);
+const chatPickBox = ref<HTMLElement | null>(null);
+/** Подсветка, за которой держится облачко: переживает перерисовку ленты. */
+let chatPickMark: HTMLElement | null = null;
+let chatPickFrame = 0;
+
+/** Подсветка, у которой открыто облачко: после перерисовки ищем её заново. */
+function chatMarkElement(pick: {
+  messageId: string;
+  start: number;
+  end: number;
+}): HTMLElement | null {
+  if (chatPickMark?.isConnected) return chatPickMark;
+  chatPickMark = null;
+  const host = document.querySelector(`[data-message-id="${pick.messageId}"]`);
+  if (!(host instanceof HTMLElement)) return null;
+  for (const mark of host.querySelectorAll<HTMLElement>(".md-token, .md-offer")) {
+    if (Number(mark.dataset.start) === pick.start && Number(mark.dataset.end) === pick.end) {
+      return mark;
+    }
+  }
+  return null;
+}
+
+/**
+ * Облачко ленты держится за подсветку: прокрутка, клавиатура и поворот экрана
+ * его не отрывают. Подсветки нет (сообщение переписали) — облачко гасим,
+ * иначе оно висело бы над чужим текстом.
+ */
+async function placeChatPick(): Promise<void> {
+  const pick = chatPick.value;
+  if (!pick) {
+    chatPickMark = null;
+    chatPickAnchor.value = null;
+    return;
+  }
+  await nextTick();
+  if (!chatPick.value) return;
+  const mark = chatMarkElement(pick);
+  if (!mark) {
+    chatPickMark = null;
+    chatPickAnchor.value = null;
+    chatPick.value = null;
+    return;
+  }
+  const bubble = chatPickBox.value;
+  if (!bubble) return;
+  const rect = mark.getBoundingClientRect();
+  const placement = placeBubble({
+    wordLeft: rect.left + rect.width / 2,
+    wordTop: rect.top,
+    lineHeight: rect.height,
+    bubbleWidth: bubble.offsetWidth,
+    bubbleHeight: bubble.offsetHeight,
+    boxWidth: window.innerWidth,
+    inset: 8,
+  });
+  const limit = Math.max(8, keyboardBottom.value - bubble.offsetHeight - 8);
+  chatPickAnchor.value = {
+    left: placement.left,
+    top: Math.min(placement.top, limit),
+    below: placement.below,
+  };
+}
+
+/** Не чаще раза в кадр: прокрутка ленты приходит десятками событий. */
+function scheduleChatPickPlace(): void {
+  if (!chatPick.value || chatPickFrame) return;
+  chatPickFrame = window.requestAnimationFrame(() => {
+    chatPickFrame = 0;
+    void placeChatPick();
+  });
+}
+
+// Кадр и ссылка на подсветку не должны переживать компонент: иначе после
+// размонтирования rAF дёргает уже несуществующий чат.
+onBeforeUnmount(() => {
+  if (chatPickFrame) window.cancelAnimationFrame(chatPickFrame);
+  chatPickFrame = 0;
+  chatPickMark = null;
+});
+
+function openChatMark(mark: HTMLElement, messageId: string): boolean {
   const name = mark.dataset.name ?? "";
   const start = Number(mark.dataset.start);
   const end = Number(mark.dataset.end);
   if (!name || !Number.isFinite(start) || !Number.isFinite(end)) return false;
-  const rect = mark.getBoundingClientRect();
+  chatPickMark = mark;
   chatPick.value = {
     messageId,
     name,
     start,
     end,
-    left: x ?? rect.left,
-    top: y ?? rect.top,
     tokenized: mark.classList.contains("md-token"),
   };
+  void placeChatPick();
   return true;
 }
 
@@ -1417,6 +1506,8 @@ function dismissChatPick(): void {
 function hideTokenPicks(): void {
   fieldPick.value = null;
   fieldPickAnchor.value = null;
+  chatPickMark = null;
+  chatPickAnchor.value = null;
   chatPick.value = null;
 }
 
@@ -2936,6 +3027,10 @@ function onComposerBlur(event: FocusEvent): void {
   window.setTimeout(() => {
     const active = document.activeElement;
     if (active && dockEl.value?.contains(active)) return;
+    // Облачко над подсветкой живёт вне дока: тап по нему — работа с токеном,
+    // а не уход из чата. Пока облачко открыто, ввод не сворачиваем.
+    if (active?.closest(".chat-panel__pick")) return;
+    if (chatPick.value || fieldPick.value) return;
     if (selectionRange.value) return;
     closeComposer();
   }, 150);
@@ -3555,6 +3650,7 @@ function onMessagesScroll(): void {
   if (!el) return;
   stickBottom.value = nearBottom(el);
   updateJumpHints();
+  scheduleChatPickPlace();
 }
 
 /** Полное название диалога для модалки (обрезанный заголовок не прочитать). */
@@ -4018,6 +4114,9 @@ watch(displayValues, () => {
 
 /** Облачко тапа стоит над словом: пересчитываем, когда поле или фрагмент меняются. */
 watch(fieldPick, () => void placeFieldPick(), { flush: "post" });
+
+/** Облачко ленты переезжает вместе с подсветкой и гаснет, если её больше нет. */
+watch(chatPick, () => void placeChatPick(), { flush: "post" });
 watch([displayValues, composerTall, composerCollapsed], () => {
   if (fieldPick.value) void placeFieldPick();
 }, { flush: "post" });
@@ -4331,10 +4430,14 @@ async function resumePending(sessionId: string): Promise<void> {
   const agent = session && agents.value.find((a) => a.id === session.agentId);
   if (!session || !agent?.sealedKey) return;
   const list = await listMessages(sessionId);
-  if (!shouldResume(list, pending, Date.now())) {
+  // Ответ уже в истории — догонять нечего.
+  if (hasAnswerSince(list, pending.at)) {
     forgetPendingTurn(sessionId, pending.text);
     return;
   }
+  // Реплику повторять можно только если её текст нашёлся в истории: иначе
+  // это дубль в контексте модели. Но послушать сессию можно и без повтора.
+  const canResend = shouldResume(list, pending, Date.now());
   resuming.add(sessionId);
   openTurn(sessionId);
   patchTurn(sessionId, { startedAt: pending.at });
@@ -4366,6 +4469,8 @@ async function resumePending(sessionId: string): Promise<void> {
   }
   // Ход жив, но ещё думает — повторно не отправляем, догоним в следующий раз.
   if (alive) return;
+  // Текст реплики в истории не нашёлся — повтор дал бы дубль в контексте.
+  if (!canResend) return;
   await exchange(session, agent, forAgent(pending.text, { agent, sessionId: session.id }), [], history);
 }
 
@@ -5149,7 +5254,7 @@ async function onMarkdownClick(event: MouseEvent): Promise<void> {
   const mark = target?.closest?.(".md-token, .md-offer") as HTMLElement | null;
   const host = mark?.closest?.("[data-message-id]") as HTMLElement | null;
   const messageId = host?.dataset?.messageId ?? "";
-  if (mark && messageId && openChatMark(mark, messageId, event.clientX, event.clientY)) {
+  if (mark && messageId && openChatMark(mark, messageId)) {
     event.preventDefault();
     event.stopPropagation();
     clearFeedSelection();
@@ -5820,10 +5925,9 @@ watch(lightbox, (open) => {
 const keyboardBottom = ref(typeof window === "undefined" ? 800 : window.innerHeight);
 
 const chatPickStyle = computed(() => {
-  const pick = chatPick.value;
-  if (!pick) return undefined;
-  const top = Math.min(pick.top, Math.max(56, keyboardBottom.value - 12));
-  return { left: `${pick.left}px`, top: `${top}px` };
+  const anchor = chatPickAnchor.value;
+  if (!anchor) return undefined;
+  return { left: `${anchor.left}px`, top: `${anchor.top}px` };
 });
 
 /** Высота видимой области: на мобильном клавиатура ужимает `visualViewport`. */
@@ -5836,6 +5940,7 @@ function syncViewport(): void {
   void scrollToBottom();
   void nextTick(updateJumpHints);
   if (fieldPick.value) void placeFieldPick();
+  if (chatPick.value) void placeChatPick();
 }
 
 onMounted(() => {
@@ -7236,7 +7341,9 @@ function onRateChange(event: Event): void {
 
     <div
       v-if="chatPick"
-      class="chat-panel__pick is-placed is-chat"
+      ref="chatPickBox"
+      class="chat-panel__pick is-chat"
+      :class="{ 'is-placed': chatPickAnchor, 'is-below': chatPickAnchor?.below }"
       :style="chatPickStyle"
       role="group"
       :aria-label="t('chat.tokens.selection')"
@@ -7247,7 +7354,7 @@ function onRateChange(event: Event): void {
             v-if="!chatPick.tokenized"
             type="button"
             class="chat-panel__pick-bubble is-token"
-            @click="applyChatToken()"
+            @click="guardBlur(); applyChatToken()"
           >
             ⟦{{ chatPick.name }}⟧
           </button>
@@ -7258,7 +7365,7 @@ function onRateChange(event: Event): void {
             class="chat-panel__pick-close"
             v-tip="t('chat.tokens.untokenize')"
             :aria-label="t('chat.tokens.untokenize')"
-            @click="dismissChatPick"
+            @click="guardBlur(); dismissChatPick"
           >
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
@@ -7271,7 +7378,7 @@ function onRateChange(event: Event): void {
             :key="spelling"
             type="button"
             class="chat-panel__pick-bubble"
-            @click="applyChatSpelling(spelling)"
+            @click="guardBlur(); applyChatSpelling(spelling)"
           >
             {{ spelling }}
           </button>
@@ -8860,10 +8967,10 @@ function onRateChange(event: Event): void {
 
 .chat-panel__pick.is-chat {
   /* Настоящий fixed: .chat-panel обрезает содержимое, и absolute внутри него
-     у верхнего края просто исчезал. */
+     у верхнего края просто исчезал. Верх и левый край считает placeChatPick:
+     облачко садится над подсветкой или под ней, если сверху места нет. */
   position: fixed;
   z-index: 30;
-  transform: translateY(-100%);
 }
 
 .chat-panel__pick-col {

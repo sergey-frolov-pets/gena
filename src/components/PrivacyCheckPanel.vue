@@ -104,68 +104,50 @@ function applyMask(): void {
 </script>
 
 <template>
-  <div v-if="masked > 0" class="privacy-check privacy-check--done" role="status">
-    <svg class="privacy-check__icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="4" y="10" width="16" height="10" rx="2" />
-      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-    </svg>
-    <span class="privacy-check__text">{{ t("chat.privacy.masked", { n: masked }) }}</span>
-    <button type="button" class="privacy-check__link" @click="emit('undo')">
-      {{ t("chat.privacy.undo") }}
-    </button>
-    <button
-      type="button"
-      class="privacy-check__close"
-      :aria-label="t('chat.privacy.later')"
-      @click="emit('dismiss')"
-    >
-      ×
-    </button>
-    <div v-if="tokens.length" class="privacy-check__section">
-      <span class="privacy-check__text">{{ t("chat.privacy.tokens") }}</span>
-      <ul class="privacy-check__list">
-        <li v-for="token in tokens" :key="token.id" class="privacy-check__row">
-          <code class="privacy-check__token">⟦{{ token.name }}⟧</code>
-          <code class="privacy-check__value">{{ previewValue(token.value) }}</code>
-          <button
-            type="button"
-            class="privacy-check__row-btn"
-            @click="emit('return-token', token.id)"
-          >
-            {{ t("chat.privacy.returnText") }}
-          </button>
-        </li>
-      </ul>
-    </div>
-  </div>
-
   <div
-    v-else-if="findings.length"
+    v-if="masked > 0 || findings.length"
     class="privacy-check"
-    role="region"
+    :class="{ 'privacy-check--done': masked > 0 && !findings.length }"
+    :role="masked > 0 && !findings.length ? 'status' : 'region'"
     :aria-label="t('chat.privacy.check')"
   >
-    <svg class="privacy-check__icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z" />
-      <path d="M9 12l2 2 4-4" />
-    </svg>
-    <span class="privacy-check__text">{{ t("chat.privacy.found") }}</span>
-    <div class="privacy-check__chips">
-      <button
-        v-for="chip in chips"
-        :key="chip.type"
-        type="button"
-        class="privacy-check__chip"
-        :class="{ 'is-off': !chip.on }"
-        :aria-pressed="chip.on"
-        @click="toggle(chip.type)"
-      >
-        {{ label(chip.type) }} · {{ chip.count }}
+    <template v-if="masked > 0">
+      <svg class="privacy-check__icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="10" width="16" height="10" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </svg>
+      <span class="privacy-check__text">{{ t("chat.privacy.masked", { n: masked }) }}</span>
+      <button type="button" class="privacy-check__link" @click="emit('undo')">
+        {{ t("chat.privacy.undo") }}
       </button>
-    </div>
-    <button type="button" class="privacy-check__go" :disabled="!selectedCount" @click="applyMask">
-      {{ t("chat.privacy.hideSelected", { n: selectedCount }) }}
-    </button>
+    </template>
+
+    <!-- Находки не прячем за статусом: пока в тексте есть что скрывать, плашка
+         показывает их и не сворачивается после первого «Скрыть». -->
+    <template v-if="findings.length">
+      <svg class="privacy-check__icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+      <span class="privacy-check__text">{{ t("chat.privacy.found") }}</span>
+      <div class="privacy-check__chips">
+        <button
+          v-for="chip in chips"
+          :key="chip.type"
+          type="button"
+          class="privacy-check__chip"
+          :class="{ 'is-off': !chip.on }"
+          :aria-pressed="chip.on"
+          @click="toggle(chip.type)"
+        >
+          {{ label(chip.type) }} · {{ chip.count }}
+        </button>
+      </div>
+      <button type="button" class="privacy-check__go" :disabled="!selectedCount" @click="applyMask">
+        {{ t("chat.privacy.hideSelected", { n: selectedCount }) }}
+      </button>
+    </template>
+
     <button
       type="button"
       class="privacy-check__close"
