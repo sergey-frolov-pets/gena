@@ -12,7 +12,8 @@
  * (агент уже работал открытым текстом, задним числом поведение не меняем).
  */
 
-import type { PrivacyMode } from "@/storage/types";
+/** Режим приватности подключения (перенесён из `@/storage/types`). */
+export type PrivacyMode = "trusted" | "tokens" | "auto";
 
 /** Все допустимые режимы — для схемы и UI. */
 export const PRIVACY_MODES: readonly PrivacyMode[] = ["trusted", "tokens", "auto"];
