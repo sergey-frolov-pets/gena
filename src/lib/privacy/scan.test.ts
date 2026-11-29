@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Finding } from "@/lib/privacy/detect";
+import type { Finding } from "@/domain/privacy/detect";
 import { mergeFindings, scanPrivacy } from "@/lib/privacy/scan";
 
 function finding(

@@ -13,8 +13,8 @@
 import type { TextStore } from "@/domain/turn/draft";
 import { readStoredText, writeStoredText } from "@/domain/turn/draft";
 
-import { valueKey } from "./autotoken";
-import type { Finding } from "./detect";
+import { valueKey } from "@/domain/privacy/autotoken";
+import type { Finding } from "@/domain/privacy/detect";
 
 /** Сколько отказов помнить на диалог: дальше вытесняются самые старые. */
 export const DECLINED_LIMIT = 500;

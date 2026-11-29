@@ -14,9 +14,9 @@
 import { computed, ref, watch } from "vue";
 
 import { useLocale } from "@/i18n";
-import type { Finding, FindingType } from "@/lib/privacy/detect";
-import { maskPreview, maskValuePreview } from "@/lib/privacy/mask";
-import { toggleType, typeChips, visibleFindings } from "@/lib/privacy/panel";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
+import { maskPreview, maskValuePreview } from "@/domain/privacy/mask";
+import { toggleType, typeChips, visibleFindings } from "@/domain/privacy/panel";
 import type { TokenEntry } from "@/lib/tokens/registry";
 
 const props = defineProps<{

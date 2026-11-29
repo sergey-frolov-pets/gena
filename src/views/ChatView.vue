@@ -228,13 +228,13 @@ import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
 import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
-import type { Finding, FindingType } from "@/lib/privacy/detect";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
-import { planAutoTokens } from "@/lib/privacy/autotoken";
-import { restoreTokenValue, tokenUsedInHistory } from "@/lib/privacy/panel";
-import { keepDeclinedAway, readDeclinedSet, valueHash, writeDeclinedSet } from "@/lib/privacy/declined";
-import { autoTokenIdsOfSession, gcAutoTokens } from "@/lib/privacy/gc";
+import { planAutoTokens } from "@/domain/privacy/autotoken";
+import { restoreTokenValue, tokenUsedInHistory } from "@/domain/privacy/panel";
+import { keepDeclinedAway, readDeclinedSet, valueHash, writeDeclinedSet } from "@/domain/privacy/declined";
+import { autoTokenIdsOfSession, gcAutoTokens } from "@/domain/privacy/gc";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { detectFindings } from "./detect";
-import { maskFor, maskText } from "./mask";
+import { detectFindings } from "@/domain/privacy/detect";
+import { maskFor, maskText } from "@/domain/privacy/mask";
 
 function maskAll(text: string) {
   return maskText(text, detectFindings(text));

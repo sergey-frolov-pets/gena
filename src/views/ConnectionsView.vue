@@ -40,7 +40,7 @@ import {
   type AccountSnapshot,
 } from "@/lib/provider-account";
 import { connectableProviders, providerByBaseUrl } from "@/lib/providers";
-import { isTrustedProvider, resolvePrivacyMode } from "@/lib/privacy/mode";
+import { isTrustedProvider, resolvePrivacyMode } from "@/domain/privacy/mode";
 import {
   isPrivacyModelReady,
   privacyModel,

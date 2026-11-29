@@ -14,7 +14,7 @@
  * режиме. Пишутся только метаданные, содержимое не сохраняется.
  */
 
-import { isTrustedProvider, providerHost, resolvePrivacyMode } from "@/lib/privacy/mode";
+import { isTrustedProvider, providerHost, resolvePrivacyMode } from "@/domain/privacy/mode";
 import { trustedProviders } from "@/lib/privacy/trusted-providers";
 import { recordAudit } from "@/storage/audit";
 import type { PrivacyMode } from "@/storage/types";

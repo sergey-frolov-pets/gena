@@ -8,7 +8,7 @@
 
 import { formatToken } from "@/domain/token/format";
 
-import type { Finding, FindingType } from "./detect";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
 
 /** Чип типа: сколько находок и включён ли тип. */
 export interface TypeChip {

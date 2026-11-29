@@ -7,7 +7,7 @@ import {
     privacyBadge,
     providerHost,
     resolvePrivacyMode,
-} from "./mode";
+} from "@/domain/privacy/mode";
 
 describe("resolvePrivacyMode", () => {
   it("старый флаг сильнее нового поля", () => {

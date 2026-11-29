@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { parseTokens } from "@/domain/token/format";
 
-import type { Finding, FindingType } from "./detect";
-import { maskPreview, maskValuePreview } from "./mask";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
+import { maskPreview, maskValuePreview } from "@/domain/privacy/mask";
 import {
   restoreTokenValue,
   toggleType,
   tokenUsedInHistory,
   typeChips,
   visibleFindings,
-} from "./panel";
+} from "@/domain/privacy/panel";
 
 function finding(partial: Partial<Finding> & { type: FindingType }): Finding {
   return {

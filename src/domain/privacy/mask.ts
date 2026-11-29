@@ -7,7 +7,7 @@
  * искать его в справочнике.
  */
 
-import type { Finding, FindingType } from "./detect";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
 
 export const MASK_LABEL: Record<FindingType, string> = {
   person: "имя",

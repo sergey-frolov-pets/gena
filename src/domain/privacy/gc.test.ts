@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TokenEntry } from "@/lib/tokens/registry";
 
-import { autoTokenIdsOfSession, gcAutoTokens } from "./gc";
+import { autoTokenIdsOfSession, gcAutoTokens } from "@/domain/privacy/gc";
 
 let seq = 0;
 

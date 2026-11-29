@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { detectFindings, summarize } from "./detect";
-import { maskText } from "./mask";
+import { detectFindings, summarize } from "@/domain/privacy/detect";
+import { maskText } from "@/domain/privacy/mask";
 
 function types(text: string): string[] {
   return detectFindings(text).map((f) => f.type);

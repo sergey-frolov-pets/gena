@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TextStore } from "@/domain/turn/draft";
 
-import type { Finding } from "./detect";
+import type { Finding } from "@/domain/privacy/detect";
 import {
   DECLINED_LIMIT,
   keepDeclinedAway,
@@ -11,7 +11,7 @@ import {
   serializeDeclined,
   valueHash,
   writeDeclinedSet,
-} from "./declined";
+} from "@/domain/privacy/declined";
 
 function finding(type: Finding["type"], value: string): Finding {
   return { start: 0, end: value.length, type, value, confidence: 0.8 };

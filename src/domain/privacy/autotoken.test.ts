@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { autoTokenName, planAutoTokens, valueKey } from "./autotoken";
-import type { Finding, FindingType } from "./detect";
+import { autoTokenName, planAutoTokens, valueKey } from "@/domain/privacy/autotoken";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
 import type { TokenEntry } from "@/lib/tokens/registry";
 
 function finding(text: string, type: FindingType, start: number, end: number): Finding {
