@@ -170,6 +170,23 @@ export function entriesForSession(
   return entries.filter((entry) => tokenInSession(entry, sessionId));
 }
 
+/**
+ * Запись без диалога личной быть не может: прятать её не от кого.
+ *
+ * Так получались токены, добавленные из справочника: `shared: false` и ни
+ * одной сессии — ни подсветки, ни облачка по тапу, а в модель уходило голое
+ * `⟦имя⟧`. Помечаем такую запись общей: сначала в памяти, потом на диске.
+ */
+async function unorphanRecord(record: TokenRecord, entry: TokenEntry): Promise<void> {
+  if (record.shared !== false || record.sessionId) return;
+  entry.shared = true;
+  try {
+    await putTokenRecord({ ...record, shared: true });
+  } catch {
+    // Диск не принял — запись всё равно уже видна в этом запуске.
+  }
+}
+
 /** Прочитать справочник из базы, расшифровать значения, спрятать v2-хвосты. */
 export async function loadTokens(): Promise<void> {
   const records = await listTokenRecords();
@@ -178,8 +195,10 @@ export async function loadTokens(): Promise<void> {
   for (const record of records) {
     try {
       const payload = await readRecordPayload(record);
-      result.push(toEntry(record, payload));
+      const entry = toEntry(record, payload);
+      result.push(entry);
       await sealLegacyRecord(record, payload);
+      await unorphanRecord(record, entry);
     } catch {
       broken += 1;
     }

@@ -51,7 +51,7 @@ const form = reactive({
   variants: "",
   note: "",
   caseSensitive: false,
-  shared: false,
+  shared: true,
 });
 const revealed = ref<Set<string>>(new Set());
 const savedId = ref("");
@@ -127,7 +127,8 @@ function resetForm(): void {
   form.variants = "";
   form.note = "";
   form.caseSensitive = false;
-  form.shared = false;
+  // Новый токен из справочника общего: личный прячется в диалоге, а его здесь нет.
+  form.shared = true;
 }
 
 function startEdit(entry: TokenEntry): void {
@@ -154,7 +155,8 @@ async function submit(): Promise<void> {
       variants: form.variants.split("\n"),
       note: form.note,
       caseSensitive: form.caseSensitive,
-      shared: form.shared,
+      // У новой записи нет диалога-хозяина: «не общий» спрятал бы её отовсюду.
+      shared: editingId.value ? form.shared : true,
     });
     savedId.value = saved.id;
     resetForm();
@@ -432,7 +434,7 @@ function setDecision(key: string, policy: MergePolicy): void {
         <input v-model="form.caseSensitive" type="checkbox" />
         <span>{{ t("tokens.caseSensitive") }}</span>
       </label>
-      <label class="tokens-field tokens-field--check">
+      <label v-if="editingId" class="tokens-field tokens-field--check">
         <input v-model="form.shared" type="checkbox" />
         <span>{{ t("tokens.shared") }}</span>
       </label>

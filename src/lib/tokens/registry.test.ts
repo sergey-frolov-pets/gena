@@ -161,6 +161,27 @@ describe("lib/tokens/registry", () => {
     expect(hidden.hits).toBe(2);
     expect(restoreValues(hidden.text)).toBe("открытие 1 234 567 ₽: 1 234 567 ₽");
   });
+
+  it("токен без диалога не остаётся личным: после загрузки он общий", async () => {
+    const { entriesForSession, loadTokens, saveToken, tokenEntries } = await import("./registry");
+    // Так запись получалась из справочника: shared: false и ни одной сессии.
+    await saveToken({ name: "Инна", value: "Инна", shared: false });
+    await loadTokens();
+
+    const saved = tokenEntries.value.find((entry) => entry.name === "Инна");
+    expect(saved?.shared).toBe(true);
+    expect(entriesForSession("какой-то диалог").map((entry) => entry.name)).toContain("Инна");
+  });
+
+  it("токен, привязанный к диалогу, остаётся личным", async () => {
+    const { entriesForSession, loadTokens, saveToken, tokenEntries } = await import("./registry");
+    await saveToken({ name: "Инна", value: "Инна", sessionId: "s-1", shared: false });
+    await loadTokens();
+
+    expect(tokenEntries.value[0].shared).toBe(false);
+    expect(entriesForSession("s-1").map((entry) => entry.name)).toEqual(["Инна"]);
+    expect(entriesForSession("s-2")).toEqual([]);
+  });
 });
 
 describe("P0: конверт метаданных и миграция v2 → v3", () => {
