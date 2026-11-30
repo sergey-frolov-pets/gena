@@ -50,12 +50,13 @@ import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
+import { useFieldPick } from "@/ui/composables/useFieldPick";
 import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
-import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
+import { describeFieldPick, tokenAtCaret } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
 import ComposerPanel from "@/ui/components/ComposerPanel.vue";
@@ -1886,185 +1887,61 @@ function onComposerScroll(): void {
  * Ткнул в ⟦имя⟧ или в сумму — над самим словом появляется облачко со второй
  * стороной (токен или исходное значение) и крестиком справа от него.
  */
-const fieldPick = ref<FieldPick | null>(null);
-/** Номер попытки: пока справочник дочитывался, каретка уже ушла. */
-let fieldPickSeq = 0;
-/** Облачко: где его поставить. Считаем по месту слова, а не по полю целиком. */
-const fieldPickAnchor = ref<{ left: number; top: number; below: boolean } | null>(null);
-const fieldPickEl = ref<HTMLElement | null>(null);
-
-/** Значение токена в его исходной форме — то, что было в тексте до замены. */
-const fieldPickOriginal = computed(() => {
-  const pick = fieldPick.value;
-  if (!pick) return "";
-  if (!pick.tokenized) return pick.value;
-  return lookupForm(tokenForms, draft.value, pick.name, pick.start) ?? pick.value;
-});
-
-/** Ищем фрагмент по каретке в точке тапа. */
-async function pickComposerFragment(): Promise<void> {
-  const seq = ++fieldPickSeq;
-  if (!isTokenSession(activeSession.value)) {
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
-    return;
-  }
-  const el = composerEl.value;
-  if (!el) {
-    fieldPick.value = null;
-    return;
-  }
-  if (tokenEntries.value.length === 0) {
-    await ensureTokens();
-    if (seq !== fieldPickSeq) return;
-  }
-  await nextTick();
-  if (seq !== fieldPickSeq) return;
-  const area = composerEl.value;
-  if (!area) return;
-  const start = area.selectionStart ?? 0;
-  const end = area.selectionEnd ?? 0;
-  if (end > start) {
-    fieldPick.value = null;
-    return;
-  }
-  const caret = draftOffsetForVisible(
-    draft.value,
-    start,
-    displayValues.value,
-    formLookup(tokenForms),
-    dialogTokenLookup,
-  );
-  let pick = describeFieldPick(draft.value, caret, declinedEntries.value);
-  if (!pick && caret > 0) {
-    pick = describeFieldPick(draft.value, caret - 1, declinedEntries.value);
-  }
-  if (pick && !pick.tokenized && refusedOffers.value.includes(offerKey(pick.text))) {
-    fieldPick.value = null;
-    return;
-  }
-  fieldPick.value = pick;
-}
-
-/**
- * Поставить облачко над словом.
- *
- * Координаты слова берём замером зеркала (у textarea нет такой карты),
- * размеры облачка — по факту его отрисовки. Считаем от рамки поля ввода.
- */
-async function placeFieldPick(): Promise<void> {
-  const pick = fieldPick.value;
-  if (!pick) {
-    fieldPickAnchor.value = null;
-    return;
-  }
-  await nextTick();
-  const area = composerEl.value;
-  const bubble = fieldPickEl.value;
-  const box = area?.closest(".chat-panel__composer-box") as HTMLElement | null;
-  if (!area || !bubble || !box) {
-    fieldPickAnchor.value = null;
-    return;
-  }
-  const visible = visibleOffsetForDraft(
-    draft.value,
-    pick.start,
-    displayValues.value,
-    formLookup(tokenForms),
-    dialogTokenLookup,
-  );
-  const point = measureCaret(area, visible);
-  if (!point) {
-    fieldPickAnchor.value = null;
-    return;
-  }
-  const areaRect = area.getBoundingClientRect();
-  const boxRect = box.getBoundingClientRect();
-  const baseLeft = areaRect.left - boxRect.left - box.clientLeft + area.clientLeft;
-  const baseTop = areaRect.top - boxRect.top - box.clientTop + area.clientTop;
-  const placement = placeBubble({
-    wordLeft: baseLeft + point.left,
-    wordTop: baseTop + point.top,
-    lineHeight: point.lineHeight,
-    bubbleWidth: bubble.offsetWidth,
-    bubbleHeight: bubble.offsetHeight,
-    boxWidth: box.clientWidth,
-  });
-  // На телефоне место под словом занимает клавиатура: список держим над полем.
-  if (compact.value && placement.below) {
-    fieldPickAnchor.value = { left: placement.left, top: 4, below: false };
-    return;
-  }
-  fieldPickAnchor.value = placement;
-}
-
-function applyFieldPick(target: "token" | "value"): void {
-  const pick = fieldPick.value;
-  if (!pick) return;
-  const form =
-    target === "value"
-      ? lookupForm(tokenForms, draft.value, pick.name, pick.start)
-      : null;
-  if (target === "token" && !pick.tokenized) {
-    rememberForm(tokenForms, draft.value, pick.name, pick.start, pick.text);
-    touchForms();
-  }
-  const result = replaceFieldPick(draft.value, pick, target, form);
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  if (!result.changed) return;
-  draft.value = result.text;
-  void nextTick(() => {
+const {
+  fieldPick,
+  fieldPickAnchor,
+  fieldPickEl,
+  fieldSpellings,
+  pickComposerFragment,
+  placeFieldPick,
+  applyFieldPick,
+  applyFieldSpelling,
+  closeFieldPick,
+} = useFieldPick({
+  draft,
+  tokenSession: () => isTokenSession(activeSession.value),
+  composerEl: () => composerEl.value,
+  hasTokens: () => tokenEntries.value.length > 0,
+  ensureTokens,
+  entries: () => declinedEntries.value,
+  refused: refusedOffers,
+  offerKey,
+  visibleOffset: (offset) =>
+    visibleOffsetForDraft(
+      draft.value,
+      offset,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    ),
+  draftOffset: (visible) =>
+    draftOffsetForVisible(
+      draft.value,
+      visible,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    ),
+  forms: {
+    lookup: (name, at) => lookupForm(tokenForms, draft.value, name, at),
+    remember: (name, at, text) => {
+      rememberForm(tokenForms, draft.value, name, at, text);
+      touchForms();
+    },
+  },
+  compact: () => compact.value,
+  spellings: (name) => spellingsOf(name),
+  onApplied: (caret) => {
     syncComposerField();
     const area = composerEl.value;
     if (!area) return;
-    const pos = toVisibleOffset(draft.value, result.caret);
+    const pos = toVisibleOffset(draft.value, caret);
     area.focus();
     area.setSelectionRange(pos, pos);
     void autoGrow();
-  });
-}
-
-const fieldSpellings = computed(() => spellingsOf(fieldPick.value?.name ?? ""));
-
-/** Поставить в это место другое написание той же записи. В поле остаётся оно, не канон. */
-function applyFieldSpelling(spelling: string): void {
-  const pick = fieldPick.value;
-  const text = spelling.trim();
-  if (!pick || !text) return;
-  if (pick.tokenized) {
-    rememberForm(tokenForms, draft.value, pick.name, pick.start, text);
-    touchForms();
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
-    syncComposerField();
-    return;
-  }
-  draft.value = draft.value.slice(0, pick.start) + text + draft.value.slice(pick.end);
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  syncComposerField();
-}
-
-/**
- * Крестик: у токена — отмена токенизации (возвращаем значение),
- * у значения — просто закрыть облачко и больше не предлагать эту форму.
- */
-function closeFieldPick(): void {
-  const pick = fieldPick.value;
-  if (pick && pick.tokenized && fieldPickOriginal.value.trim()) {
-    applyFieldPick("value");
-    return;
-  }
-  if (pick && !pick.tokenized) {
-    const key = offerKey(pick.text);
-    if (key && !refusedOffers.value.includes(key)) {
-      refusedOffers.value = [...refusedOffers.value, key];
-    }
-  }
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-}
+  },
+  onRedraw: () => syncComposerField(),
+});
 
 /**
  * Текст, который сейчас лежит в поле ввода.
