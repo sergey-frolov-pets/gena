@@ -67,10 +67,13 @@ import {
 import { newId } from "@/lib/id";
 import { notifyAnswer, type PermissionState } from "@/lib/notifications";
 import {
+  fetchPushStatus,
   pushState,
+  sendTestPush,
   subscribePush,
   unsubscribePush,
   type PushState,
+  type PushStatus,
 } from "@/lib/push";
 import { openToken } from "@/lib/gena-server";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
@@ -143,6 +146,8 @@ const pushStatus = ref<PushState | "">("");
 const pushBusy = ref(false);
 const pushMessage = ref("");
 const pushFailed = ref(false);
+// Статус с сервера: сколько устройств подписано и подписано ли текущее.
+const pushServerStatus = ref<PushStatus | null>(null);
 
 const pushServer = computed(
   () => servers.value.find((item) => item.id === pushServerId.value) ?? servers.value[0] ?? null,
@@ -162,7 +167,12 @@ const pushStatusText = computed(() => {
   if (!servers.value.length) return t("connections.notify.push.noServer");
   if (pushStatus.value === "unsupported") return t("connections.notify.push.unsupported");
   if (pushStatus.value === "denied") return t("connections.notify.push.denied");
-  if (pushStatus.value === "on") return t("connections.notify.push.connected");
+  const devices = pushServerStatus.value?.count ?? 0;
+  if (pushStatus.value === "on") {
+    return devices > 1
+      ? t("connections.notify.push.connected") + " · " + String(devices)
+      : t("connections.notify.push.connected");
+  }
   return t("connections.notify.push.disconnected");
 });
 
@@ -171,6 +181,39 @@ async function refreshPushStatus(): Promise<void> {
     pushStatus.value = await pushState();
   } catch {
     pushStatus.value = "off";
+  }
+  const server = pushServer.value;
+  if (!server) {
+    pushServerStatus.value = null;
+    return;
+  }
+  try {
+    pushServerStatus.value = await fetchPushStatus({
+      url: server.url,
+      token: await openToken(server),
+    });
+  } catch {
+    // Сервер старее 1.2.0 или недоступен — показываем только состояние браузера.
+    pushServerStatus.value = null;
+  }
+}
+
+async function testPush(): Promise<void> {
+  const server = pushServer.value;
+  if (!server || pushBusy.value) return;
+  pushBusy.value = true;
+  pushMessage.value = "";
+  pushFailed.value = false;
+  try {
+    const sent = await sendTestPush({ url: server.url, token: await openToken(server) });
+    pushFailed.value = sent === 0;
+    pushMessage.value =
+      sent > 0 ? t("connections.notify.push.testSent") : t("connections.notify.push.testFailed");
+  } catch (e) {
+    pushFailed.value = true;
+    pushMessage.value = describeError(e);
+  } finally {
+    pushBusy.value = false;
   }
 }
 
@@ -1642,6 +1685,13 @@ function addMixRoute(): void {
         @click="disconnectPush"
       >
         {{ t("connections.notify.push.off") }}
+      </button>
+      <button
+        type="button"
+        :disabled="!pushServer || pushBusy || pushStatus !== 'on'"
+        @click="testPush"
+      >
+        {{ t("connections.notify.push.test") }}
       </button>
       <span v-if="pushMessage" class="small" :class="pushFailed ? 'error' : 'ok'">
         {{ pushMessage }}

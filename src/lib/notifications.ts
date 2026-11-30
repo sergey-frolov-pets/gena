@@ -9,7 +9,7 @@
  * настройки, чтобы раздел «Уведомления» читал их из одного места.
  */
 
-import { t } from "@/i18n";
+import { translate } from "@/i18n";
 
 export const NOTIFICATIONS_KEY = "gena.notifications.v1";
 
@@ -82,9 +82,12 @@ export function saveNotificationSettings(
   }
 }
 
+/** Минимум, который нам нужен от Notification: собственно разрешение. */
+export type NotificationLike = { permission?: string };
+
 /** Текущее разрешение браузера; в старых браузерах Notification нет вовсе. */
 export function notificationPermission(
-  api: Pick<typeof Notification, "permission"> | undefined = typeof Notification === "undefined"
+  api: { permission?: string } | undefined = typeof Notification === "undefined"
     ? undefined
     : Notification,
 ): PermissionState {
@@ -178,17 +181,17 @@ export function notifyAnswer(input: AnswerNoticeInput, deps: AnswerNoticeDeps = 
   lastAnswerAt.set(input.sessionId, now);
 
   const title = input.agentName ? `Gena · ${input.agentName}` : "Gena";
-  const body = input.generic ? t("chat.notify.generic") : noticeBody(input.text);
+  const body = input.generic ? translate("chat.notify.generic") : noticeBody(input.text);
   const tag = `gena-answer-${input.sessionId}`;
 
   if (deps.show) {
-    deps.show(title, body || t("chat.notify.generic"), tag);
+    deps.show(title, body || translate("chat.notify.generic"), tag);
     return true;
   }
   if (typeof Notification === "undefined") return false;
   try {
     new Notification(title, {
-      body: body || t("chat.notify.generic"),
+      body: body || translate("chat.notify.generic"),
       tag,
       icon: "./icon-192.png",
     });

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -114,6 +115,12 @@ func (a *API) deleteAccess(w http.ResponseWriter, r *http.Request) {
 	if err := a.access.Delete(r.PathValue("id")); err != nil {
 		a.fail(w, err, "не удалил код доступа")
 		return
+	}
+	// Гость без кода не должен получать push: снимаем его устройства.
+	if a.push != nil {
+		if _, err := a.push.DeleteOwner(r.PathValue("id")); err != nil {
+			log.Printf("push: подписки кода %s не снялись: %v", r.PathValue("id"), err)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

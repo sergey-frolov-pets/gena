@@ -60,7 +60,16 @@ func main() {
 	name := flag.String("name", envOr("GENA_NAME", "Gena server"), "имя сервера в интерфейсе")
 	accessUntil := flag.String("access-until", envOr("GENA_ACCESS_UNTIL", ""), "доступ до даты: 2026-12-31 (или GENA_ACCESS_UNTIL)")
 	noAuth := flag.Bool("no-auth", false, "работать без токена (только для локальной отладки)")
+	vapidFile := flag.String("vapid-file", envOr("GENA_VAPID_FILE", ""), "файл ключей VAPID (JSON, 0640); без него push выключен")
+	genVapid := flag.Bool("gen-vapid", false, "сгенерировать пару ключей VAPID (JSON в stdout) и выйти")
 	flag.Parse()
+
+	if *genVapid {
+		if err := printVAPIDKeys(); err != nil {
+			log.Fatalf("ключи VAPID: %v", err)
+		}
+		return
+	}
 
 	tok := strings.TrimSpace(*token)
 	if tok == "" {
@@ -93,9 +102,26 @@ func main() {
 	if err != nil {
 		log.Fatalf("коды доступа: %v", err)
 	}
+	pushStore, err := NewPushStore(*dataDir)
+	if err != nil {
+		log.Fatalf("подписки push: %v", err)
+	}
+	vapidPublic, vapidPrivate, err := LoadVAPIDKeys(*vapidFile)
+	if err != nil {
+		log.Fatalf("ключи VAPID: %v", err)
+	}
+	pusher := NewPusher(pushStore, vapidPublic, vapidPrivate)
+	if pusher.Enabled() {
+		log.Printf("push включён: подписок %d", pushStore.Count())
+	} else {
+		log.Printf("push выключен: нет ключей VAPID (флаг -vapid-file или GENA_VAPID_PUBLIC/GENA_VAPID_PRIVATE)")
+	}
+
 	api := &API{
 		store:       store,
 		access:      access,
+		push:        pushStore,
+		pusher:      pusher,
 		name:        *name,
 		started:     time.Now(),
 		client:      &http.Client{},

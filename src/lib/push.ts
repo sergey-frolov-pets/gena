@@ -11,6 +11,11 @@ import { DEVICE_KEY, ensureDeviceId } from "./device";
 
 export { DEVICE_KEY, ensureDeviceId };
 
+/** Пути сервера: подписки живут в одном ресурсе, push — отдельная ручка проверки. */
+const PATH_KEY = "/api/push/key";
+const PATH_SUBS = "/api/push/subscriptions";
+const PATH_TEST = "/api/push/test";
+
 /** Сколько ждём сервер на подписке/отписке. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -95,7 +100,7 @@ async function request<T>(target: PushTarget, path: string, init: RequestInit = 
 
 /** Открытый ключ VAPID сервера. */
 export async function fetchPushKey(target: PushTarget): Promise<string> {
-  const payload = await request<{ publicKey?: string }>(target, "/api/push/key");
+  const payload = await request<{ publicKey?: string }>(target, PATH_KEY);
   const key = String(payload?.publicKey ?? "").trim();
   if (!key) throw new PushError("сервер не отдал ключ push");
   return key;
@@ -143,7 +148,7 @@ export async function subscribePush(target: PushTarget, key?: string): Promise<P
       applicationServerKey: applicationServerKey as unknown as BufferSource,
     });
   }
-  await request(target, "/api/push/subscribe", {
+  await request(target, PATH_SUBS, {
     method: "POST",
     body: JSON.stringify({ deviceId: ensureDeviceId(), subscription: subscription.toJSON() }),
   });
@@ -155,8 +160,8 @@ export async function unsubscribePush(target: PushTarget): Promise<void> {
   const subscription = await currentSubscription();
   if (!subscription) return;
   try {
-    await request(target, "/api/push/unsubscribe", {
-      method: "POST",
+    await request(target, PATH_SUBS, {
+      method: "DELETE",
       body: JSON.stringify({ deviceId: ensureDeviceId(), endpoint: subscription.endpoint }),
     });
   } catch (e) {
@@ -164,4 +169,27 @@ export async function unsubscribePush(target: PushTarget): Promise<void> {
     if (!(e instanceof PushError && (e.status === 404 || e.status === 410))) throw e;
   }
   await subscription.unsubscribe();
+}
+
+/** Сколько устройств подписано у этого владельца и есть ли среди них текущее. */
+export interface PushStatus {
+  count: number;
+  subscribed: boolean;
+  limit: number;
+}
+
+/** Статус подписок на сервере. */
+export async function fetchPushStatus(target: PushTarget): Promise<PushStatus> {
+  const payload = await request<Partial<PushStatus>>(target, PATH_SUBS);
+  return {
+    count: Number(payload?.count ?? 0),
+    subscribed: Boolean(payload?.subscribed),
+    limit: Number(payload?.limit ?? 0),
+  };
+}
+
+/** Проверочный push текущему устройству; возвращает число доставленных. */
+export async function sendTestPush(target: PushTarget): Promise<number> {
+  const payload = await request<{ sent?: number }>(target, PATH_TEST, { method: "POST" });
+  return Number(payload?.sent ?? 0);
 }
