@@ -219,4 +219,5 @@ export const chatMessages = {
   "chat.ctx.noServer": "पहले Gena सर्वर जोड़ें",
   "chat.ctx.summarize": "चैट का सारांश",
   "chat.ctx.upload": "सर्वर पर भेजें",
+  "chat.notify.generic": "जवाब तैयार है",
 } as const satisfies LocaleMessages;

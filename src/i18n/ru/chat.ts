@@ -219,4 +219,5 @@ export const chatMessages = {
   "chat.ctx.noServer": "Сначала подключите сервер Gena",
   "chat.ctx.summarize": "Саммари диалога",
   "chat.ctx.upload": "Отправить на сервер",
+  "chat.notify.generic": "Ответ готов",
 } as const satisfies LocaleMessages;

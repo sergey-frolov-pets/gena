@@ -219,4 +219,5 @@ export const chatMessages = {
   "chat.ctx.noServer": "请先连接 Gena 服务器",
   "chat.ctx.summarize": "对话摘要",
   "chat.ctx.upload": "发送到服务器",
+  "chat.notify.generic": "回答已就绪",
 } as const satisfies LocaleMessages;

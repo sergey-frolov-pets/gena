@@ -76,8 +76,13 @@ watch(
   { immediate: true },
 );
 
+/** Перевод по текущему языку — для слоёв без компонента (уведомления, push). */
+export function translate(key: LocaleKey, params?: Record<string, string | number>): string {
+  return translateForLocale(locale.value, key, params);
+}
+
 export function useLocale() {
-  const t: TranslateFn = (key, params) => translateForLocale(locale.value, key, params);
+  const t: TranslateFn = translate;
 
   function setLocale(value: AppLocale): void {
     locale.value = value;
