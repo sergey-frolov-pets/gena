@@ -47,7 +47,6 @@ import {
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
-import { useTokensPanel } from "@/ui/composables/useTokensPanel";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
@@ -56,9 +55,10 @@ import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFieldPick } from "@/ui/composables/useFieldPick";
 import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
-import { useFeedScroll } from "@/ui/composables/useFeedScroll";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
+import { useNotificationsState } from "@/ui/composables/useNotificationsState";
+import { notifyAnswer } from "@/lib/notifications";
 import { describeFieldPick, tokenAtCaret } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
@@ -71,7 +71,7 @@ import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
 
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
-import MessageFeed from "@/ui/components/MessageFeed.vue";
+import MessageBubble from "@/components/MessageBubble.vue";
 import AttachmentTray from "@/components/AttachmentTray.vue";
 import ContextTray from "@/components/ContextTray.vue";
 import ContextPicker from "@/components/ContextPicker.vue";
@@ -91,6 +91,7 @@ import { summarizeSession } from "@/lib/summary";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
+import { emptyProjectLabel } from "@/lib/empty-project";
 import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
 import { cancelAgentTurn } from "@/lib/agent-client";
 import { describeError } from "@/lib/errors";
@@ -166,6 +167,7 @@ import { tabAfterClose } from "@/domain/turn/tabs";
 import { useLiveTurns } from "@/composables/useLiveTurns";
 import {
   AGENT_STORAGE_KEY,
+  FEED_WINDOW,
   declinedKey,
   draftKey,
   readStoredText,
@@ -182,13 +184,12 @@ import {
   tokenEntries,
   tokenEntryByName,
   tokenInSession,
+  tokensLoaded,
   TokenError,
+  type TokenEntry,
 } from "@/lib/tokens/registry";
-import { formatToken, parseTokens, tokenNameKey } from "@/domain/token/format";
-import { tokenErrorKey } from "@/lib/tokens/errors";
-import { useDialogNames } from "@/ui/composables/useDialogNames";
-import { useMessageContent } from "@/ui/composables/useMessageContent";
-import { aliasByName } from "@/domain/token/dialog-alias";
+import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { aliasByName, upsertAlias } from "@/domain/token/dialog-alias";
 import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { replaceSelectionWithToken, replaceTokenWithValue } from "@/lib/tokens/message-replace";
@@ -221,7 +222,7 @@ import {
 } from "@/lib/tokens/display";
 import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
-import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
+import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
 import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
 import { findOfferSpans } from "@/domain/token/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
@@ -232,7 +233,9 @@ import { classifyFailure } from "@/domain/turn/failure";
 import { insertTokenAt } from "@/domain/token/insert";
 import {
   applyTokenPick,
+  filterTokenNames,
   findTokenTrigger,
+  type TokenTrigger,
 } from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
@@ -321,43 +324,45 @@ function isTokenSession(session?: Session | null): boolean {
   return tokenModeActive(session, pendingTokenMode.value);
 }
 
-const {
-  ensureTokens,
-  tokenLockOpen,
-  tokenLockText,
-  toggleTokenMode,
-  tokenSheetOpen,
-  tokenPickOpen,
-  tokenNames,
-  tokenTrigger,
-  tokenPickNames,
-  tokenPickVisible,
-  toggleTokenPick,
-  leaveTokenMode,
-  openDictionary,
-  openTokensTab,
-  pendingSessionTokenIds,
-  noteSessionToken,
-} = useTokensPanel({
-  t,
-  busy: () => busy.value,
-  error,
-  activeSession: () => activeSession.value,
-  activeSessionId: () => activeSessionId.value,
-  isTokenSession,
-  agentTokenOnly: () => agentTokenOnly.value,
-  pendingTokenMode,
-  showNotice,
-  dialogTokenLinks,
-  setSessionTokenMode,
-  loadMessages,
-  emitOpenTokens: () => emit("open-tokens"),
-});
+// Настройки уведомлений: тост о готовом ответе, когда вкладка не на виду.
+// Политика — в `@/lib/notifications`, раздел настроек — в «Подключениях».
+const { settings: noticeSettings, permission: noticePermission } = useNotificationsState();
 
-/** Привязка нового токена: к открытому диалогу либо пометка «общий». */
-function scopeForNewToken(shared: boolean): { sessionId?: string; shared: boolean } {
-  const sessionId = activeSessionId.value ?? undefined;
-  return sessionId ? { sessionId, shared } : { shared };
+/** Справочник нужен движку подстановки: читаем его до первого решения. */
+async function ensureTokens(): Promise<void> {
+  if (tokensLoaded.value) return;
+  await loadTokens().catch(() => undefined);
+}
+
+/** Текст для истории: в защищённом режиме значения записываются токенами. */
+function storedContent(text: string, session?: Session | null): string {
+  if (!isTokenSession(session)) return text;
+  // В историю диалога попадают только его токены и общие. Чужое значение
+  // остаётся текстом: агенту его всё равно закроет forAgent при отправке.
+  return replaceValues(text, undefined, entriesForSession(session?.id ?? null)).text;
+}
+
+/**
+ * Что озвучивать. В защищённом режиме при показанных значениях голос читает
+ * их, а не имена ⟦токенов⟧ — ту же строку, что человек видит в ленте.
+ */
+function spokenContent(text: string, messageId = ""): string {
+  if (!isTokenSession(activeSession.value) || !viewValues.value) return text;
+  return displayContent(text, messageId);
+}
+
+/** Что человек видит в ленте: значения (по умолчанию) или токены. */
+function displayContent(text: string, messageId = ""): string {
+  // В ленте исходной формы под рукой нет — подбираем падеж по предлогу
+  // перед токеном: «о ⟦вклад⟧» → «о вкладе», а не «о вклад».
+  // Выбранное в облачке написание важнее падежа: человек явно его поставил.
+  if (!viewValues.value) return text;
+  const bag = messageForms.value[messageId];
+  if (!bag) return restoreValuesWithCase(text, dialogTokenLookup);
+  return visibleText(text, true, (name, index) => {
+    const chosen = bag[`${name.toLocaleLowerCase()}#${index}`];
+    return chosen && chosen.trim() ? chosen : restoreValuesWithCase(`⟦${name}⟧`, dialogTokenLookup);
+  }, dialogTokenLookup);
 }
 
 /**
@@ -366,21 +371,126 @@ function scopeForNewToken(shared: boolean): { sessionId?: string; shared: boolea
  */
 const messageForms = ref<Record<string, Record<string, string>>>({});
 
-const { storedContent, spokenContent, displayContent, markedContent } = useMessageContent({
-  activeSession: () => activeSession.value ?? undefined,
-  isTokenSession,
-  viewValues: () => viewValues.value,
-  messageForms,
-  declinedEntries: () => declinedEntries.value,
-  dialogTokenLookup,
-  entriesForSession,
-  isAutoToken,
-  replaceValues,
-  restoreValuesWithCase,
-  visibleText,
-  findOfferSpans,
-  markChatHtml,
+/** Лента с подсветкой: красным — токен, жёлтым — значение, которое можно заменить. */
+function markedContent(text: string, messageId: string): string {
+  if (!isTokenSession(activeSession.value)) return displayContent(text, messageId);
+  const offers = findOfferSpans(text, declinedEntries.value);
+  return markChatHtml(
+    text,
+    viewValues.value,
+    (raw, name, index) => {
+      const chosen = messageForms.value[messageId]?.[`${name.toLocaleLowerCase()}#${index}`];
+      if (chosen && chosen.trim()) return chosen;
+      return restoreValuesWithCase(raw, dialogTokenLookup);
+    },
+    offers,
+    isAutoToken,
+  );
+}
+
+/**
+ * Перевести диалог в защищённый режим или вернуть к обычному тексту.
+ *
+ * Работает и на экране «Новый диалог»: записи ещё нет — включаем намерение,
+ * оно применится к сессии при первой отправке. Пустой справочник не помеха:
+ * первый токен человек как раз и делает из выделения в поле ввода.
+ */
+/** Переключение уже идёт: второй клик не должен запускать его заново. */
+const tokenSwitching = ref(false);
+
+/** Объяснение, почему защиту этого диалога снять нельзя. */
+const tokenLockOpen = ref(false);
+/** Причина замка: подключение агента сильнее локальных связей диалога. */
+const tokenLockReason = ref<"agent" | "links" | null>(null);
+const tokenLockText = computed(() =>
+  t(tokenLockReason.value === "agent" ? "chat.tokenModeAgentLocked" : "chat.tokenModeLocked"),
+);
+
+async function toggleTokenMode(): Promise<void> {
+  if (busy.value || tokenSwitching.value) return;
+  error.value = "";
+  tokenSheetOpen.value = false;
+  const session = activeSession.value;
+  const next = !isTokenSession(session);
+  tokenSwitching.value = true;
+  try {
+    // Снятие защиты смотрит только этот диалог: чужой справочник не мешает,
+    // пока здесь нет ни одной связи «значение — токен».
+    if (!next) {
+      await ensureTokens();
+      // Замок подключения сильнее локальных связей: если агент требует
+      // защиту, объясняем именно его, а не пары «значение — токен».
+      const reason = tokenModeLockReason(dialogTokenLinks(), agentTokenOnly.value);
+      if (reason) {
+        tokenLockReason.value = reason;
+        tokenLockOpen.value = true;
+        return;
+      }
+    }
+    const tokensReady = ensureTokens();
+    const noticeFor = () =>
+      showNotice(
+        next
+          ? t(tokenEntries.value.length > 0 ? "chat.tokenModeOn" : "chat.tokenModeNoEntries")
+          : t("chat.tokenModeOff"),
+      );
+    if (!session) {
+      pendingTokenMode.value = next;
+      await tokensReady;
+      noticeFor();
+      return;
+    }
+    const switching = setSessionTokenMode(session.id, next);
+    await tokensReady;
+    const result = await switching;
+    noticeFor();
+    // История переписана — перечитываем, чтобы лента совпала с базой.
+    if (result.rewritten > 0) await loadMessages(session.id);
+  } catch (e) {
+    error.value = describeError(e, t);
+  } finally {
+    tokenSwitching.value = false;
+  }
+}
+
+/** Выезжающая таблица соответствий «токен ↔ значение» — главный экран режима. */
+const tokenSheetOpen = ref(false);
+
+/** Панель «Вставить токен»: имена из справочника. */
+const tokenPickOpen = ref(false);
+const tokenNames = computed(() =>
+  tokenEntries.value.map((item) => item.name).sort((a, b) => a.localeCompare(b, "ru")),
+);
+
+/** Открытый фрагмент `⟦…` перед кареткой: подсказка по мере набора. */
+const tokenTrigger = ref<TokenTrigger | null>(null);
+
+/** Имена в панели подсказки: от триггера — отфильтрованные, от кнопки — все. */
+const tokenPickNames = computed(() => {
+  const trigger = tokenTrigger.value;
+  if (trigger) {
+    return isTokenSession(activeSession.value) ? filterTokenNames(tokenNames.value, trigger.query) : [];
+  }
+  return tokenPickOpen.value ? tokenNames.value : [];
 });
+
+const tokenPickVisible = computed(
+  () => tokenPickNames.value.length > 0 && (tokenTrigger.value !== null || tokenPickOpen.value),
+);
+
+function toggleTokenPick(): void {
+  if (tokenEntries.value.length === 0) {
+    tokenPickOpen.value = false;
+    tokenSheetOpen.value = true;
+    return;
+  }
+  tokenPickOpen.value = !tokenPickOpen.value;
+}
+
+async function leaveTokenMode(): Promise<void> {
+  tokenPickOpen.value = false;
+  await toggleTokenMode();
+}
 
 /** Вставить канон `⟦имя⟧` в позицию курсора и вернуть фокус в поле. */
 function insertTokenName(name: string): void {
@@ -449,16 +559,56 @@ function onComposerInput(event: Event): void {
   if (selectionRange.value || hasComposerSelection()) onComposerSelectSoon();
 }
 
+/** Открыть выезжающую таблицу соответствий прямо в чате. */
+function openDictionary(): void {
+  tokenPickOpen.value = false;
+  tokenSheetOpen.value = true;
+}
+
+/** Полный справочник — перенос файлом и морфологический словарь (дополнение). */
+function openTokensTab(): void {
+  emit("open-tokens");
+}
+
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
 
+/** Коды ошибок справочника → ключи текстов. */
+const TOKEN_ERROR_KEYS: Record<string, string> = {
+  name_required: "tokens.error.name_required",
+  name_invalid: "tokens.error.name_invalid",
+  name_duplicate: "tokens.error.name_duplicate",
+  value_required: "tokens.error.value_required",
+  save_failed: "tokens.error.save_failed",
+  insecure_context: "tokens.error.insecure_context",
+};
+
 function describeTokenError(code: string): string {
-  return t(tokenErrorKey(code) as Parameters<typeof t>[0]);
+  const key = TOKEN_ERROR_KEYS[code];
+  return key ? t(key as Parameters<typeof t>[0]) : t("tokens.error.save_failed");
 }
 
 /** Первая отправка в токеновом диалоге ждёт подтверждения. */
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
+/**
+ * Токены, созданные на ещё не сохранённом диалоге. После первой отправки
+ * привязываются к новой сессии и больше не светятся в чужих.
+ */
+const pendingSessionTokenIds = ref<string[]>([]);
+
+/** Привязка нового токена: к открытому диалогу либо пометка «общий». */
+function scopeForNewToken(shared: boolean): { sessionId?: string; shared: boolean } {
+  const sessionId = activeSessionId.value ?? undefined;
+  return sessionId ? { sessionId, shared } : { shared };
+}
+
+/** Токен с пустого диалога держим, пока диалог не сохранится. */
+function noteSessionToken(entry: TokenEntry): void {
+  if (entry.shared || entry.sessionId || activeSessionId.value) return;
+  if (pendingSessionTokenIds.value.includes(entry.id)) return;
+  pendingSessionTokenIds.value = [...pendingSessionTokenIds.value, entry.id];
+}
 /**
  * В поле реально что-то выделено.
  *
@@ -600,13 +750,28 @@ function dialogTokenLinks(): string[] {
   return links;
 }
 
-const { commitDialogName } = useDialogNames({
-  t,
-  error,
-  activeSessionId: () => activeSessionId.value,
-  pendingAliases,
-  setSessionTokenAlias,
-});
+async function saveDialogAlias(name: string, source: string): Promise<void> {
+  if (tokenNameKey(name) === tokenNameKey(source)) return;
+  const id = activeSessionId.value;
+  if (!id) {
+    pendingAliases.value = upsertAlias(pendingAliases.value, name, source);
+    return;
+  }
+  await setSessionTokenAlias(id, name, source);
+}
+
+/** Имя из плашки: чужая запись справочника не переписывается. */
+async function commitDialogName(name: string, source: string): Promise<string | null> {
+  const next = name.trim();
+  if (!isValidTokenName(next)) return null;
+  const other = tokenEntryByName(next);
+  if (other && tokenNameKey(other.name) !== tokenNameKey(source)) {
+    error.value = t("tokens.error.name_duplicate");
+    return null;
+  }
+  await saveDialogAlias(next, source);
+  return next;
+}
 
 /**
  * Выделение изменилось: показать плашку под полем.
@@ -1667,12 +1832,6 @@ const liveElapsed = computed(() => {
   return formatDuration(Math.max(0, clockNow.value - started), durationUnits.value);
 });
 
-/** Время начала живого ответа — подпись строки автора в ленте. */
-const liveClock = computed(() => {
-  const started = activeTurn.value?.startedAt;
-  return started === undefined ? "" : formatClock(started);
-});
-
 /** Время работы агента в этом диалоге: плашка над полем ввода. */
 const turnElapsed = computed(() => (busy.value ? liveElapsed.value : ""));
 
@@ -2495,9 +2654,31 @@ const feed = computed<Message[]>(() =>
 );
 
 /**
- * Окно рендера ленты (`useFeedScroll`, ниже): в ChatView остаётся сам `feed`,
- * потому что на нём же висят блоки мыслей и забранная реплика.
+ * Сколько сообщений держим в DOM.
+ *
+ * Длинный диалог (сотни сообщений и мыслей) на телефоне иначе держит весь DOM
+ * и подвисает при скролле и стриме. Старое подгружается кнопкой «показать раньше»,
+ * индекс остаётся сквозной по `feed` — от него зависят блоки размышлений и длительности.
  */
+const feedLimit = ref(FEED_WINDOW);
+
+const renderedFeed = computed(() => {
+  const list = feed.value;
+  const start = Math.max(0, list.length - feedLimit.value);
+  return list.slice(start).map((message, i) => ({ message, index: start + i }));
+});
+
+/** Сколько сообщений скрыто над окном рендера. */
+const hiddenCount = computed(() => Math.max(0, feed.value.length - feedLimit.value));
+
+function showEarlier(): void {
+  feedLimit.value += FEED_WINDOW;
+}
+
+// Переключились на другой диалог — окно снова последние сообщения.
+watch(activeSessionId, () => {
+  feedLimit.value = FEED_WINDOW;
+});
 
 const {
   LIVE_KEY,
@@ -2532,33 +2713,6 @@ const allSessions = computed<Session[]>(() => sessions.value);
 const liveStreaming = computed(() => activeTurn.value?.streaming ?? "");
 const liveTyping = computed(() => activeTurn.value?.typing === true);
 
-/**
- * Окно ленты, нижняя граница и стрелки прокрутки: всё, что знает про DOM
- * и арифметику «сколько сообщений держим». Сами сообщения рендерит шаблон чата.
- */
-const {
-  renderedFeed,
-  hiddenCount,
-  showEarlier,
-  stickBottom,
-  canJumpTop,
-  canJumpEnd,
-  jumpVisible,
-  updateJumpHints,
-  jumpToTop,
-  jumpToEnd,
-  onScroll: onMessagesScroll,
-  scrollToBottom,
-  settleToBottom,
-} = useFeedScroll({
-  feed,
-  activeSessionId,
-  scroller: messagesEl,
-  live: () => Boolean(liveStreaming.value) || liveTyping.value,
-  feedSources: () => [messages.value, liveStreaming.value, liveTyping.value],
-  onScrolled: scheduleChatPickPlace,
-});
-
 /** Полоска недавних диалогов: порядок вкладок и закрытые живут в useSessionTabs. */
 const {
   tabs: recentTabs,
@@ -2580,6 +2734,64 @@ const busySessionIds = computed<Set<string>>(() => {
 const sessionQueue = computed(() =>
   queue.value.filter((q) => !q.sessionId || q.sessionId === activeSessionId.value),
 );
+
+/** Пользователь у нижней границы диалога — новые сообщения можно подтягивать. */
+const stickBottom = ref(true);
+
+function nearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+}
+
+/* ── Стрелки прокрутки: видны везде, где есть куда листать ────────────── */
+
+/** Есть ли куда листать вверх/вниз — иначе шеврон бесполезен. */
+const canJumpTop = ref(false);
+const canJumpEnd = ref(false);
+/** Шевроны нужны на любом экране: показываем, когда есть куда прокрутить. */
+const jumpVisible = computed(() => canJumpTop.value || canJumpEnd.value);
+
+function updateJumpHints(): void {
+  const el = messagesEl.value;
+  if (!el) {
+    canJumpTop.value = false;
+    canJumpEnd.value = false;
+    return;
+  }
+  canJumpTop.value = el.scrollTop > 8;
+  canJumpEnd.value = el.scrollHeight - el.scrollTop - el.clientHeight > 8;
+}
+
+function jumpToTop(): void {
+  const el = messagesEl.value;
+  if (!el) return;
+  // Наверх ушли осознанно: новые сообщения больше не тянут читателя вниз.
+  stickBottom.value = false;
+  el.scrollTop = 0;
+  updateJumpHints();
+}
+
+async function jumpToEnd(): Promise<void> {
+  await scrollToBottom(true);
+  updateJumpHints();
+}
+
+// Лента меняется (новые сообщения, стрим, «показать раньше») — пересчитываем
+// доступные направления, даже если читатель не у нижней границы.
+watch(
+  () => renderedFeed.value.length + hiddenCount.value + (liveStreaming.value ? 1 : 0),
+  () => {
+    void nextTick(updateJumpHints);
+  },
+  { flush: "post" },
+);
+
+function onMessagesScroll(): void {
+  const el = messagesEl.value;
+  if (!el) return;
+  stickBottom.value = nearBottom(el);
+  updateJumpHints();
+  scheduleChatPickPlace();
+}
 
 /** Полное название диалога для модалки (обрезанный заголовок не прочитать). */
 const titleShown = ref("");
@@ -2752,6 +2964,42 @@ async function refreshUsage(): Promise<void> {
 }
 
 watch([agentId, activeSessionId, agents], refreshUsage, { immediate: true });
+
+async function scrollToBottom(force = false): Promise<void> {
+  if (force) stickBottom.value = true;
+  await nextTick();
+  const el = messagesEl.value;
+  if (!el || !stickBottom.value) return;
+  el.scrollTop = el.scrollHeight;
+  stickBottom.value = true;
+  updateJumpHints();
+}
+
+/**
+ * Догнать низ после смены раскладки: клавиатура, шрифты, картинки,
+ * раскрытые шаги, стрим. Планировщик — не чаще одного прохода за кадр,
+ * чтобы поток сообщений не запускал десятки циклов за секунду.
+ */
+let settleQueued = false;
+
+function settleToBottom(): void {
+  if (settleQueued) return;
+  settleQueued = true;
+  window.setTimeout(() => {
+    settleQueued = false;
+    const el = messagesEl.value;
+    if (!el || !stickBottom.value) return;
+    el.scrollTop = el.scrollHeight;
+    requestAnimationFrame(() => {
+      const next = messagesEl.value;
+      if (next && stickBottom.value) next.scrollTop = next.scrollHeight;
+      updateJumpHints();
+    });
+  }, 16);
+}
+
+// Появление сообщений и стрим подтягиваем только если читатель у нижней границы.
+watch([messages, liveStreaming, liveTyping], () => settleToBottom(), { flush: "post" });
 
 /**
  * Растущее поле ввода: ровно столько строк, сколько занял текст (потолок — 4).
@@ -3710,6 +3958,16 @@ async function exchange(
     );
     // Ответ уже в ленте — живое облачко убираем, чтобы не было двух одинаковых.
     patchTurn(session.id, { streaming: "" });
+    // Тост: тело — начало ответа, в защищённом режиме — только общая фраза.
+    notifyAnswer(
+      {
+        sessionId: session.id,
+        agentName: agent.name,
+        text: response.reply,
+        generic: isTokenSession(session),
+      },
+      { settings: noticeSettings.value, permission: noticePermission.value },
+    );
     // Успешный запрос: только теперь факт использования уходит в отчёт.
     // Упавший, отменённый или оборванный запрос сюда не доходит.
     reportAgentUse(agent, session, locale.value, response.model);
@@ -3945,91 +4203,6 @@ function downloadReply(message: Message, kind: "md" | "txt", event: MouseEvent):
   const text = kind === "md" ? message.content : plain;
   const type = kind === "md" ? "text/markdown" : "text/plain";
   downloadBlob(`reply.${kind}`, new Blob([text], { type: `${type};charset=utf-8` }));
-}
-
-/** Из артефакта — к диалогу-источнику и подсветке сообщения. */
-async function openArtifactSource(target: ArtifactSource): Promise<void> {
-  projectModalOpen.value = false;
-  if (!target.sessionId) return;
-  const local = sessions.value.find((item) => item.id === target.sessionId);
-  if (local) {
-    await openSession(local.id);
-    if (target.messageId) await highlightMessage(target.messageId);
-    return;
-  }
-  // Локальной копии нет: у артефакта серверного проекта источник живёт на сервере.
-  if (target.serverId) {
-    await openRemoteSource(target.serverId, target.sessionId, target.messageId);
-    return;
-  }
-  showNotice(t("artifact.sourceMissing"));
-}
-
-/** Скролл к сообщению и короткая подсветка — для «к источнику» и поиска. */
-async function highlightMessage(messageId: string): Promise<void> {
-  await nextTick();
-  const selector = "[data-message-id=" + JSON.stringify(messageId) + "]";
-  const element = document.querySelector(selector) as HTMLElement | null;
-  if (!element) return;
-  element.scrollIntoView({ block: "center", behavior: "smooth" });
-  // Подсветка живёт в inline-стилях: элемент принадлежит дочернему компоненту,
-  // и scoped-класс из ChatView до него не достанет.
-  element.style.transition = "box-shadow 0.4s ease";
-  element.style.boxShadow = "0 0 0 2px var(--accent)";
-  setTimeout(() => {
-    element.style.boxShadow = "";
-  }, 2200);
-}
-
-/** Диалог с сервера, когда локальной копии нет: только чтение, без отправки. */
-async function openRemoteSource(
-  serverId: string,
-  sessionId: string,
-  messageId?: string,
-): Promise<void> {
-  const server = (await listServers()).find((item) => item.id === serverId);
-  if (!server) {
-    showNotice(t("artifact.sourceMissing"));
-    return;
-  }
-  sourceTargetId.value = messageId ?? "";
-  sourceTitle.value = "";
-  sourceMessages.value = [];
-  sourceError.value = "";
-  sourceLoading.value = true;
-  sourceOpen.value = true;
-  try {
-    const client = await clientFor(server);
-    const payload = await client.get(sessionId);
-    sourceTitle.value = payload.session.title || t("artifact.remoteTitle");
-    sourceMessages.value = sourceMessagesFor(payload.messages);
-  } catch (e) {
-    sourceError.value = t("artifact.remoteError", { error: describeError(e) });
-  } finally {
-    sourceLoading.value = false;
-  }
-}
-
-/** Ответ из ленты — в артефакты проекта: файл остаётся у проекта, не в загрузках. */
-async function saveReplyArtifact(message: Message): Promise<void> {
-  const session = activeSession.value;
-  if (!session) return;
-  if (!session.projectId) {
-    showNotice(t("chat.saveArtifactNoProject"));
-    return;
-  }
-  try {
-    const projects = await listProjects();
-    const project = projects.find((item) => item.id === session.projectId);
-    if (!project) {
-      showNotice(t("chat.saveArtifactNoProject"));
-      return;
-    }
-    await saveMessageAsArtifact(project, session, message);
-    showNotice(t("chat.saveArtifactDone"), 4000);
-  } catch (error) {
-    showNotice(describeError(error));
-  }
 }
 
 function copyFallback(text: string): void {
@@ -4652,6 +4825,9 @@ const headerProjects = ref<Project[]>([]);
 const headerCounts = ref<Record<string, number>>({});
 const headerLoose = ref(0);
 
+/** Подпись пустого диалога: проект и его цвет, если диалог входит в проект. */
+const emptyProject = computed(() => emptyProjectLabel(headerProjects.value, activeSession.value));
+
 async function refreshHeaderProjects(): Promise<void> {
   const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
   headerProjects.value = projects;
@@ -4688,7 +4864,6 @@ function openAllProjects(): void {
 }
 
 /** Модалка проекта: null — создаём, иначе правим выбранный. */
-const projectModalOpen = ref(false);
 /** Окно «к источнику» для серверного диалога без локальной копии. */
 const sourceOpen = ref(false);
 const sourceLoading = ref(false);
@@ -4696,6 +4871,93 @@ const sourceError = ref("");
 const sourceTitle = ref("");
 const sourceTargetId = ref("");
 const sourceMessages = ref<SourceMessage[]>([]);
+
+/** Из артефакта — к диалогу-источнику и подсветке сообщения. */
+async function openArtifactSource(target: ArtifactSource): Promise<void> {
+  projectModalOpen.value = false;
+  if (!target.sessionId) return;
+  const local = sessions.value.find((item) => item.id === target.sessionId);
+  if (local) {
+    await openSession(local.id);
+    if (target.messageId) await highlightMessage(target.messageId);
+    return;
+  }
+  // Локальной копии нет: у артефакта серверного проекта источник живёт на сервере.
+  if (target.serverId) {
+    await openRemoteSource(target.serverId, target.sessionId, target.messageId);
+    return;
+  }
+  showNotice(t("artifact.sourceMissing"));
+}
+
+/** Скролл к сообщению и короткая подсветка — для «к источнику» и поиска. */
+async function highlightMessage(messageId: string): Promise<void> {
+  await nextTick();
+  const selector = "[data-message-id=" + JSON.stringify(messageId) + "]";
+  const element = document.querySelector(selector) as HTMLElement | null;
+  if (!element) return;
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  // Подсветка живёт в inline-стилях: элемент принадлежит дочернему компоненту,
+  // и scoped-класс из ChatView до него не достанет.
+  element.style.transition = "box-shadow 0.4s ease";
+  element.style.boxShadow = "0 0 0 2px var(--accent)";
+  setTimeout(() => {
+    element.style.boxShadow = "";
+  }, 2200);
+}
+
+/** Диалог с сервера, когда локальной копии нет: только чтение, без отправки. */
+async function openRemoteSource(
+  serverId: string,
+  sessionId: string,
+  messageId?: string,
+): Promise<void> {
+  const server = (await listServers()).find((item) => item.id === serverId);
+  if (!server) {
+    showNotice(t("artifact.sourceMissing"));
+    return;
+  }
+  sourceTargetId.value = messageId ?? "";
+  sourceTitle.value = "";
+  sourceMessages.value = [];
+  sourceError.value = "";
+  sourceLoading.value = true;
+  sourceOpen.value = true;
+  try {
+    const client = await clientFor(server);
+    const payload = await client.get(sessionId);
+    sourceTitle.value = payload.session.title || t("artifact.remoteTitle");
+    sourceMessages.value = sourceMessagesFor(payload.messages);
+  } catch (e) {
+    sourceError.value = t("artifact.remoteError", { error: describeError(e) });
+  } finally {
+    sourceLoading.value = false;
+  }
+}
+
+/** Ответ из ленты — в артефакты проекта: файл остаётся у проекта, не в загрузках. */
+async function saveReplyArtifact(message: Message): Promise<void> {
+  const session = activeSession.value;
+  if (!session) return;
+  if (!session.projectId) {
+    showNotice(t("chat.saveArtifactNoProject"));
+    return;
+  }
+  try {
+    const projects = await listProjects();
+    const project = projects.find((item) => item.id === session.projectId);
+    if (!project) {
+      showNotice(t("chat.saveArtifactNoProject"));
+      return;
+    }
+    await saveMessageAsArtifact(project, session, message);
+    showNotice(t("chat.saveArtifactDone"), 4000);
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
+const projectModalOpen = ref(false);
 const projectEditing = ref<Project | null>(null);
 /** Проект, удаление которого ждёт подтверждения. */
 const confirmProjectDelete = ref<Project | null>(null);
@@ -5201,57 +5463,161 @@ function onRateChange(event: Event): void {
         @drop.prevent="onDrop"
       >
         <div ref="threadEl" class="chat-panel__thread">
-        <MessageFeed
-          :rendered-feed="renderedFeed"
-          :hidden-count="hiddenCount"
-          :last-index="feed.length - 1"
-          :total="messages.length"
-          :live-key="LIVE_KEY"
-          :t="t"
-          :role-label="roleLabel"
-          :agent-role-label="agentRoleLabel"
-          :message-clock="messageClock"
-          :message-elapsed="messageElapsed"
-          :turn-thoughts="turnThoughts"
-          :turn-thought-text="turnThoughtText"
-          :thought-expanded="thoughtExpanded"
-          :marked-content="markedContent"
-          :display-content="displayContent"
-          :spoken-content="spokenContent"
-          :images-of="imagesOf"
-          :files-of="filesOf"
-          :md-html="mdHtml"
-          :ui-labels="uiLabels"
-          :live-streaming="liveStreaming"
-          :live-thought-text="liveThoughtText"
-          :live-thoughts="liveThoughts"
-          :live-clock="liveClock"
-          :live-elapsed="liveElapsed"
-          :live-typing="liveTyping"
-          :typing-label="typingLabel"
-          :composer-disabled="composerDisabled"
-          :occurrence-message-id="occurrenceMessageId"
-          :copied-id="copiedId"
-          :speaking-id="speakingId"
-          :speech-available="speechAvailable"
-          :busy="busy"
-          @earlier="showEarlier"
-          @starter="useStarter"
-          @thought-tap="onThoughtTap"
-          @toggle-thought="toggleThought"
-          @lift="startEdit"
-          @copy="copyText"
-          @speak="toggleSpeech"
-          @download="downloadReply"
-          @artifact="saveReplyArtifact"
-          @regenerate="regenerate"
-          @open-attachment="openAttachment"
-          @save-attachment="downloadAttachment"
-          @share-attachment="shareAttachment"
-          @markdown-click="onMarkdownClick"
-          @message-click="onMessageClick"
-          @image-load="scrollToBottom()"
-        />
+        <div v-if="hiddenCount > 0" class="chat-panel__earlier">
+          <button type="button" class="chat-panel__earlier-btn" @click="showEarlier">
+            {{ t("chat.showEarlier", { count: hiddenCount }) }}
+          </button>
+        </div>
+        <template v-for="entry in renderedFeed" :key="entry.message.id">
+          <div
+            v-if="entry.message.role === 'assistant' && entry.message.kind !== 'thought' && turnThoughtText(entry.index)"
+            class="chat-panel__thought"
+            :class="{ 'is-open': thoughtExpanded(entry.message.id) }"
+            @click="onThoughtTap($event, entry.message.id)"
+          >
+            <button
+              type="button"
+              class="chat-panel__thought-toggle"
+              :aria-expanded="thoughtExpanded(entry.message.id)"
+              @click="toggleThought(entry.message.id)"
+            >
+              <svg
+                class="chat-panel__thought-chevron"
+                viewBox="0 0 24 24"
+                width="13"
+                height="13"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+              <span>{{ t("chat.thought") }}</span>
+              <span class="chat-panel__thought-count">{{ turnThoughts(entry.index).length }}</span>
+            </button>
+            <div class="chat-panel__thought-body">
+              <div class="chat-panel__thought-inner">{{ turnThoughtText(entry.index) }}</div>
+            </div>
+          </div>
+          <MessageBubble
+            v-if="entry.message.kind !== 'thought'"
+            :message="entry.message"
+            :data-message-id="entry.message.id"
+            :text="markedContent(entry.message.content, entry.message.id)"
+            :edit-texts="(entry.message.edits ?? []).map((text) => displayContent(text))"
+            :images="imagesOf(entry.message)"
+            :files="filesOf(entry.message)"
+            :role-name="roleLabel(entry.message)"
+            :clock="messageClock(entry.message)"
+            :elapsed="messageElapsed(entry.index)"
+            :token-target="occurrenceMessageId === entry.message.id"
+            :copied="copiedId === entry.message.id"
+            :speaking="speakingId === entry.message.id"
+            :speech-available="speechAvailable"
+            :can-lift="entry.message.role === 'user' && !entry.message.kind"
+            :can-regenerate="
+              entry.message.role === 'assistant' && entry.index === feed.length - 1 && !busy
+            "
+            @lift="startEdit(entry.message)"
+            @copy="copyText(entry.message.id, displayContent(entry.message.content, entry.message.id))"
+            @speak="toggleSpeech(entry.message.id, spokenContent(entry.message.content, entry.message.id))"
+            @download="(kind, event) => downloadReply(entry.message, kind, event)"
+            @regenerate="regenerate(entry.message)"
+            @open-attachment="openAttachment"
+            @save-attachment="downloadAttachment"
+            @share-attachment="shareAttachment"
+            @artifact="saveReplyArtifact(entry.message)"
+            @markdown-click="onMarkdownClick"
+            @message-click="onMessageClick($event, entry.message)"
+            @image-load="scrollToBottom()"
+          />
+        </template>
+
+        <div
+          v-if="liveThoughtText"
+          class="chat-panel__thought"
+          :class="{ 'is-open': thoughtExpanded(LIVE_KEY) }"
+          @click="onThoughtTap($event, LIVE_KEY)"
+        >
+          <button
+            type="button"
+            class="chat-panel__thought-toggle"
+            :aria-expanded="thoughtExpanded(LIVE_KEY)"
+            @click="toggleThought(LIVE_KEY)"
+          >
+            <svg
+              class="chat-panel__thought-chevron"
+              viewBox="0 0 24 24"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+            <span>{{ t("chat.thought") }}</span>
+            <span class="chat-panel__thought-count">{{ liveThoughts.length }}</span>
+          </button>
+          <div class="chat-panel__thought-body">
+            <div class="chat-panel__thought-inner">{{ liveThoughtText }}</div>
+          </div>
+        </div>
+
+        <article
+          v-if="liveStreaming"
+          class="chat-panel__message chat-panel__message--assistant"
+        >
+          <span class="chat-panel__role">
+            <span v-if="activeTurn" class="chat-panel__time">{{
+              formatClock(activeTurn.startedAt)
+            }}</span>
+            <span class="chat-panel__role-name">{{ agentRoleLabel() }}</span>
+            <span v-if="liveElapsed" class="chat-panel__elapsed">{{ liveElapsed }}</span>
+          </span>
+          <div
+            class="chat-panel__content md"
+            @click="onMarkdownClick"
+            v-html="mdHtml(liveStreaming, uiLabels)"
+          ></div>
+        </article>
+
+        <div
+          v-if="messages.length === 0 && !liveTyping && !liveStreaming"
+          class="chat-panel__empty"
+        >
+          <p v-if="emptyProject" class="chat-panel__empty-project">
+            <span
+              class="chat-panel__empty-dot"
+              :style="{ background: emptyProject.color }"
+              aria-hidden="true"
+            ></span>
+            <span>{{ t("project.title") }} «{{ emptyProject.name }}»</span>
+          </p>
+          <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
+          <p class="chat-panel__empty-title">{{ t("chat.starters.title") }}</p>
+          <div class="chat-panel__starters">
+            <button
+              v-for="n in 3"
+              :key="n"
+              type="button"
+              class="chat-panel__starter"
+              :disabled="composerDisabled"
+              @click="useStarter(n)"
+            >
+              {{ t(`chat.starters.${n}` as never) }}
+            </button>
+          </div>
+        </div>
+        <p v-if="liveTyping" class="chat-panel__thinking">
+          {{ typingLabel }}<span v-if="liveElapsed" class="chat-panel__elapsed"> · {{ liveElapsed }}</span>
+        </p>
         </div>
       </div>
 
@@ -6018,6 +6384,7 @@ function onRateChange(event: Event): void {
       @close="sourceOpen = false"
     />
 
+
     <ConfirmModal
       :open="Boolean(confirmProjectDelete)"
       :title="t('project.delete')"
@@ -6220,6 +6587,14 @@ function onRateChange(event: Event): void {
   overflow-y: auto;
 }
 
+/* Обёртка нужна ResizeObserver: рост контента возвращает читателя к низу. */
+.chat-panel__thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+}
+
 /* Футер сразу под полем ввода, одной низкой строкой. */
 .chat-panel__footer {
   flex: 0 0 auto;
@@ -6232,6 +6607,28 @@ function onRateChange(event: Event): void {
   border-top: 0;
   background: transparent;
   line-height: 1;
+}
+
+/* Кнопка «показать раньше»: над окном рендера, по центру, ненавязчивая. */
+.chat-panel__earlier {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 4px;
+}
+
+.chat-panel__earlier-btn {
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat-panel__earlier-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
 }
 
 /* --- Пузыри: как .ai-chat-panel__message --------------------------------- */
@@ -6292,6 +6689,88 @@ function onRateChange(event: Event): void {
   font-size: 0.68rem;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+/* --- Размышления: строка с шевроном, текст приглушённый (как в Cursor) --- */
+.chat-panel__thought {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.chat-panel__thought-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 6px 3px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.chat-panel__thought.is-open {
+  cursor: pointer;
+}
+
+.chat-panel__thought-toggle:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
+}
+
+.chat-panel__thought-chevron {
+  flex: 0 0 auto;
+  transition: transform 0.15s ease;
+}
+
+.chat-panel__thought.is-open .chat-panel__thought-chevron {
+  transform: rotate(90deg);
+}
+
+.chat-panel__thought-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  align-self: stretch;
+  transition: grid-template-rows 0.18s ease;
+}
+
+.chat-panel__thought.is-open .chat-panel__thought-body {
+  grid-template-rows: 1fr;
+}
+
+.chat-panel__thought-inner {
+  overflow: hidden;
+  min-height: 0;
+  margin-left: 7px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__thought.is-open .chat-panel__thought-inner {
+  padding-top: 4px;
+  padding-bottom: 2px;
+}
+
+.chat-panel__thinking {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-style: italic;
 }
 
 /* --- Dock: композер как в AiChatPanel ------------------------------------ */
@@ -6413,6 +6892,69 @@ function onRateChange(event: Event): void {
   }
 }
 
+/* --- Пустое состояние: стартеры ------------------------------------------ */
+.chat-panel__empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 16px;
+  text-align: center;
+}
+
+.chat-panel__empty-text,
+.chat-panel__empty-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+/* Диалог проекта пустой: цветная метка проекта и его имя над «Сообщений пока нет». */
+.chat-panel__empty-project {
+  margin: 0 0 2px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__empty-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.chat-panel__empty-title {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chat-panel__starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.chat-panel__starter {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.chat-panel__starter:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
 /* --- Вложения ------------------------------------------------------------ */
 .chat-panel__file {
   display: none;
@@ -6456,6 +6998,18 @@ function onRateChange(event: Event): void {
 
 
 
+
+/* --- Единый блок размышлений: счётчик мыслей ---------------------------- */
+.chat-panel__thought-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 18px;
+  text-align: center;
+}
 
 /* --- Телефон: ввод по тапу, поверх ленты -------------------------------- */
 .chat-panel__open-row {

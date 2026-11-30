@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -292,5 +293,61 @@ func TestSessionCountLimit(t *testing.T) {
 	status, raw := do(t, srv, "POST", "/api/sessions", map[string]any{"title": "вторая"}, "secret")
 	if status != 507 {
 		t.Fatalf("предел числа сессий: ждали 507, получил %d %s", status, raw)
+	}
+}
+
+// Код «только ПД»: открывает прокси модели ПД и ничего больше.
+func TestAccessScopePII(t *testing.T) {
+	srv, _ := newAuthServer(t)
+	status, raw := do(t, srv, "POST", "/api/access", map[string]any{
+		"label": "модель ПД",
+		"scope": "pii",
+	}, "secret")
+	if status != http.StatusCreated {
+		t.Fatalf("выпуск ключа ПД: %d %s", status, raw)
+	}
+	out := decode[struct {
+		Code   string     `json:"code"`
+		Access AccessView `json:"access"`
+	}](t, raw)
+	if out.Access.Scope != scopePII {
+		t.Fatalf("область кода: %q", out.Access.Scope)
+	}
+	if len(out.Access.Projects) != 0 {
+		t.Fatalf("у ключа ПД не должно быть проектов: %v", out.Access.Projects)
+	}
+
+	// Диалоги, проекты и управление доступами закрыты.
+	for _, path := range []string{"/api/sessions", "/api/projects", "/api/access"} {
+		if code, body := do(t, srv, "GET", path, nil, out.Code); code != http.StatusForbidden {
+			t.Fatalf("%s: ждал 403, получил %d %s", path, code, body)
+		}
+	}
+	// Прокси модели ПД — открыт; сервис ПД может быть не поднят,
+	// но ответ точно не про авторизацию.
+	if code, _ := do(t, srv, "GET", "/api/pii/v1/models", nil, out.Code); code == http.StatusUnauthorized || code == http.StatusForbidden {
+		t.Fatalf("ключ ПД не пустили к модели: %d", code)
+	}
+}
+
+// Неизвестная область — 400, а не молчаливый «весь сервер».
+func TestAccessScopeUnknown(t *testing.T) {
+	srv, _ := newAuthServer(t)
+	if code, raw := do(t, srv, "POST", "/api/access", map[string]any{"scope": "everything"}, "secret"); code != http.StatusBadRequest {
+		t.Fatalf("ждал 400, получил %d %s", code, raw)
+	}
+}
+
+// Перевод кода в «только ПД» стирает проекты: у такого ключа их нет.
+func TestAccessScopePatchToPII(t *testing.T) {
+	srv, _ := newAuthServer(t)
+	id, _ := issueCode(t, srv, "гость")
+	code, raw := do(t, srv, "PATCH", "/api/access/"+id, map[string]any{"scope": "pii"}, "secret")
+	if code != http.StatusOK {
+		t.Fatalf("перевод в ПД: %d %s", code, raw)
+	}
+	view := decode[AccessView](t, raw)
+	if view.Scope != scopePII || len(view.Projects) != 0 {
+		t.Fatalf("после перевода: scope=%q projects=%v", view.Scope, view.Projects)
 	}
 }

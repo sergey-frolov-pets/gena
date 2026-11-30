@@ -264,4 +264,5 @@ export const chatMessages = {
   "artifact.limitPerProject": "Файлов в проекте",
   "artifact.limitTotal": "Всего, МБ",
   "artifact.limitsSaved": "Лимиты сохранены",
+  "chat.notify.generic": "Ответ готов",
 } as const satisfies LocaleMessages;

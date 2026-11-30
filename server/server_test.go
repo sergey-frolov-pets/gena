@@ -430,3 +430,37 @@ func TestAccessWindowClosesServer(t *testing.T) {
 		t.Fatalf("health до срока: expired = %v, жду false", body["expired"])
 	}
 }
+
+// Preflight из браузера спрашивает разрешение на x-gena-device: клиент шлёт этот
+// заголовок в каждом запросе к API. Если сервер его не перечислил, браузер
+// отклоняет ответ и запросы не уходят вовсе («Failed to fetch»).
+func TestCORSPreflightAllowsDeviceHeader(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("хранилище: %v", err)
+	}
+	api := &API{store: store, name: "test", started: time.Now(), token: "secret"}
+	mux := http.NewServeMux()
+	api.routes(mux)
+	handler := withCORS(withAuth(mux, "secret"), "https://gena-ai.space")
+
+	req := httptest.NewRequest(http.MethodOptions, "/api/push/key", nil)
+	req.Header.Set("Origin", "https://gena-ai.space")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	req.Header.Set("Access-Control-Request-Headers", "authorization,x-gena-device")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight: код %d, ждали 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://gena-ai.space" {
+		t.Fatalf("Allow-Origin: %q", got)
+	}
+	allowed := strings.ToLower(rec.Header().Get("Access-Control-Allow-Headers"))
+	for _, want := range []string{"authorization", "content-type", "x-gena-device"} {
+		if !strings.Contains(allowed, want) {
+			t.Errorf("в Allow-Headers нет %q (получено %q)", want, allowed)
+		}
+	}
+}

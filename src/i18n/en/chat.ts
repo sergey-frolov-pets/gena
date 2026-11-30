@@ -264,4 +264,5 @@ export const chatMessages = {
   "artifact.limitPerProject": "Files per project",
   "artifact.limitTotal": "Total, MB",
   "artifact.limitsSaved": "Limits saved",
+  "chat.notify.generic": "The answer is ready",
 } as const satisfies LocaleMessages;

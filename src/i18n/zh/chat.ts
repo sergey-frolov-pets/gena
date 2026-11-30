@@ -264,4 +264,5 @@ export const chatMessages = {
   "artifact.limitPerProject": "项目内文件数",
   "artifact.limitTotal": "总量，MB",
   "artifact.limitsSaved": "限制已保存",
+  "chat.notify.generic": "回答已就绪",
 } as const satisfies LocaleMessages;

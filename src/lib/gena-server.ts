@@ -7,6 +7,7 @@
 
 import type { GenaServer } from "@/storage/types";
 import { openAgentKey } from "@/crypto/agent-key-cipher";
+import { ensureDeviceId } from "./device";
 
 export interface ServerInfo {
   name: string;
@@ -33,6 +34,31 @@ export interface ServerAccess {
   expired?: boolean;
   /** Проекты, к которым ограничен гость. Пусто — весь сервер. */
   projects?: string[];
+  /**
+   * Область кода: "" — весь сервер, "pii" — только модель поиска ПД.
+   * Ключ «только ПД» не видит диалогов и проектов.
+   */
+  scope?: "" | "pii";
+}
+
+/** Ответ `/api/pii/health`: сервис ПД поднят и назвал загруженную модель. */
+export interface PiiHealth {
+  status?: string;
+  model: string;
+  window?: number;
+  stride?: number;
+  max_chars?: number;
+  init_ms?: number;
+}
+
+/** Всё, что нужно, чтобы подключиться к модели ПД на этом сервере. */
+export interface PiiProbe {
+  /** База для настройки «поиск ПД моделью» — всегда с `/api/pii`. */
+  address: string;
+  /** Названия моделей: из `/api/pii/v1/models`, иначе из `/health`. */
+  models: string[];
+  /** Что подставлять в настройку по умолчанию. */
+  defaultModel: string;
 }
 
 /** Ответ `/api/server`: роль, подпись и счётчики. */
@@ -54,6 +80,9 @@ export interface ServerStatus {
 
 /** Сколько ждём ответ на проверку связи, прежде чем сказать «не ответил». */
 const CHECK_TIMEOUT_MS = 10_000;
+
+/** Проба модели ПД: дольше 5 с не ждём — это подсказка, а не работа. */
+const PII_PROBE_TIMEOUT_MS = 5_000;
 
 /** Сессия в том виде, в каком её отдаёт сервер. */
 export interface ServerSession {
@@ -183,6 +212,8 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  // Id устройства: сервер по нему ведёт push-подписки и троттлинг.
+  headers.set("X-Gena-Device", ensureDeviceId());
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
 
   let response: Response;
@@ -374,21 +405,31 @@ export class GenaServerClient {
     return request<{ items: ServerAccess[]; max: number }>(this.url, this.token, "/api/access");
   }
 
-  /** Код возвращается один раз — в `access.json` остаётся только хеш. */
+  /**
+   * Код возвращается один раз — в `access.json` остаётся только хеш.
+   * `scope: "pii"` — ключ только для модели поиска ПД.
+   */
   createAccess(
     label: string,
     expiresAt = 0,
     projects: string[] = [],
+    scope: "" | "pii" = "",
   ): Promise<{ access: ServerAccess; code: string }> {
     return request<{ access: ServerAccess; code: string }>(this.url, this.token, "/api/access", {
       method: "POST",
-      body: JSON.stringify({ label, expiresAt, projects }),
+      body: JSON.stringify({ label, expiresAt, projects, scope }),
     });
   }
 
   patchAccess(
     id: string,
-    body: { label?: string; blocked?: boolean; expiresAt?: number; projects?: string[] },
+    body: {
+      label?: string;
+      blocked?: boolean;
+      expiresAt?: number;
+      projects?: string[];
+      scope?: "" | "pii";
+    },
   ): Promise<ServerAccess> {
     return request<ServerAccess>(this.url, this.token, this.path("/api/access", id), {
       method: "PATCH",
@@ -400,6 +441,49 @@ export class GenaServerClient {
     return request<{ ok: boolean }>(this.url, this.token, this.path("/api/access", id), {
       method: "DELETE",
     });
+  }
+
+  // ---------- Модель поиска ПД ----------
+
+  /**
+   * Есть ли на сервере модель ПД. `null` — прокси не ответил: сервис ПД
+   * не развёрнут, выключен или ключ не владельца. Подсказка нужна только
+   * владельцу, поэтому «не смогли» и «нет модели» не различаем.
+   */
+  async piiProbe(timeoutMs = PII_PROBE_TIMEOUT_MS): Promise<PiiProbe | null> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const health = await request<PiiHealth>(this.url, this.token, "/api/pii/health", {
+        signal: ctrl.signal,
+      });
+      let models: string[] = [];
+      try {
+        const list = await request<{ data?: Array<{ id?: string }> }>(
+          this.url,
+          this.token,
+          "/api/pii/v1/models",
+          { signal: ctrl.signal },
+        );
+        models = (list?.data ?? [])
+          .map((item) => String(item?.id ?? "").trim())
+          .filter(Boolean);
+      } catch {
+        // Сервис ПД без /v1/models — берём имя из health.
+      }
+      const defaultModel = String(health?.model ?? "").trim();
+      if (defaultModel && !models.includes(defaultModel)) models = [defaultModel, ...models];
+      if (!models.length) return null;
+      return {
+        address: this.url + "/api/pii",
+        models,
+        defaultModel: defaultModel || models[0],
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---------- Проекты ----------
@@ -580,11 +664,15 @@ export class GenaServerClient {
   }
 }
 
+/** Токен сервера в открытом виде — для вызовов вне клиента (push, снимки). */
+export async function openToken(server: GenaServer, token?: string): Promise<string> {
+  return token ?? (await openAgentKey(server.sealedToken, server.id));
+}
+
 /** Клиент по записи сервера; токен расшифровывается ключом устройства. */
 export async function clientFor(
   server: GenaServer,
   token?: string,
 ): Promise<GenaServerClient> {
-  const value = token ?? (await openAgentKey(server.sealedToken, server.id));
-  return new GenaServerClient(normalizeServerUrl(server.url), value);
+  return new GenaServerClient(normalizeServerUrl(server.url), await openToken(server, token));
 }
