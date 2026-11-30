@@ -46,6 +46,8 @@ import {
   useComposer,
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
+import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
+import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
@@ -234,13 +236,6 @@ import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
 import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
-import type { Finding, FindingType } from "@/domain/privacy/detect";
-import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
-import { scanPrivacy } from "@/lib/privacy/scan";
-import { planAutoTokens } from "@/domain/privacy/autotoken";
-import { restoreTokenValue, tokenUsedInHistory } from "@/domain/privacy/panel";
-import { keepDeclinedAway, readDeclinedSet, valueHash, writeDeclinedSet } from "@/domain/privacy/declined";
-import { autoTokenIdsOfSession, gcAutoTokens } from "@/domain/privacy/gc";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -318,379 +313,6 @@ const agentTokenOnly = computed<boolean>(() => {
 function isTokenSession(session?: Session | null): boolean {
   if (agentTokenOnly.value) return true;
   return tokenModeActive(session, pendingTokenMode.value);
-}
-
-// --- M3: проверка перед отправкой ---
-// Панель не запрещает отправку, а предлагает: найденные значения заменяются
-// на `[сумма]`, `[карта]` и т.п. Работает только в защищённом режиме
-// (решение Сергея 26.11.2026): в обычном чате подсказка не появляется,
-// текст уходит как есть.
-const privacyFindings = ref<Finding[]>([]);
-/** Включённые чипы типов с панели: null — панель не открывалась, закрываем всё. */
-const privacySendTypes = ref<Set<FindingType> | null>(null);
-/** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
-const privacyFindText = ref("");
-const privacyMasked = ref(0);
-const privacyUndoText = ref<string | null>(null);
-/** Записи, созданные последним автоскрытием: откат снимает их одним пакетом. */
-const privacyAutoIds = ref<string[]>([]);
-const privacyDismissed = ref<string | null>(null);
-/** Панель открыта, пока не нажали ×: «Скрыть» и «Вернуть текст» её не сворачивают. */
-const privacyPanelOpen = ref(false);
-let privacyTimer: ReturnType<typeof setTimeout> | null = null;
-let privacyMasking = false;
-
-/** Модель поиска ПД настроена в «Подключениях» — щит выглядит иначе. */
-const privacyModelOn = computed(() => isPrivacyModelReady(privacyModel.value));
-/** Модель настроена, но скан шёл локально: последняя попытка не удалась. */
-const privacyModelDown = ref(false);
-const privacyShieldHint = computed(() => {
-  if (!privacyModelOn.value) return t("chat.tokenMode");
-  return privacyModelDown.value ? t("chat.privacy.modelFallback") : t("chat.privacy.modelOn");
-});
-
-/** Номер скана: ответ модели от устаревшего текста не должен перебивать свежий. */
-let privacyScanSeq = 0;
-
-function schedulePrivacyCheck(text: string): void {
-  if (privacyTimer) clearTimeout(privacyTimer);
-  privacyTimer = setTimeout(() => {
-    privacyTimer = null;
-    if (
-      !text.trim() ||
-      !isTokenSession(activeSession.value) ||
-      privacyDismissed.value === text
-    ) {
-      privacyFindings.value = [];
-      privacyFindText.value = "";
-      return;
-    }
-    const seq = ++privacyScanSeq;
-    void scanPrivacy(text, { model: privacyModelOn.value }).then(async (outcome) => {
-      // Отказы помним по диалогу: хеши, не значения.
-      const declined = readDeclinedSet(
-        window.localStorage,
-        declinedKey(activeSessionId.value),
-      );
-      const findings = await keepDeclinedAway(outcome.findings, declined);
-      // Текст успел измениться — результат устарел.
-      if (seq !== privacyScanSeq) return;
-      privacyFindings.value = findings;
-      privacyFindText.value = text;
-      // Нашли что скрыть — панель открывается и дальше держится сама.
-      if (findings.length) privacyPanelOpen.value = true;
-      privacyModelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
-    });
-  }, 250);
-}
-
-watch(draft, (value) => {
-  // Наше собственное маскирование не должно стирать «Скрыто: N».
-  if (privacyMasking) {
-    schedulePrivacyCheck(value);
-    return;
-  }
-  privacyMasked.value = 0;
-  privacyUndoText.value = null;
-  privacyAutoIds.value = [];
-  schedulePrivacyCheck(value);
-});
-
-// Переключили защищённый режим — панель либо появляется сразу, либо исчезает.
-watch(
-  () => isTokenSession(activeSession.value),
-  (on) => {
-    resetPrivacyCheck();
-    if (on) schedulePrivacyCheck(draft.value);
-  },
-);
-
-function resetPrivacyCheck(): void {
-  if (privacyTimer) {
-    clearTimeout(privacyTimer);
-    privacyTimer = null;
-  }
-  // Ответ скана, запущенного до сброса, больше не нужен.
-  privacyScanSeq += 1;
-  privacyFindings.value = [];
-  privacyFindText.value = "";
-  privacyMasked.value = 0;
-  privacyUndoText.value = null;
-  privacyAutoIds.value = [];
-  privacyDismissed.value = null;
-  privacyPanelOpen.value = false;
-}
-
-/**
- * Скрыть найденное: находки становятся настоящими токенами справочника.
- *
- * Раньше здесь вставлялся `[сумма]` — просто текст, и значение терялось.
- * Теперь значение сохраняется записью `source: "auto"`, поэтому «показать
- * значения», подсветка и «вернуть текст» работают общим кодом справочника.
- */
-async function onPrivacyMask(types: FindingType[]): Promise<void> {
-  await applyPrivacyMask(privacyFindings.value, new Set(types));
-}
-
-/** Скрыть одну находку из списка панели. */
-async function onPrivacyHide(finding: Finding): Promise<void> {
-  await applyPrivacyMask([finding], new Set([finding.type]));
-}
-
-/**
- * «Не скрывать»: значение больше не предлагаем в этом диалоге.
- * В хранилище уходит только хеш — текст отказа не сохраняется.
- */
-async function onPrivacyDecline(finding: Finding): Promise<void> {
-  privacyFindings.value = privacyFindings.value.filter((item) => item !== finding);
-  const hash = await valueHash(finding.value);
-  if (!hash) return;
-  const key = declinedKey(activeSessionId.value);
-  const declined = readDeclinedSet(window.localStorage, key);
-  if (declined.has(hash)) return;
-  declined.add(hash);
-  writeDeclinedSet(window.localStorage, key, declined);
-}
-
-/**
- * Записи, созданные детектором в этом диалоге: панель показывает их
- * с «Вернуть текст», поэтому значение остаётся в памяти справочника.
- */
-const privacyAutoTokens = computed(() =>
-  entriesForSession(activeSessionId.value ?? null).filter((entry) => entry.source === "auto"),
-);
-
-/**
- * Панель открыта, пока не нажали «×», и в ней есть что показать: находки,
- * итог последнего скрытия или авто-токены с «Вернуть текст». Действия внутри
- * панели её не закрывают — иначе после первого «Скрыть» пропадали бы
- * остальные варианты.
- */
-const privacyPanelVisible = computed(
-  () =>
-    isTokenSession(activeSession.value) &&
-    privacyPanelOpen.value &&
-    (privacyFindings.value.length > 0 ||
-      privacyMasked.value > 0 ||
-      privacyAutoTokens.value.length > 0),
-);
-
-/**
- * Вернуть значение авто-токена в черновик. Запись удаляется только если
- * токена нет в отправленной истории — иначе прошлые сообщения перестанут
- * раскрываться.
- */
-async function onPrivacyReturnToken(id: string): Promise<void> {
-  const entry = tokenEntries.value.find((item) => item.id === id);
-  if (!entry) return;
-  privacyPanelOpen.value = true;
-  const result = restoreTokenValue(draft.value, entry.name, entry.value);
-  if (result.hits) {
-    privacyMasking = true;
-    draft.value = result.text;
-    // Если в черновике больше нет авто-токенов, статус «Скрыто: N» больше не врёт.
-    const autoNames = new Set(privacyAutoTokens.value.map((item) => tokenNameKey(item.name)));
-    const stillHidden = parseTokens(draft.value).some((token) => autoNames.has(tokenNameKey(token.name)));
-    if (!stillHidden) privacyMasked.value = 0;
-    void nextTick(() => {
-      privacyMasking = false;
-      void autoGrow();
-      schedulePrivacyCheck(draft.value);
-    });
-  }
-  const history = messages.value.map((message) => message.content ?? "").join("\n");
-  if (tokenUsedInHistory(history, entry.name)) return;
-  try {
-    await removeTokens([entry.id]);
-    pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((item) => item !== entry.id);
-  } catch {
-    // Справочник не почистился — запись останется неиспользованной.
-  }
-}
-
-/**
- * Закрыть перед отправкой всё, что видит локальный детектор (M7).
- *
- * Скан идёт по самому тексту, а не по прошлым находкам: пока человек собирал
- * реплику, он мог вставить новое. Модель здесь не зовём — отправка не должна
- * ждать сеть. Не удалось записать справочник — отправку отменяем: открытый
- * текст агенту не уходит.
- */
-async function fixOutgoing(
-  text: string,
-  session: Session | null,
-  types: ReadonlySet<FindingType> | null,
-): Promise<{ text: string; ok: boolean }> {
-  if (!text.trim()) return { text, ok: true };
-  const outcome = await scanPrivacy(text, { model: false });
-  if (!outcome.findings.length) return { text, ok: true };
-  const declined = readDeclinedSet(
-    window.localStorage,
-    declinedKey(session?.id ?? activeSessionId.value),
-  );
-  const allowed = await keepDeclinedAway(outcome.findings, declined);
-  if (!allowed.length) return { text, ok: true };
-  const plan = planAutoTokens(
-    text,
-    allowed,
-    types,
-    entriesForSession(session?.id ?? null),
-    tokenEntries.value.map((entry) => entry.name),
-  );
-  if (!plan.hidden) return { text, ok: true };
-  if (plan.create.length) {
-    try {
-      const created = await saveTokens(
-        plan.create.map((item) => ({
-          name: item.name,
-          value: item.value,
-          type: item.type,
-          source: "auto" as const,
-          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
-          ...scopeForNewToken(false),
-        })),
-      );
-      for (const entry of created) noteSessionToken(entry);
-    } catch (failure) {
-      error.value = failure instanceof TokenError
-        ? describeTokenError(failure.code)
-        : t("tokens.error.save_failed");
-      return { text, ok: false };
-    }
-  }
-  return { text: plan.text, ok: true };
-}
-
-/**
- * Убрать авто-записи диалога, которых больше нет ни в истории, ни в черновике
- * (M6). История читается из базы целиком: окно ленты обрезано, и по нему
- * старый токен выглядел бы сиротой, а его сообщения перестали бы раскрываться.
- */
-async function collectAutoTokens(sessionId: string): Promise<void> {
-  try {
-    const history = await listMessages(sessionId);
-    const draftText = readStoredText(window.localStorage, draftKey(sessionId));
-    const ids = gcAutoTokens(tokenEntries.value, sessionId, [
-      ...history.map((message) => message.content ?? ""),
-      draftText,
-    ]);
-    if (ids.length) await removeTokens(ids);
-  } catch {
-    // Уборка не критична: следующая отправка попробует снова.
-  }
-}
-
-/** Общая часть «скрыть»: панель целиком или одна находка. */
-async function applyPrivacyMask(
-  findings: readonly Finding[],
-  types: ReadonlySet<FindingType>,
-): Promise<void> {
-  const sessionId = activeSessionId.value ?? null;
-  const plan = planAutoTokens(
-    draft.value,
-    findings,
-    types,
-    entriesForSession(sessionId),
-    tokenEntries.value.map((entry) => entry.name),
-  );
-  if (!plan.hidden) return;
-  privacyPanelOpen.value = true;
-
-  const before = draft.value;
-  let created: TokenEntry[] = [];
-  if (plan.create.length) {
-    try {
-      created = await saveTokens(
-        plan.create.map((item) => ({
-          name: item.name,
-          value: item.value,
-          type: item.type,
-          source: "auto" as const,
-          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
-          ...scopeForNewToken(false),
-        })),
-      );
-    } catch (failure) {
-      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
-      error.value = failure instanceof TokenError
-        ? describeTokenError(failure.code)
-        : t("tokens.error.save_failed");
-      return;
-    }
-    for (const entry of created) noteSessionToken(entry);
-    // Новый диалог: сами токены уже записаны, дописываем бандл к пачке
-    // прошлых — noteSessionToken это и делает.
-  }
-
-  privacyUndoText.value = before;
-  privacyAutoIds.value = created.map((entry) => entry.id);
-  privacyMasking = true;
-  draft.value = plan.text;
-  // Позиции после замены сдвинулись, поэтому старый список не годится — но и
-  // закрывать панель нельзя: человек скрыл одно, а остальные находки должны
-  // остаться на месте. Чистим и сразу пересканируем новый текст.
-  privacyFindings.value = [];
-  privacyMasked.value = plan.hidden;
-  void nextTick(() => {
-    privacyMasking = false;
-    void autoGrow();
-    schedulePrivacyCheck(plan.text);
-  });
-}
-
-async function onPrivacyUndo(): Promise<void> {
-  const previous = privacyUndoText.value;
-  if (previous === null) return;
-  privacyPanelOpen.value = true;
-  const created = privacyAutoIds.value;
-  privacyAutoIds.value = [];
-  privacyMasking = true;
-  draft.value = previous;
-  privacyUndoText.value = null;
-  privacyMasked.value = 0;
-  void nextTick(() => {
-    privacyMasking = false;
-    void autoGrow();
-    schedulePrivacyCheck(previous);
-  });
-  if (!created.length) return;
-  // Что уже ушло в историю, не удаляем: иначе отправленное сообщение
-  // перестанет раскрываться. В черновике этих токенов после отката нет.
-  const history = messages.value
-    .map((message) => message.content ?? "")
-    .join("\n");
-  const orphans = created.filter((id) => {
-    const entry = tokenEntries.value.find((item) => item.id === id);
-    return entry ? !history.includes(formatToken(entry.name)) : false;
-  });
-  if (!orphans.length) return;
-  try {
-    await removeTokens(orphans);
-    const pending = new Set(orphans);
-    pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((id) => !pending.has(id));
-  } catch {
-    // Справочник не почистился — токены просто останутся неиспользованными.
-  }
-}
-
-function onPrivacyTypes(types: FindingType[] | null): void {
-  privacySendTypes.value = types ? new Set(types) : null;
-}
-
-function onPrivacyDismiss(): void {
-  privacyDismissed.value = draft.value;
-  if (privacyTimer) {
-    clearTimeout(privacyTimer);
-    privacyTimer = null;
-  }
-  // Скан, запущенный до «×», не должен открыть панель заново.
-  privacyScanSeq += 1;
-  privacyFindings.value = [];
-  privacyFindText.value = "";
-  privacyMasked.value = 0;
-  privacyUndoText.value = null;
-  privacyAutoIds.value = [];
-  privacyPanelOpen.value = false;
 }
 
 /** Справочник нужен движку подстановки: читаем его до первого решения. */
@@ -2690,6 +2312,66 @@ const {
     }),
 });
 
+// --- M3: проверка перед отправкой ---
+// Состояние, скан и обработчики панели — в `usePrivacyPanel`; здесь только
+// связка с черновиком, справочником и лентой.
+const {
+  findings: privacyFindings,
+  foundText: privacyFindText,
+  sendTypes: privacySendTypes,
+  masked: privacyMasked,
+  autoTokens: privacyAutoTokens,
+  panelVisible: privacyPanelVisible,
+  shieldHint: privacyShieldHint,
+  modelOn: privacyModelOn,
+  modelDown: privacyModelDown,
+  resetCheck: resetPrivacyCheck,
+  fixOutgoing,
+  collectAutoTokens,
+  onMask: onPrivacyMask,
+  onHide: onPrivacyHide,
+  onDecline: onPrivacyDecline,
+  onReturnToken: onPrivacyReturnToken,
+  onUndo: onPrivacyUndo,
+  onTypes: onPrivacyTypes,
+  onDismiss: onPrivacyDismiss,
+} = usePrivacyPanel({
+  t,
+  draft,
+  isTokenSession: () => isTokenSession(activeSession.value),
+  activeSessionId: () => activeSessionId.value ?? null,
+  tokenEntries,
+  messages,
+  pendingSessionTokenIds,
+  autoGrow,
+  createAutoTokens: async (items) => {
+    try {
+      const created = await saveTokens(
+        items.map((item) => ({
+          name: item.name,
+          value: item.value,
+          type: item.type,
+          source: "auto" as const,
+          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
+          ...scopeForNewToken(false),
+        })),
+      );
+      for (const entry of created) noteSessionToken(entry);
+      return created;
+    } catch (failure) {
+      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
+      error.value = failure instanceof TokenError
+        ? describeTokenError(failure.code)
+        : t("tokens.error.save_failed");
+      return null;
+    }
+  },
+  removeTokens,
+  declinedKey: (sessionId) => declinedKey(sessionId ?? activeSessionId.value ?? ""),
+  historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
+});
+
+
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
 const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
 /** Панель кнопок живёт в ComposerPanel: её корень нужен замеру ширины. */
@@ -4550,7 +4232,7 @@ async function dispatch(
   // M7: всё, что детектор видит в реплике, уходит токенами. Делаем это до
   // создания диалога — иначе сумма попадёт ещё и в заголовок.
   if (isTokenSession(session)) {
-    const fixed = await fixOutgoing(text, session ?? null, privacySendTypes.value);
+    const fixed = await fixOutgoing(text, session?.id ?? null, privacySendTypes.value);
     if (!fixed.ok) return false;
     text = fixed.text;
   }
