@@ -185,6 +185,7 @@ import {
 import { formatToken, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { tokenErrorKey } from "@/lib/tokens/errors";
 import { useDialogNames } from "@/ui/composables/useDialogNames";
+import { useMessageContent } from "@/ui/composables/useMessageContent";
 import { aliasByName } from "@/domain/token/dialog-alias";
 import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
@@ -356,59 +357,27 @@ function scopeForNewToken(shared: boolean): { sessionId?: string; shared: boolea
   return sessionId ? { sessionId, shared } : { shared };
 }
 
-/** Текст для истории: в защищённом режиме значения записываются токенами. */
-function storedContent(text: string, session?: Session | null): string {
-  if (!isTokenSession(session)) return text;
-  // В историю диалога попадают только его токены и общие. Чужое значение
-  // остаётся текстом: агенту его всё равно закроет forAgent при отправке.
-  return replaceValues(text, undefined, entriesForSession(session?.id ?? null)).text;
-}
-
-/**
- * Что озвучивать. В защищённом режиме при показанных значениях голос читает
- * их, а не имена ⟦токенов⟧ — ту же строку, что человек видит в ленте.
- */
-function spokenContent(text: string, messageId = ""): string {
-  if (!isTokenSession(activeSession.value) || !viewValues.value) return text;
-  return displayContent(text, messageId);
-}
-
-/** Что человек видит в ленте: значения (по умолчанию) или токены. */
-function displayContent(text: string, messageId = ""): string {
-  // В ленте исходной формы под рукой нет — подбираем падеж по предлогу
-  // перед токеном: «о ⟦вклад⟧» → «о вкладе», а не «о вклад».
-  // Выбранное в облачке написание важнее падежа: человек явно его поставил.
-  if (!viewValues.value) return text;
-  const bag = messageForms.value[messageId];
-  if (!bag) return restoreValuesWithCase(text, dialogTokenLookup);
-  return visibleText(text, true, (name, index) => {
-    const chosen = bag[`${name.toLocaleLowerCase()}#${index}`];
-    return chosen && chosen.trim() ? chosen : restoreValuesWithCase(`⟦${name}⟧`, dialogTokenLookup);
-  }, dialogTokenLookup);
-}
-
 /**
  * Написания, которые человек выбрал для вхождения в сообщении.
  * Ключ — id сообщения, внутри «имя#номер» → строка.
  */
 const messageForms = ref<Record<string, Record<string, string>>>({});
 
-/** Лента с подсветкой: красным — токен, жёлтым — значение, которое можно заменить. */
-function markedContent(text: string, messageId: string): string {
-  if (!isTokenSession(activeSession.value)) return displayContent(text, messageId);
-  const offers = findOfferSpans(text, declinedEntries.value);
-  return markChatHtml(
-    text,
-    viewValues.value,
-    (raw, name, index) => {
-      const chosen = messageForms.value[messageId]?.[`${name.toLocaleLowerCase()}#${index}`];
-      if (chosen && chosen.trim()) return chosen;
-      return restoreValuesWithCase(raw, dialogTokenLookup);
-    },
-    offers,
-    isAutoToken,
-  );
-}
+const { storedContent, spokenContent, displayContent, markedContent } = useMessageContent({
+  activeSession: () => activeSession.value ?? undefined,
+  isTokenSession,
+  viewValues: () => viewValues.value,
+  messageForms,
+  declinedEntries: () => declinedEntries.value,
+  dialogTokenLookup,
+  entriesForSession,
+  isAutoToken,
+  replaceValues,
+  restoreValuesWithCase,
+  visibleText,
+  findOfferSpans,
+  markChatHtml,
+});
 
 /** Вставить канон `⟦имя⟧` в позицию курсора и вернуть фокус в поле. */
 function insertTokenName(name: string): void {
@@ -478,9 +447,6 @@ function onComposerInput(event: Event): void {
 }
 
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
-
-/** Коды ошибок справочника → ключи текстов. */
-;
 
 function describeTokenError(code: string): string {
   return t(tokenErrorKey(code) as Parameters<typeof t>[0]);
