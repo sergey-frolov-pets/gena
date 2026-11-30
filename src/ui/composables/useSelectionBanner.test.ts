@@ -50,6 +50,17 @@ describe("useSelectionBanner", () => {
     expect(store.selectionBanner.value).toBe(true);
   });
 
+  it("«Другой» на знакомом значении — карточка нового токена, а не замена", () => {
+    const { store } = setup();
+    store.selectionRange.value = { start: 0, end: 3, text: "ВТБ" };
+    store.selectionForcedNew.value = "ВТБ";
+    expect(store.selectionMatch.value).toBeNull();
+    expect(store.selectionBanner.value).toBe(true);
+    // Для другого фрагмента подсказка справочника снова работает.
+    store.selectionForcedNew.value = "Сбербанк";
+    expect(store.selectionMatch.value?.name).toBe("vtb");
+  });
+
   it("clear сбрасывает выделение и введённое имя", () => {
     const { store } = setup();
     store.selectionRange.value = { start: 0, end: 9, text: "Сбербанк" };

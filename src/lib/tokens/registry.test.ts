@@ -162,15 +162,24 @@ describe("lib/tokens/registry", () => {
     expect(restoreValues(hidden.text)).toBe("открытие 1 234 567 ₽: 1 234 567 ₽");
   });
 
-  it("токен без диалога не остаётся личным: после загрузки он общий", async () => {
+  it("токен без диалога не становится общим: ждёт привязки к диалогу", async () => {
     const { entriesForSession, loadTokens, saveToken, tokenEntries } = await import("./registry");
     // Так запись получалась из справочника: shared: false и ни одной сессии.
     await saveToken({ name: "Инна", value: "Инна", shared: false });
     await loadTokens();
 
     const saved = tokenEntries.value.find((entry) => entry.name === "Инна");
-    expect(saved?.shared).toBe(true);
-    expect(entriesForSession("какой-то диалог").map((entry) => entry.name)).toContain("Инна");
+    expect(saved?.shared).toBe(false);
+    expect(saved?.sessionId).toBeUndefined();
+    // В чужой диалог такая запись сама не всплывает.
+    expect(entriesForSession("какой-то диалог").map((entry) => entry.name)).not.toContain("Инна");
+  });
+
+  it("nextFreeTokenName обходит занятое имя", async () => {
+    const { nextFreeTokenName, saveToken } = await import("./registry");
+    await saveToken({ name: "Инна", value: "Инна", sessionId: "s-1", shared: false });
+    expect(nextFreeTokenName("Инна")).toBe("Инна-2");
+    expect(nextFreeTokenName("Сбер")).toBe("Сбер");
   });
 
   it("токен, привязанный к диалогу, остаётся личным", async () => {

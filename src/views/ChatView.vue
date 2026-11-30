@@ -59,7 +59,7 @@ import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import { notifyAnswer } from "@/lib/notifications";
-import { describeFieldPick, tokenAtCaret } from "@/lib/tokens/field-pick";
+import { describeFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
 import ComposerPanel from "@/ui/components/ComposerPanel.vue";
@@ -177,6 +177,7 @@ import { idleTurn, stepTurn } from "@/domain/turn/machine";
 import {
   entriesForSession,
   loadTokens,
+  nextFreeTokenName,
   removeTokens,
   replaceValues,
   saveToken,
@@ -469,9 +470,9 @@ const tokenTrigger = ref<TokenTrigger | null>(null);
 const tokenPickNames = computed(() => {
   const trigger = tokenTrigger.value;
   if (trigger) {
-    return isTokenSession(activeSession.value) ? filterTokenNames(tokenNames.value, trigger.query) : [];
+    return isTokenSession(activeSession.value) ? filterTokenNames(visibleTokenNames.value, trigger.query) : [];
   }
-  return tokenPickOpen.value ? tokenNames.value : [];
+  return tokenPickOpen.value ? visibleTokenNames.value : [];
 });
 
 const tokenPickVisible = computed(
@@ -479,7 +480,7 @@ const tokenPickVisible = computed(
 );
 
 function toggleTokenPick(): void {
-  if (tokenEntries.value.length === 0) {
+  if (visibleTokenNames.value.length === 0) {
     tokenPickOpen.value = false;
     tokenSheetOpen.value = true;
     return;
@@ -647,10 +648,14 @@ const dialogTokenNames = computed(() => {
  * не предлагаются.
  */
 const nameSuggestions = computed(() => {
+  // Предлагаем имена этого диалога и общие: чужой справочник не подсказываем.
+  // Основы («имя», «компания») модель добавляет свои; нумерация идёт по всему
+  // справочнику, потому что имя токена уникально без учёта диалога.
+  const own = sessionEntries.value.map((entry) => entry.name);
   const numbered = suggestBaseNames(loadNameBases(), [...tokenNames.value, ...dialogTokenNames.value]);
   const seen = new Set<string>();
   const result: string[] = [];
-  for (const name of [...tokenNames.value, ...numbered]) {
+  for (const name of [...own, ...numbered]) {
     const key = name.toLocaleLowerCase();
     if (!name || seen.has(key)) continue;
     seen.add(key);
@@ -702,6 +707,14 @@ const sessionEntries = computed(() => {
   });
 });
 
+/**
+ * Имена, которыми этот диалог вправе подсказывать: свои, общие и ещё не
+ * привязанные. Чужой справочник в панель вставки и в подсказки не попадает.
+ */
+const visibleTokenNames = computed(() =>
+  sessionEntries.value.map((entry) => entry.name).sort((a, b) => a.localeCompare(b, "ru")),
+);
+
 /** Имена записей, созданных автоскрытием: в подсветке у них свой цвет. */
 const autoTokenNames = computed(() => {
   const names = new Set<string>();
@@ -732,7 +745,8 @@ function dialogTokenLookup(name: string): string | undefined {
  * Справочник другого диалога защиту здесь не держит.
  */
 function dialogTokenLinks(): string[] {
-  const dict = new Set(tokenNames.value.map((name) => name.toLocaleLowerCase()));
+  // Только то, что этот диалог видит: токен чужого диалога защиту здесь не держит.
+  const dict = new Set(sessionEntries.value.map((entry) => entry.name.toLocaleLowerCase()));
   const seen = new Set<string>();
   const links: string[] = [];
   for (const alias of dialogAliases.value) {
@@ -786,6 +800,13 @@ async function commitDialogName(name: string, source: string): Promise<string | 
 /** Флаг замера живёт в useComposer; здесь только чтение. */
 /** Палец ещё на поле: пустое выделение в начале жеста — не тап и не сброс плашки. */
 let composerPointerDown = false;
+/**
+ * «Другой» в облачке: выделение поставили мы сами, и плашка должна открыться
+ * карточкой нового токена, а не подтверждением знакомого значения. Держим
+ * диапазон, а не флаг: браузер пришлёт своё событие select на то же выделение.
+ */
+let otherPickRange: { start: number; end: number } | null = null;
+let otherPickTimer: ReturnType<typeof setTimeout> | null = null;
 
 function onComposerPointerDown(): void {
   composerPointerDown = true;
@@ -817,6 +838,8 @@ function onComposerSelect(): void {
   const startVisible = el.selectionStart ?? 0;
   const endVisible = el.selectionEnd ?? 0;
   if (endVisible <= startVisible) {
+    // Тап без выделения — «Другой» больше не ждём.
+    otherPickRange = null;
     // Жест ещё не закончен: маркеры выделения двигаются после pointerup.
     if (composerPointerDown) return;
     // Выделения нет — закрываем серию только если плашка и была про серию.
@@ -851,9 +874,13 @@ function onComposerSelect(): void {
   const start = lo + lead;
   const end = hi - trail;
   const text = draft.value.slice(start, end);
+  // «Другой»: этот же фрагмент, но имя человек придумает сам.
+  const other =
+    otherPickRange !== null && otherPickRange.start === start && otherPickRange.end === end;
   // Выделение ровно подсвеченного блока — то же облачко, что и по клику.
-  let covered = describeFieldPick(draft.value, start, declinedEntries.value);
-  if (!covered && start > 0) covered = describeFieldPick(draft.value, start - 1, declinedEntries.value);
+  // После «Другого» облачко не возвращаем: человек уже отказался от этого имени.
+  let covered = other ? null : describeFieldPick(draft.value, start, declinedEntries.value);
+  if (!covered && !other && start > 0) covered = describeFieldPick(draft.value, start - 1, declinedEntries.value);
   const coveredText = covered ? draft.value.slice(covered.start, covered.end).trim() : "";
   // Жёлтое значение в одном месте — облачко с готовым токеном, без переименования.
   // Токен и жёлтое в нескольких местах — плашка под полем.
@@ -870,13 +897,18 @@ function onComposerSelect(): void {
     return;
   }
   void ensureTokens();
-  const known = findSelectionEntry(text, declinedEntries.value);
+  const known = other ? undefined : findSelectionEntry(text, declinedEntries.value);
   selectionRange.value = { start, end, text };
-  if (known) {
+  if (other) {
+    // «Другой»: карточка нового токена для этого же фрагмента.
+    selectionForcedNew.value = text;
+    selectionName.value = "";
+  } else if (known) {
     selectionName.value = known.name;
   } else if (selectionSource.value !== text) {
     selectionName.value = "";
   }
+  if (!other) selectionForcedNew.value = null;
   selectionSource.value = text;
   selectionConfirm.value = null;
   // Выделен сам токен: панель добавления с переименованием, без серии замен.
@@ -1229,6 +1261,7 @@ const {
   selectionShared,
   selectionSource,
   selectionConfirm,
+  selectionForcedNew,
   selectionMatch,
   selectionAlreadyToken,
   selectionBanner,
@@ -1384,6 +1417,8 @@ function onReplaceClick(): void {
 async function applySelectionToken(name: string): Promise<void> {
   const range = selectionRange.value;
   if (!range) return;
+  // Запись старого справочника становится записью этого диалога, не общей.
+  await bindEntryToSession(name);
   const needle = range.text;
   // Запоминаем форму выделенного текста: крестик вернёт её, а не канон.
   rememberForm(tokenForms, draft.value, name, range.start, needle);
@@ -1432,6 +1467,32 @@ function confirmSelectionReplace(): void {
   if (entry) void applySelectionToken(entry.name).then(settleOccurrences);
 }
 
+/** Запись этого диалога по имени: чужой справочник здесь ничего не решает. */
+function sessionEntryByName(name: string): TokenEntry | undefined {
+  const key = tokenNameKey(name);
+  return sessionEntries.value.find((entry) => tokenNameKey(entry.name) === key);
+}
+
+/**
+ * Запись без диалога (старый справочник) привязывается к текущему диалогу:
+ * кто первым ею воспользовался, тот и хозяин. Дальше в чужом она не всплывёт.
+ */
+async function bindEntryToSession(name: string): Promise<void> {
+  const entry = sessionEntryByName(name);
+  const sessionId = activeSessionId.value;
+  if (!entry || !sessionId || entry.shared === true || entry.sessionId) return;
+  await saveToken({
+    id: entry.id,
+    name: entry.name,
+    value: entry.value,
+    note: entry.note,
+    variants: entry.variants,
+    caseSensitive: entry.caseSensitive,
+    sessionId,
+    shared: false,
+  });
+}
+
 /** Неизвестный фрагмент: имя вводится прямо в плашке под полем. */
 async function createTokenFromSelection(): Promise<void> {
   const range = selectionRange.value;
@@ -1439,37 +1500,45 @@ async function createTokenFromSelection(): Promise<void> {
   if (!range || !name) return;
   error.value = "";
   try {
-    const existing = tokenEntryByName(name);
+    const existing = sessionEntryByName(name);
     if (existing) {
-      const variants = [...(existing.variants ?? [])];
-      const known = [existing.value, ...variants].some(
+      // Старая запись без диалога: привязываем к этому, а не делаем общей.
+      await bindEntryToSession(existing.name);
+      const own = sessionEntryByName(existing.name) ?? existing;
+      const variants = [...(own.variants ?? [])];
+      const known = [own.value, ...variants].some(
         (item) => item.trim().toLocaleLowerCase() === range.text.trim().toLocaleLowerCase(),
       );
       if (!known) variants.push(range.text.trim());
       await saveToken({
-        id: existing.id,
-        name: existing.name,
-        value: existing.value,
+        id: own.id,
+        name: own.name,
+        value: own.value,
         variants,
-        note: existing.note,
-        caseSensitive: existing.caseSensitive,
-        sessionId: existing.sessionId,
-        shared: existing.shared,
+        note: own.note,
+        caseSensitive: own.caseSensitive,
+        sessionId: own.sessionId,
+        shared: own.shared,
       });
       // Выбрано конкретное написание — в поле должно встать оно, а не канон.
-      await applySelectionToken(existing.name);
+      await applySelectionToken(own.name);
       settleOccurrences();
     } else {
+      // Имя занято чужим диалогом: нумеруем, чтобы не утащить чужую запись.
+      const finalName = nextFreeTokenName(name);
       const created = await saveToken({
-        name,
+        name: finalName,
         value: range.text,
         caseSensitive: selectionCaseSensitive.value,
         ...scopeForNewToken(selectionShared.value),
       });
       noteSessionToken(created);
-      await applySelectionToken(name);
+      await applySelectionToken(finalName);
       settleOccurrences();
-      notice.value = t("chat.tokens.created");
+      notice.value =
+        finalName === name
+          ? t("chat.tokens.created")
+          : t("chat.tokens.nameTakenOther", { name: finalName });
     }
   } catch (e) {
     error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
@@ -1538,33 +1607,40 @@ async function createTokenFromFeed(): Promise<void> {
   if (!picked || !name) return;
   error.value = "";
   try {
-    const existing = tokenEntryByName(name);
+    const existing = sessionEntryByName(name);
     if (existing) {
-      const variants = [...(existing.variants ?? [])];
-      const known = [existing.value, ...variants].some(
+      await bindEntryToSession(existing.name);
+      const own = sessionEntryByName(existing.name) ?? existing;
+      const variants = [...(own.variants ?? [])];
+      const known = [own.value, ...variants].some(
         (item) => item.trim().toLocaleLowerCase() === picked.text.trim().toLocaleLowerCase(),
       );
       if (!known) variants.push(picked.text.trim());
       await saveToken({
-        id: existing.id,
-        name: existing.name,
-        value: existing.value,
+        id: own.id,
+        name: own.name,
+        value: own.value,
         variants,
-        note: existing.note,
-        caseSensitive: existing.caseSensitive,
-        sessionId: existing.sessionId,
-        shared: existing.shared,
+        note: own.note,
+        caseSensitive: own.caseSensitive,
+        sessionId: own.sessionId,
+        shared: own.shared,
       });
-      await replaceSelectionInMessage(existing.name);
+      await replaceSelectionInMessage(own.name);
     } else {
+      // Имя занято чужим диалогом — берём следующее свободное.
+      const finalName = nextFreeTokenName(name);
       const created = await saveToken({
-        name,
+        name: finalName,
         value: picked.text,
         ...scopeForNewToken(feedShared.value),
       });
       noteSessionToken(created);
-      await replaceSelectionInMessage(name);
-      notice.value = t("chat.tokens.created");
+      await replaceSelectionInMessage(finalName);
+      notice.value =
+        finalName === name
+          ? t("chat.tokens.created")
+          : t("chat.tokens.nameTakenOther", { name: finalName });
     }
   } catch (e) {
     error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
@@ -1722,6 +1798,7 @@ const {
   applyFieldPick,
   applyFieldSpelling,
   closeFieldPick,
+  otherFieldPick,
 } = useFieldPick({
   draft,
   tokenSession: () => isTokenSession(activeSession.value),
@@ -1766,7 +1843,41 @@ const {
     void autoGrow();
   },
   onRedraw: () => syncComposerField(),
+  onOther: (pick) => fieldPickOther(pick),
 });
+
+/** Поле имени в плашке: фокус после «Другого». */
+const selectionNameEl = ref<HTMLInputElement | null>(null);
+
+/**
+ * «Другой» в облачке: предложенное имя не подходит.
+ *
+ * Выделяем в поле весь подсвеченный фрагмент (не одно слово) и открываем
+ * плашку карточкой нового токена — имя человек вводит сам.
+ */
+function fieldPickOther(pick: FieldPick): void {
+  const area = composerEl.value;
+  if (!area) {
+    otherPickRange = null;
+    return;
+  }
+  const start = toVisibleOffset(draft.value, pick.start);
+  const end = toVisibleOffset(draft.value, pick.end);
+  otherPickRange = { start: pick.start, end: pick.end };
+  if (otherPickTimer) clearTimeout(otherPickTimer);
+  otherPickTimer = setTimeout(() => {
+    otherPickRange = null;
+    otherPickTimer = null;
+  }, 600);
+  fieldPick.value = null;
+  fieldPickAnchor.value = null;
+  area.focus();
+  area.setSelectionRange(start, end);
+  onComposerSelect();
+  void nextTick(() => {
+    selectionNameEl.value?.focus();
+  });
+}
 
 /**
  * Текст, который сейчас лежит в поле ввода.
@@ -5409,10 +5520,12 @@ function onRateChange(event: Event): void {
       <TokenSheet
         v-if="tokenSheetOpen"
         :show-values="viewValues"
+        :session-id="activeSessionId"
         @close="tokenSheetOpen = false"
         @toggle-values="viewValues = !viewValues"
         @insert="insertTokenName"
         @open-tokens="openTokensTab"
+        @created="noteSessionToken"
       />
       <ContextPicker
         :open="contextPickerOpen"
@@ -6066,6 +6179,16 @@ function onRateChange(event: Event): void {
                     </svg>
                   </button>
                 </div>
+                <button
+                  v-if="!fieldPick.tokenized"
+                  type="button"
+                  class="chat-panel__pick-bubble is-other"
+                  v-tip="t('chat.tokens.other')"
+                  :aria-label="t('chat.tokens.other')"
+                  @click="guardBlur(); otherFieldPick()"
+                >
+                  {{ t("chat.tokens.other") }}
+                </button>
                 <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
                   <button
                     v-for="spelling in fieldSpellings"
@@ -6179,6 +6302,7 @@ function onRateChange(event: Event): void {
           </template>
           <template v-else>
             <input
+              ref="selectionNameEl"
               v-model="selectionName"
               class="chat-panel__selection-input"
               type="text"
@@ -7373,6 +7497,18 @@ function onRateChange(event: Event): void {
 
 .chat-panel__pick-bubble.is-token {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* «Другой» — тише предложения: пунктир, без тени, слева, не на всю ширину. */
+.chat-panel__pick-bubble.is-other {
+  align-self: flex-start;
+  margin-top: 2px;
+  border-style: dashed;
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  box-shadow: none;
+  font-size: 0.72rem;
 }
 
 .chat-panel__pick-bubble:hover,

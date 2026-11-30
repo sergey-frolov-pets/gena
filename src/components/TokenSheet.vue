@@ -15,20 +15,21 @@ import {
   removeToken,
   saveToken,
   tokenEntries,
-  tokenIsCommon,
   TokenError,
   tokensBroken,
   type TokenEntry,
 } from "@/lib/tokens/registry";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 
-defineProps<{ showValues: boolean }>();
+const props = defineProps<{ showValues: boolean; sessionId?: string | null }>();
 
 const emit = defineEmits<{
   (e: "close"): void;
   (e: "toggle-values"): void;
   (e: "insert", name: string): void;
   (e: "open-tokens"): void;
+  /** Новая запись без диалога: чат привяжет её к «Новому диалогу». */
+  (e: "created", entry: TokenEntry): void;
 }>();
 
 const { t } = useLocale();
@@ -85,7 +86,8 @@ function startEdit(entry?: TokenEntry): void {
     form.variants = (entry.variants ?? []).join("\n");
     form.note = entry.note ?? "";
     form.caseSensitive = entry.caseSensitive === true;
-    form.shared = tokenIsCommon(entry);
+    // «Общий» — только явная галочка записи: запись своего диалога не общая.
+    form.shared = entry.shared === true;
   } else {
     editingId.value = null;
     creating.value = true;
@@ -113,6 +115,11 @@ function cancelEdit(): void {
 async function save(): Promise<void> {
   error.value = "";
   try {
+    // Запись живёт в диалоге: у правки — её диалог, у новой — открытый сейчас.
+    // Без диалога (экран «Новый диалог») запись ждёт привязки — её держит чат.
+    const owner = editingId.value
+      ? tokenEntries.value.find((item) => item.id === editingId.value)?.sessionId || props.sessionId || ""
+      : props.sessionId || "";
     const input = {
       name: form.name,
       value: form.value,
@@ -122,10 +129,11 @@ async function save(): Promise<void> {
         .filter((item) => item.length > 0),
       note: form.note,
       caseSensitive: form.caseSensitive,
-      shared: form.shared,
+      ...(form.shared ? { shared: true } : owner ? { sessionId: owner, shared: false } : { shared: false }),
       ...(editingId.value ? { id: editingId.value } : {}),
     };
-    await saveToken(input);
+    const saved = await saveToken(input);
+    if (!editingId.value) emit("created", saved);
     notice.value = t("tokens.saved");
     cancelEdit();
   } catch (e) {

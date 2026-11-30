@@ -142,6 +142,8 @@ defineExpose({ boxEl });
         </div>
       </div>
       <slot />
+      <!-- Облачко над словом в поле: абсолютное позиционирование от рамки поля. -->
+      <slot name="popover" />
     </div>
     <div class="chat-panel__composer-actions">
       <div class="chat-panel__composer-edge chat-panel__composer-edge--top">

@@ -173,19 +173,12 @@ export function entriesForSession(
 /**
  * Запись без диалога личной быть не может: прятать её не от кого.
  *
- * Так получались токены, добавленные из справочника: `shared: false` и ни
- * одной сессии — ни подсветки, ни облачка по тапу, а в модель уходило голое
- * `⟦имя⟧`. Помечаем такую запись общей: сначала в памяти, потом на диске.
+ * Раньше такие записи молча становились общими — так токен из одного диалога
+ * всплывал в чужом. Теперь загрузка ничего не переписывает: запись без диалога
+ * ждёт привязки, и чат привязывает её к текущему диалогу при первой правке
+ * (`bindEntryToSession` в ChatView). Общей она становится только если её так
+ * пометили в таблице токенов.
  */
-async function unorphanRecord(record: TokenRecord, entry: TokenEntry): Promise<void> {
-  if (record.shared !== false || record.sessionId) return;
-  entry.shared = true;
-  try {
-    await putTokenRecord({ ...record, shared: true });
-  } catch {
-    // Диск не принял — запись всё равно уже видна в этом запуске.
-  }
-}
 
 /** Прочитать справочник из базы, расшифровать значения, спрятать v2-хвосты. */
 export async function loadTokens(): Promise<void> {
@@ -195,10 +188,8 @@ export async function loadTokens(): Promise<void> {
   for (const record of records) {
     try {
       const payload = await readRecordPayload(record);
-      const entry = toEntry(record, payload);
-      result.push(entry);
+      result.push(toEntry(record, payload));
       await sealLegacyRecord(record, payload);
-      await unorphanRecord(record, entry);
     } catch {
       broken += 1;
     }
@@ -389,6 +380,23 @@ export function tokenEntryByName(name: string): TokenEntry | undefined {
   const key = tokenNameKey(name);
   if (!key) return undefined;
   return tokenEntries.value.find((entry) => tokenNameKey(entry.name) === key);
+}
+
+/**
+ * Свободное имя рядом с занятым: «имя», «имя-2», «имя-3»…
+ *
+ * Имена уникальны на весь справочник, а не на диалог: токен другого диалога
+ * занимает имя, поэтому новый получает номер.
+ */
+export function nextFreeTokenName(name: string): string {
+  const base = normalizeTokenName(name);
+  const taken = new Set(tokenEntries.value.map((entry) => tokenNameKey(entry.name)));
+  if (!taken.has(tokenNameKey(base))) return base;
+  for (let n = 2; n < 1000; n += 1) {
+    const candidate = `${base}-${n}`;
+    if (!taken.has(tokenNameKey(candidate))) return candidate;
+  }
+  return `${base}-${Date.now()}`;
 }
 
 /** Значение по имени токена (без учёта регистра). */
