@@ -13,6 +13,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAgentFilter } from "@/composables/useAgentFilter";
 import { projectColors } from "@/lib/project-color";
+import { shortProjectName } from "@/lib/project-label";
 import { visibleSessions } from "@/lib/session-list";
 import { collectTags } from "@/lib/session-tags";
 import { useLocale } from "@/i18n";
@@ -366,19 +367,19 @@ function serverNameOf(session: Session): string {
           <span class="chat-panel__session-main">
             <span class="chat-panel__session-title">
               <span
-                v-if="rowProject(s)"
-                class="chat-panel__row-project"
-                :class="{ 'is-busy': busyIds.has(s.id) }"
-                :style="{ background: rowProject(s)!.color, '--dot-color': rowProject(s)!.color }"
-                :title="t('project.title') + ': ' + rowProject(s)!.name"
-                aria-hidden="true"
-              />
-              <span
                 v-if="busyIds.has(s.id) && !rowProject(s)"
                 class="chat-panel__busy-dot"
                 aria-hidden="true"
               />{{ s.title }}
             </span>
+            <span
+              v-if="rowProject(s)"
+              class="chat-panel__row-project"
+              :class="{ 'is-busy': busyIds.has(s.id) }"
+              :style="{ color: rowProject(s)!.color, '--dot-color': rowProject(s)!.color }"
+              :title="t('project.ofChat') + ': ' + rowProject(s)!.name"
+              >{{ shortProjectName(rowProject(s)!.name, 18) }}</span
+            >
             <span v-if="!agentFilter" class="chat-panel__session-agent">
               {{ agentNameOf(s.agentId)
               }}<template v-if="serverNameOf(s)">

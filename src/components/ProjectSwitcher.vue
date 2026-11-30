@@ -21,6 +21,13 @@ const props = defineProps<{
   counts: Record<string, number>;
   /** Диалогов без проекта — отдельная строка «Без проекта». */
   looseCount: number;
+  /**
+   * Чип показывает проект открытого диалога, а не фильтр списка: выбор строки
+   * переносит диалог в проект. Фильтр по проектам живёт в панели истории.
+   */
+  chatMode?: boolean;
+  /** Название открытого диалога — для подсказки в меню. */
+  chatTitle?: string;
 }>();
 
 const emit = defineEmits<{
@@ -120,7 +127,7 @@ onBeforeUnmount(() => {
       type="button"
       class="psw__chip"
       :class="{ 'is-open': open, 'is-empty': !active }"
-      :aria-label="t('project.title') + ': ' + label"
+      :aria-label="(props.chatMode ? t('project.ofChat') : t('project.title')) + ': ' + label"
       aria-haspopup="listbox"
       :aria-expanded="open"
       @click="toggle"
@@ -139,6 +146,9 @@ onBeforeUnmount(() => {
       :aria-label="t('project.title')"
       :style="{ transform: `translateX(${shiftX}px)` }"
     >
+      <div v-if="props.chatMode" class="psw__hint" role="none">
+        {{ t("project.ofChat") }}<template v-if="props.chatTitle"> · {{ props.chatTitle }}</template>
+      </div>
       <button
         type="button"
         class="psw__row"
@@ -306,6 +316,16 @@ onBeforeUnmount(() => {
 
 .psw__row--action {
   color: var(--muted, #4b5563);
+}
+
+/* Заголовок меню: чей проект выбираем — диалога или весь список. */
+.psw__hint {
+  padding: 4px 8px 2px;
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .psw__sep {

@@ -9,6 +9,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 import { projectColors } from "@/lib/project-color";
+import { projectInitials, shortProjectName } from "@/lib/project-label";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{
@@ -183,10 +184,14 @@ onBeforeUnmount(() => {
             v-if="tabProject(s)"
             class="chat-panel__tab-project"
             :class="{ 'is-busy': busyIds.has(s.id) }"
-            :style="{ background: tabProject(s)!.color, '--dot-color': tabProject(s)!.color }"
-            :title="t('project.title') + ': ' + tabProject(s)!.name"
-            aria-hidden="true"
-          />
+            :style="{ color: tabProject(s)!.color, '--dot-color': tabProject(s)!.color }"
+            :title="t('project.ofChat') + ': ' + tabProject(s)!.name"
+          >
+            <span class="chat-panel__tab-project-name">{{ shortProjectName(tabProject(s)!.name, 8) }}</span>
+            <span class="chat-panel__tab-project-initials" aria-hidden="true">{{
+              projectInitials(tabProject(s)!.name)
+            }}</span>
+          </span>
           <span
             v-if="busyIds.has(s.id) && !tabProject(s)"
             class="chat-panel__busy-dot"
@@ -393,7 +398,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   align-self: stretch;
   min-height: 2.2rem;
-  max-width: 9.2rem;
+  max-width: 11rem;
   padding: 0 4px 0 8px;
   border: 0;
   background: transparent;

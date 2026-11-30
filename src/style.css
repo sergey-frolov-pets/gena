@@ -149,41 +149,90 @@ label {
   min-width: 28px;
 }
 
-/* Точка проекта перед названием диалога в списке истории. */
+/* Имя проекта в строке истории: цветом проекта, перед строкой агента. */
 .chat-panel__row-project {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-inline-end: 6px;
-  border-radius: 50%;
-  vertical-align: middle;
+  display: block;
+  max-width: 100%;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.9;
 }
 
-/* Точка проекта на вкладке диалога: цвет — по id проекта (см. project-color.ts). */
+/* Проект виден и там, где нет подсказки: имя, а не 7-пиксельная точка. */
+@media (max-width: 720px) {
+  .chat-panel__row-project {
+    font-size: 0.72rem;
+  }
+}
+
+/* Имя проекта на вкладке диалога: цвет — по id проекта (см. project-color.ts).
+   На телефоне имя сжимается в пилюлю с инициалами, но не превращается в точку. */
 .chat-panel__tab-project {
   flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  max-width: 7.5ch;
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
 }
 
-/* Агент работает: пульсирует цветной кружок проекта (цвет — свой у каждого проекта). */
+/* Разделитель между проектом и названием диалога: цвет проекта тоже виден. */
+.chat-panel__tab-project::after {
+  content: "·";
+  margin-inline-start: 3px;
+  opacity: 0.6;
+}
+
+.chat-panel__tab-project-initials {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  /* Телефон: пилюля с двумя буквами — читается без наведения и без подсказки. */
+  .chat-panel__tab-project {
+    max-width: none;
+    padding: 1px 4px;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    opacity: 1;
+  }
+
+  .chat-panel__tab-project-name {
+    display: none;
+  }
+
+  .chat-panel__tab-project-initials {
+    display: inline;
+  }
+
+  .chat-panel__tab-project::after {
+    content: none;
+  }
+}
+
+/* Агент работает: пульсирует подпись проекта — цвет у каждого свой. */
 .chat-panel__row-project.is-busy,
 .chat-panel__tab-project.is-busy {
-  animation: gena-project-pulse 1.1s ease-in-out infinite;
+  animation: gena-project-text-pulse 1.1s ease-in-out infinite;
 }
 
-@keyframes gena-project-pulse {
+@keyframes gena-project-text-pulse {
   0%,
   100% {
     opacity: 0.4;
-    transform: scale(0.8);
-    box-shadow: 0 0 0 0 transparent;
   }
   50% {
     opacity: 1;
-    transform: scale(1.15);
-    box-shadow: 0 0 6px 1px color-mix(in srgb, var(--dot-color, currentColor) 70%, transparent);
   }
 }
 
@@ -219,7 +268,5 @@ label {
   .chat-panel__tab-project.is-busy {
     animation: none;
     opacity: 1;
-    transform: none;
-    box-shadow: 0 0 4px 0 color-mix(in srgb, var(--dot-color, currentColor) 70%, transparent);
   }
 }

@@ -2702,6 +2702,14 @@ const activeSession = computed<Session | undefined>(() =>
   sessions.value.find((s) => s.id === activeSessionId.value),
 );
 
+/** Проект открытого диалога: именно его показывает чип в шапке. */
+const chatProjectId = computed<string | null>(() => activeSession.value?.projectId ?? null);
+
+/** Новый диалог наследует проект открытого: писать в тот же контекст ожидаемо. */
+function newSessionProjectId(): string | undefined {
+  return (activeSession.value?.projectId ?? activeProjectId.value) ?? undefined;
+}
+
 const {
   feedSelection,
   feedName,
@@ -3388,7 +3396,7 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSession(agent.id, sessionTitle(text), activeProjectId.value ?? undefined);
+  const created = await createSession(agent.id, sessionTitle(text), newSessionProjectId());
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
   }
@@ -3534,7 +3542,7 @@ async function dispatch(
       return false;
     }
     const title = sessionTitle(text);
-    session = await createSession(agent.id, title, activeProjectId.value ?? undefined);
+    session = await createSession(agent.id, title, newSessionProjectId());
     // Намерение защищённого режима переносим в запись до первой записи истории.
     await claimPendingTokens(session.id);
     await applyPendingTokenMode(session.id, agent);
@@ -4806,11 +4814,6 @@ function openProjectEditById(id: string): void {
   projectModalOpen.value = true;
 }
 
-function openProjectEdit(): void {
-  if (activeProjectId.value) openProjectEditById(activeProjectId.value);
-  else openProjectCreate();
-}
-
 type ProjectDraft = { name: string; color: string; description: string; context: string };
 
 async function saveProject(draft: ProjectDraft): Promise<void> {
@@ -4850,8 +4853,29 @@ async function moveDialogToProject(payload: { sessionId: string; projectId: stri
   }
 }
 
-function askProjectDelete(id: string): void {
-  projectModalOpen.value = false;
+/**
+ * Выбор проекта в шапке: у открытого диалога — перенос в проект, без диалога —
+ * фильтр списка истории (как раньше).
+ */
+async function chooseChatProject(id: string | null): Promise<void> {
+  const session = activeSession.value;
+  if (!session) {
+    selectProject(id);
+    return;
+  }
+  await moveDialogToProject({ sessionId: session.id, projectId: id });
+  const name = id ? headerProjects.value.find((project) => project.id === id)?.name ?? "" : "";
+  showNotice(name ? t("project.movedTo", { name }) : t("project.movedOut"));
+}
+
+/** Шестерёнка в шапке правит проект диалога, а не фильтр списка. */
+function editChatProject(): void {
+  const id = activeSession.value?.projectId ?? null;
+  if (id) openProjectEditById(id);
+  else openProjectCreate();
+}
+
+function askProjectDelete(id: string): void {  projectModalOpen.value = false;
   confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
 }
 
@@ -5023,13 +5047,15 @@ function onRateChange(event: Event): void {
       </span>
       <ProjectSwitcher
         :projects="headerProjects"
-        :active-id="activeProjectId"
+        :active-id="chatProjectId"
         :counts="headerCounts"
         :loose-count="headerLoose"
-        @select="selectProject"
+        :chat-mode="!!activeSession"
+        :chat-title="activeSession?.title ?? ''"
+        @select="chooseChatProject"
         @all="openAllProjects"
         @create="openProjectCreate"
-        @edit="openProjectEdit"
+        @edit="editChatProject"
       />
       <button
         type="button"
