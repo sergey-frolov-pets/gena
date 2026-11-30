@@ -183,6 +183,7 @@ import {
   TokenError,
 } from "@/lib/tokens/registry";
 import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { tokenErrorKey } from "@/lib/tokens/errors";
 import { aliasByName, upsertAlias } from "@/domain/token/dialog-alias";
 import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
@@ -478,18 +479,10 @@ function onComposerInput(event: Event): void {
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
 
 /** Коды ошибок справочника → ключи текстов. */
-const TOKEN_ERROR_KEYS: Record<string, string> = {
-  name_required: "tokens.error.name_required",
-  name_invalid: "tokens.error.name_invalid",
-  name_duplicate: "tokens.error.name_duplicate",
-  value_required: "tokens.error.value_required",
-  save_failed: "tokens.error.save_failed",
-  insecure_context: "tokens.error.insecure_context",
-};
+;
 
 function describeTokenError(code: string): string {
-  const key = TOKEN_ERROR_KEYS[code];
-  return key ? t(key as Parameters<typeof t>[0]) : t("tokens.error.save_failed");
+  return t(tokenErrorKey(code) as Parameters<typeof t>[0]);
 }
 
 /** Первая отправка в токеновом диалоге ждёт подтверждения. */
