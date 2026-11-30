@@ -59,6 +59,12 @@ export interface FeedSelectionDeps {
   editMessage: (id: string, content: string) => Promise<unknown>;
   noteSessionToken: (entry: FeedEntry) => void;
   scopeForNewToken: (shared: boolean) => Record<string, unknown>;
+  /** Запись диалога по имени: чужой справочник при выделении в ленте не решает. */
+  sessionEntryByName: (name: string) => FeedEntry | undefined | null;
+  /** Запись без диалога привязывается к тому, кто ею первым воспользовался. */
+  bindEntryToSession: (name: string) => Promise<void>;
+  /** Свободное имя, если выбранное занято записью другого диалога. */
+  nextFreeTokenName: (name: string) => string;
   describeError: (error: unknown) => string;
   commitDialogName: (name: string, fallback: string) => Promise<string | null | undefined>;
   /** Открыть облачко у подсвеченного «жёлтого» значения. */
@@ -281,33 +287,41 @@ export function useFeedSelection(deps: FeedSelectionDeps) {
     if (!picked || !tokenName) return;
     deps.error.value = "";
     try {
-      const existing = deps.tokenEntryByName(tokenName);
+      const existing = deps.sessionEntryByName(tokenName);
       if (existing) {
-        const variants = [...(existing.variants ?? [])];
-        const known = [existing.value, ...variants].some(
+        // Запись без диалога забирает тот, кто ею воспользовался первым.
+        await deps.bindEntryToSession(existing.name);
+        const own = deps.sessionEntryByName(existing.name) ?? existing;
+        const variants = [...(own.variants ?? [])];
+        const known = [own.value, ...variants].some(
           (item) => item.trim().toLocaleLowerCase() === picked.text.trim().toLocaleLowerCase(),
         );
         if (!known) variants.push(picked.text.trim());
         await deps.saveToken({
-          id: existing.id,
-          name: existing.name,
-          value: existing.value,
+          id: own.id,
+          name: own.name,
+          value: own.value,
           variants,
-          note: existing.note,
-          caseSensitive: existing.caseSensitive,
-          sessionId: existing.sessionId,
-          shared: existing.shared,
+          note: own.note,
+          caseSensitive: own.caseSensitive,
+          sessionId: own.sessionId,
+          shared: own.shared,
         });
-        await replaceSelectionInMessage(existing.name);
+        await replaceSelectionInMessage(own.name);
       } else {
+        // Имя занято чужим диалогом — берём следующее свободное.
+        const finalName = deps.nextFreeTokenName(tokenName);
         const created = await deps.saveToken({
-          name: tokenName,
+          name: finalName,
           value: picked.text,
           ...deps.scopeForNewToken(shared.value),
         } as FeedTokenInput);
         deps.noteSessionToken(created);
-        await replaceSelectionInMessage(tokenName);
-        deps.notice.value = deps.t("chat.tokens.created");
+        await replaceSelectionInMessage(finalName);
+        deps.notice.value =
+          finalName === tokenName
+            ? deps.t("chat.tokens.created")
+            : deps.t("chat.tokens.nameTakenOther", { name: finalName });
       }
     } catch (e) {
       deps.error.value = deps.describeError(e);

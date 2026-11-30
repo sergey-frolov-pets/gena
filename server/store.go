@@ -93,6 +93,11 @@ type Store struct {
 	projects map[string]*Project
 	// totalSize — сумма размеров всех сессий, для лимита maxServerBytes.
 	totalSize int64
+	// Артефакты проектов: описания в памяти, содержимое — в общих блобах.
+	artifacts          map[string][]Artifact
+	artifactLimits     ArtifactLimits
+	artifactTotalCount int
+	artifactTotalBytes int64
 }
 
 func NewStore(dir string) (*Store, error) {
@@ -100,9 +105,10 @@ func NewStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{
-		dir:      dir,
-		sessions: map[string]*sessionFile{},
-		projects: map[string]*Project{},
+		dir:       dir,
+		sessions:  map[string]*sessionFile{},
+		projects:  map[string]*Project{},
+		artifacts: map[string][]Artifact{},
 	}
 	entries, err := os.ReadDir(s.dirSessions())
 	if err != nil {
@@ -129,6 +135,12 @@ func NewStore(dir string) (*Store, error) {
 		s.sessions[file.Session.ID] = &file
 	}
 	if err := s.loadProjects(); err != nil {
+		return nil, err
+	}
+	if err := s.loadArtifactLimits(); err != nil {
+		return nil, err
+	}
+	if err := s.loadArtifacts(); err != nil {
 		return nil, err
 	}
 	return s, nil

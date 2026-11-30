@@ -34,6 +34,31 @@ export interface ServerAccess {
   expired?: boolean;
   /** Проекты, к которым ограничен гость. Пусто — весь сервер. */
   projects?: string[];
+  /**
+   * Область кода: "" — весь сервер, "pii" — только модель поиска ПД.
+   * Ключ «только ПД» не видит диалогов и проектов.
+   */
+  scope?: "" | "pii";
+}
+
+/** Ответ `/api/pii/health`: сервис ПД поднят и назвал загруженную модель. */
+export interface PiiHealth {
+  status?: string;
+  model: string;
+  window?: number;
+  stride?: number;
+  max_chars?: number;
+  init_ms?: number;
+}
+
+/** Всё, что нужно, чтобы подключиться к модели ПД на этом сервере. */
+export interface PiiProbe {
+  /** База для настройки «поиск ПД моделью» — всегда с `/api/pii`. */
+  address: string;
+  /** Названия моделей: из `/api/pii/v1/models`, иначе из `/health`. */
+  models: string[];
+  /** Что подставлять в настройку по умолчанию. */
+  defaultModel: string;
 }
 
 /** Ответ `/api/server`: роль, подпись и счётчики. */
@@ -55,6 +80,9 @@ export interface ServerStatus {
 
 /** Сколько ждём ответ на проверку связи, прежде чем сказать «не ответил». */
 const CHECK_TIMEOUT_MS = 10_000;
+
+/** Проба модели ПД: дольше 5 с не ждём — это подсказка, а не работа. */
+const PII_PROBE_TIMEOUT_MS = 5_000;
 
 /** Сессия в том виде, в каком её отдаёт сервер. */
 export interface ServerSession {
@@ -96,6 +124,44 @@ export interface ServerProject {
   sessionIds?: string[];
   summary?: ServerSummary | null;
   messageCount?: number;
+}
+
+/** Артефакт проекта на сервере. */
+export interface ServerArtifact {
+  id: string;
+  projectId: string;
+  sessionId?: string;
+  messageId?: string;
+  origin?: "message" | "agent" | "upload";
+  name: string;
+  kind?: "text" | "image" | "document" | "archive" | "other";
+  mime?: string;
+  bytes: number;
+  sha256?: string;
+  version: number;
+  note?: string;
+  pinned?: boolean;
+  author?: string;
+  createdAt: number;
+}
+
+export interface ServerArtifactLimits {
+  maxFileBytes: number;
+  maxPerProject: number;
+  maxTotalBytes: number;
+}
+
+export interface ServerArtifactStats {
+  projectCount: number;
+  projectBytes: number;
+  totalCount: number;
+  totalBytes: number;
+}
+
+export interface ServerArtifactList {
+  items: ServerArtifact[];
+  stats: ServerArtifactStats;
+  limits: ServerArtifactLimits;
 }
 
 export interface ServerMessage {
@@ -337,21 +403,31 @@ export class GenaServerClient {
     return request<{ items: ServerAccess[]; max: number }>(this.url, this.token, "/api/access");
   }
 
-  /** Код возвращается один раз — в `access.json` остаётся только хеш. */
+  /**
+   * Код возвращается один раз — в `access.json` остаётся только хеш.
+   * `scope: "pii"` — ключ только для модели поиска ПД.
+   */
   createAccess(
     label: string,
     expiresAt = 0,
     projects: string[] = [],
+    scope: "" | "pii" = "",
   ): Promise<{ access: ServerAccess; code: string }> {
     return request<{ access: ServerAccess; code: string }>(this.url, this.token, "/api/access", {
       method: "POST",
-      body: JSON.stringify({ label, expiresAt, projects }),
+      body: JSON.stringify({ label, expiresAt, projects, scope }),
     });
   }
 
   patchAccess(
     id: string,
-    body: { label?: string; blocked?: boolean; expiresAt?: number; projects?: string[] },
+    body: {
+      label?: string;
+      blocked?: boolean;
+      expiresAt?: number;
+      projects?: string[];
+      scope?: "" | "pii";
+    },
   ): Promise<ServerAccess> {
     return request<ServerAccess>(this.url, this.token, this.path("/api/access", id), {
       method: "PATCH",
@@ -363,6 +439,49 @@ export class GenaServerClient {
     return request<{ ok: boolean }>(this.url, this.token, this.path("/api/access", id), {
       method: "DELETE",
     });
+  }
+
+  // ---------- Модель поиска ПД ----------
+
+  /**
+   * Есть ли на сервере модель ПД. `null` — прокси не ответил: сервис ПД
+   * не развёрнут, выключен или ключ не владельца. Подсказка нужна только
+   * владельцу, поэтому «не смогли» и «нет модели» не различаем.
+   */
+  async piiProbe(timeoutMs = PII_PROBE_TIMEOUT_MS): Promise<PiiProbe | null> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const health = await request<PiiHealth>(this.url, this.token, "/api/pii/health", {
+        signal: ctrl.signal,
+      });
+      let models: string[] = [];
+      try {
+        const list = await request<{ data?: Array<{ id?: string }> }>(
+          this.url,
+          this.token,
+          "/api/pii/v1/models",
+          { signal: ctrl.signal },
+        );
+        models = (list?.data ?? [])
+          .map((item) => String(item?.id ?? "").trim())
+          .filter(Boolean);
+      } catch {
+        // Сервис ПД без /v1/models — берём имя из health.
+      }
+      const defaultModel = String(health?.model ?? "").trim();
+      if (defaultModel && !models.includes(defaultModel)) models = [defaultModel, ...models];
+      if (!models.length) return null;
+      return {
+        address: this.url + "/api/pii",
+        models,
+        defaultModel: defaultModel || models[0],
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---------- Проекты ----------
@@ -389,6 +508,96 @@ export class GenaServerClient {
     return request<{ ok: boolean }>(this.url, this.token, this.path("/api/projects", id), {
       method: "DELETE",
     });
+  }
+
+  // ---------- Артефакты проекта ----------
+
+  listArtifacts(projectId: string): Promise<ServerArtifactList> {
+    return request<ServerArtifactList>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/artifacts",
+    );
+  }
+
+  putArtifact(
+    projectId: string,
+    body: {
+      name: string;
+      /** Содержимое в base64: JSON, без multipart. */
+      data: string;
+      mime?: string;
+      kind?: string;
+      sessionId?: string;
+      messageId?: string;
+      origin?: string;
+      note?: string;
+      pinned?: boolean;
+    },
+  ): Promise<ServerArtifact> {
+    return request<ServerArtifact>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/artifacts",
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  }
+
+  patchArtifact(
+    projectId: string,
+    id: string,
+    body: { name?: string; note?: string; pinned?: boolean },
+  ): Promise<ServerArtifact> {
+    return request<ServerArtifact>(
+      this.url,
+      this.token,
+      this.artifactPath(projectId, id),
+      { method: "PATCH", body: JSON.stringify(body) },
+    );
+  }
+
+  removeArtifact(projectId: string, id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      this.url,
+      this.token,
+      this.artifactPath(projectId, id),
+      { method: "DELETE" },
+    );
+  }
+
+  /** Содержимое артефакта: бинарный ответ, поэтому мимо JSON-хелпера. */
+  async fetchArtifact(projectId: string, id: string): Promise<Blob> {
+    const headers = new Headers();
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    const response = await fetch(this.url + this.artifactPath(projectId, id), { headers });
+    if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
+    return response.blob();
+  }
+
+  /** Zip выбранных артефактов (пусто — всех). */
+  async fetchArtifactZip(projectId: string, ids: string[] = []): Promise<Blob> {
+    const headers = new Headers();
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    let path = this.path("/api/projects", projectId) + "/artifacts.zip";
+    if (ids.length > 0) path += "?ids=" + encodeURIComponent(ids.join(","));
+    const response = await fetch(this.url + path, { headers });
+    if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
+    return response.blob();
+  }
+
+  getArtifactLimits(): Promise<ServerArtifactLimits> {
+    return request<ServerArtifactLimits>(this.url, this.token, "/api/artifacts/limits");
+  }
+
+  setArtifactLimits(limits: ServerArtifactLimits): Promise<ServerArtifactLimits> {
+    return request<ServerArtifactLimits>(this.url, this.token, "/api/artifacts/limits", {
+      method: "PATCH",
+      body: JSON.stringify(limits),
+    });
+  }
+
+  private artifactPath(projectId: string, id: string): string {
+    return this.path("/api/projects", projectId) + "/artifacts/" + encodeURIComponent(id);
   }
 
   /** Саммари сессии: текст считает клиент, сервер хранит и проверяет ревизию. */
@@ -453,11 +662,15 @@ export class GenaServerClient {
   }
 }
 
+/** Токен сервера в открытом виде — для вызовов вне клиента (push, снимки). */
+export async function openToken(server: GenaServer, token?: string): Promise<string> {
+  return token ?? (await openAgentKey(server.sealedToken, server.id));
+}
+
 /** Клиент по записи сервера; токен расшифровывается ключом устройства. */
 export async function clientFor(
   server: GenaServer,
   token?: string,
 ): Promise<GenaServerClient> {
-  const value = token ?? (await openAgentKey(server.sealedToken, server.id));
-  return new GenaServerClient(normalizeServerUrl(server.url), value);
+  return new GenaServerClient(normalizeServerUrl(server.url), await openToken(server, token));
 }

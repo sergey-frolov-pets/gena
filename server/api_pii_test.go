@@ -96,3 +96,75 @@ func TestPIIProxyServiceDown(t *testing.T) {
 		t.Fatalf("ждал 502, получил %d", resp.StatusCode)
 	}
 }
+
+// Сервис ПД без /v1/models: список моделей собирается из /health,
+// чтобы клиент «поиск ПД моделью» видел, что подставлять.
+func TestPIIModelsFromHealth(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","model":"edge-int8"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer stub.Close()
+	srv := piiServer(t, stub.URL)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/pii/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("статус: %d", resp.StatusCode)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("ответ не JSON: %v", err)
+	}
+	if len(out.Data) != 1 || out.Data[0].ID != "edge-int8" {
+		t.Fatalf("список моделей: %+v", out.Data)
+	}
+}
+
+// Сервис ПД со своим /v1/models: ответ пересылается как есть.
+func TestPIIModelsPassthrough(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"edge-int8"},{"id":"base"}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer stub.Close()
+	srv := piiServer(t, stub.URL)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/pii/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("ответ не JSON: %v", err)
+	}
+	if len(out.Data) != 2 {
+		t.Fatalf("ждал 2 модели, получил %+v", out.Data)
+	}
+}

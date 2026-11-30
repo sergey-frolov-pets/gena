@@ -10,6 +10,7 @@
 import { newId } from "@/lib/id";
 import { clientFor } from "@/lib/gena-server";
 import {
+  deleteArtifactsByProject,
   deleteProject as dbDeleteProject,
   getServer,
   getSession,
@@ -214,6 +215,8 @@ export async function removeProject(id: string): Promise<void> {
     delete copy.projectId;
     await putSession(copy);
   }
+  // Артефакты проекта уходят вместе с ним: без проекта они никому не видны.
+  await deleteArtifactsByProject(id);
   await dbDeleteProject(id);
 }
 

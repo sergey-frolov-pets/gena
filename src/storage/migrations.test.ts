@@ -34,6 +34,8 @@ describe("новая база", () => {
     expect(stores).toEqual(
       [
         "agents",
+        "artifactBlobs",
+        "artifacts",
         "audit",
         "messages",
         "morph",

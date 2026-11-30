@@ -60,7 +60,16 @@ func main() {
 	name := flag.String("name", envOr("GENA_NAME", "Gena server"), "имя сервера в интерфейсе")
 	accessUntil := flag.String("access-until", envOr("GENA_ACCESS_UNTIL", ""), "доступ до даты: 2026-12-31 (или GENA_ACCESS_UNTIL)")
 	noAuth := flag.Bool("no-auth", false, "работать без токена (только для локальной отладки)")
+	vapidFile := flag.String("vapid-file", envOr("GENA_VAPID_FILE", ""), "файл ключей VAPID (JSON, 0640); без него push выключен")
+	genVapid := flag.Bool("gen-vapid", false, "сгенерировать пару ключей VAPID (JSON в stdout) и выйти")
 	flag.Parse()
+
+	if *genVapid {
+		if err := printVAPIDKeys(); err != nil {
+			log.Fatalf("ключи VAPID: %v", err)
+		}
+		return
+	}
 
 	tok := strings.TrimSpace(*token)
 	if tok == "" {
@@ -93,9 +102,33 @@ func main() {
 	if err != nil {
 		log.Fatalf("коды доступа: %v", err)
 	}
+	pushStore, err := NewPushStore(*dataDir)
+	if err != nil {
+		log.Fatalf("подписки push: %v", err)
+	}
+	vapidPublic, vapidPrivate, err := LoadVAPIDKeys(*vapidFile)
+	if err != nil {
+		log.Fatalf("ключи VAPID: %v", err)
+	}
+	pusher := NewPusher(pushStore, vapidPublic, vapidPrivate)
+	if pusher.Enabled() {
+		log.Printf("push включён: подписок %d", pushStore.Count())
+	} else {
+		log.Printf("push выключен: нет ключей VAPID (флаг -vapid-file или GENA_VAPID_PUBLIC/GENA_VAPID_PRIVATE)")
+	}
+	// Напоминания о сроке кодов доступа: за сутки и в момент истечения.
+	reminder, reminderErr := NewAccessReminder(access, pushStore, pusher, *dataDir)
+	if reminderErr != nil {
+		log.Printf("напоминания о сроке доступа выключены: %v", reminderErr)
+	} else {
+		reminder.Start()
+	}
+
 	api := &API{
 		store:       store,
 		access:      access,
+		push:        pushStore,
+		pusher:      pusher,
 		name:        *name,
 		started:     time.Now(),
 		client:      &http.Client{},
@@ -196,7 +229,19 @@ func withAuth(next http.Handler, token string, stores ...*AccessStore) http.Hand
 			item, err := access.Lookup(given)
 			switch {
 			case err == nil:
-				next.ServeHTTP(w, withPrincipal(r, Principal{AccessID: item.ID, Label: item.Label, Projects: item.Projects}))
+				// Код «только ПД» не пускаем ни в диалоги, ни в проекты,
+				// ни в управление доступами: только прокси сервиса ПД.
+				if item.Scope == scopePII && !piiOnlyPath(r.URL.Path) {
+					writeError(w, http.StatusForbidden,
+						"этот ключ открывает только модель поиска персональных данных")
+					return
+				}
+				next.ServeHTTP(w, withPrincipal(r, Principal{
+					AccessID: item.ID,
+					Label:    item.Label,
+					Projects: item.Projects,
+					Scope:    item.Scope,
+				}))
 				return
 			case errors.Is(err, ErrAccessBlocked), errors.Is(err, ErrAccessExpired):
 				// Код верный, но доступ закрыт: 403, а не 401 — токен
@@ -208,6 +253,12 @@ func withAuth(next http.Handler, token string, stores ...*AccessStore) http.Hand
 		logAuthReject(r, "токен не подошёл")
 		unauthorized(w, "нужен токен доступа")
 	})
+}
+
+// piiOnlyPath — что доступно коду «только ПД»: прокси сервиса ПД и ничего
+// больше. /api/health и preflight проходят раньше, в начале withAuth.
+func piiOnlyPath(path string) bool {
+	return path == "/api/pii" || strings.HasPrefix(path, "/api/pii/")
 }
 
 // logAuthReject: в журнал уходит только форма ключа (префикс и длина),
@@ -244,6 +295,8 @@ func withCORS(next http.Handler, origins string) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			// X-Gena-Device браузер отправляет в каждом запросе к API;
+			// без него в списке preflight падал, и запросы вообще не доходили (Failed to fetch).
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Gena-Device")
 			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
 			w.Header().Set("Access-Control-Max-Age", "600")

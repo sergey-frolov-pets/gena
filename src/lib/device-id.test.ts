@@ -45,7 +45,7 @@ describe("device-id", () => {
 
     const id = fresh();
     expect(id).toBeTruthy();
-    expect(storage.getItem("gena-device-id")).toBe(id);
+    expect(storage.getItem("gena.device.v1")).toBe(id);
   });
 
   it("второй вызов в одной вкладке отдаёт тот же id", () => {
@@ -54,7 +54,7 @@ describe("device-id", () => {
   });
 
   it("берёт готовый id из хранилища, а не создаёт новый", async () => {
-    setStorage(fakeStorage({ "gena-device-id": "laptop-42" }));
+    setStorage(fakeStorage({ "gena.device.v1": "laptop-42" }));
     const mod = await import("@/lib/device-id");
     expect(mod.deviceId()).toBe("laptop-42");
   });

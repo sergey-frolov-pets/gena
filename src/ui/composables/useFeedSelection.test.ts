@@ -37,6 +37,9 @@ function setup(overrides: Partial<FeedSelectionDeps> = {}) {
     editMessage,
     noteSessionToken: () => undefined,
     scopeForNewToken: (shared: boolean) => ({ shared }),
+    sessionEntryByName: () => undefined,
+    bindEntryToSession: async () => undefined,
+    nextFreeTokenName: (name: string) => name,
     describeError: () => "error",
     commitDialogName: async () => null,
     openChatMark: () => false,
@@ -105,5 +108,30 @@ describe("useFeedSelection", () => {
     feed.feedSelection.value = { messageId: "m1", text: "ВТБ" };
     await feed.createTokenFromFeed();
     expect(feed.saveToken).not.toHaveBeenCalled();
+  });
+
+  it("имя занято чужим диалогом — сохраняет под следующим свободным", async () => {
+    const feed = setup({ nextFreeTokenName: (name: string) => name + "-2" });
+    feed.feedSelection.value = { messageId: "m1", text: "ВТБ" };
+    feed.feedName.value = "банк";
+    await feed.createTokenFromFeed();
+    const input = feed.saveToken.mock.calls[0][0] as FeedEntry;
+    expect(input.name).toBe("банк-2");
+    expect(feed.notice.value).toBe("chat.tokens.nameTakenOther");
+  });
+
+  it("запись без диалога забирает тот, кто ею воспользовался", async () => {
+    const bindEntryToSession = vi.fn(async () => undefined);
+    const shared = { id: "t1", name: "банк", value: "ВТБ" } as FeedEntry;
+    const feed = setup({
+      sessionEntryByName: () => shared,
+      bindEntryToSession,
+    });
+    feed.feedSelection.value = { messageId: "m1", text: "ВТБ 21%" };
+    feed.feedName.value = "банк";
+    await feed.createTokenFromFeed();
+    expect(bindEntryToSession).toHaveBeenCalledWith("банк");
+    const input = feed.saveToken.mock.calls[0][0] as FeedEntry;
+    expect(input.variants).toContain("ВТБ 21%");
   });
 });

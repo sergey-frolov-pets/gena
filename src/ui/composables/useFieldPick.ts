@@ -32,6 +32,8 @@ export interface FieldPickDeps {
   onApplied: (caret: number) => void;
   /** Перерисовать поле, не трогая каретку (сменилась форма значения). */
   onRedraw: () => void;
+  /** «Другой»: значения мало, человек хочет своё имя токена. */
+  onOther: (pick: FieldPick) => void;
 }
 
 /**
@@ -192,6 +194,17 @@ export function useFieldPick(deps: FieldPickDeps) {
     drop();
   }
 
+  /**
+   * «Другой»: предложенное имя не подходит — отдаём фрагмент человеку,
+   * он выделит его в поле и придумает своё имя в плашке.
+   */
+  function otherFieldPick(): void {
+    const current = pick.value;
+    if (!current || current.tokenized) return;
+    drop();
+    deps.onOther(current);
+  }
+
   return {
     fieldPick: pick,
     fieldPickAnchor: anchor,
@@ -203,5 +216,6 @@ export function useFieldPick(deps: FieldPickDeps) {
     applyFieldPick: apply,
     applyFieldSpelling: applySpelling,
     closeFieldPick: close,
+    otherFieldPick,
   };
 }

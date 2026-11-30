@@ -167,7 +167,27 @@ label {
   border-radius: 50%;
 }
 
-/* Индикатор «агент работает»: точка в вкладке диалога и в списке истории. */
+/* Агент работает: пульсирует цветной кружок проекта (цвет — свой у каждого проекта). */
+.chat-panel__row-project.is-busy,
+.chat-panel__tab-project.is-busy {
+  animation: gena-project-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes gena-project-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.8);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+    box-shadow: 0 0 6px 1px color-mix(in srgb, var(--dot-color, currentColor) 70%, transparent);
+  }
+}
+
+/* Индикатор «агент работает» для диалогов без проекта: точка в вкладке и в списке истории. */
 .chat-panel__busy-dot {
   flex: 0 0 auto;
   width: 7px;
@@ -193,5 +213,13 @@ label {
   .chat-panel__busy-dot {
     animation: none;
     opacity: 1;
+  }
+
+  .chat-panel__row-project.is-busy,
+  .chat-panel__tab-project.is-busy {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    box-shadow: 0 0 4px 0 color-mix(in srgb, var(--dot-color, currentColor) 70%, transparent);
   }
 }

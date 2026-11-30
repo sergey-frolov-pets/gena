@@ -42,11 +42,17 @@ export function useSelectionBanner(deps: SelectionDeps) {
   const source = ref("");
   /** Подтверждение замены известного значения: карточку имени не показываем. */
   const confirm = ref<SelectionEntry | null>(null);
+  /**
+   * Фрагмент, для которого человек нажал «Другой»: имя предложенной записи
+   * не подходит, показываем карточку нового токена, даже если значение знакомо.
+   */
+  const forcedNew = ref<string | null>(null);
 
   /** Запись справочника, совпадающая с текущим выделением. */
   const match = computed<SelectionEntry | null>(() => {
     const current = range.value;
     if (!current) return null;
+    if (forcedNew.value !== null && forcedNew.value === current.text) return null;
     return findSelectionEntry(current.text, deps.entries());
   });
 
@@ -86,6 +92,7 @@ export function useSelectionBanner(deps: SelectionDeps) {
     shared.value = false;
     source.value = "";
     confirm.value = null;
+    forcedNew.value = null;
   }
 
   return {
@@ -95,6 +102,7 @@ export function useSelectionBanner(deps: SelectionDeps) {
     selectionShared: shared,
     selectionSource: source,
     selectionConfirm: confirm,
+    selectionForcedNew: forcedNew,
     selectionMatch: match,
     selectionAlreadyToken: alreadyToken,
     selectionBanner: banner,

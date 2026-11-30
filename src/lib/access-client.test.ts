@@ -53,8 +53,50 @@ describe("клиент доступов", () => {
       expiresAt: 1_800_000_000_000,
       // createAccess() с 0.2.108 всегда присылает список проектов (пустой — все).
       projects: [],
+      // scope "" — весь сервер; ключ для модели ПД шлёт "pii".
+      scope: "",
     });
     expect(calls[0].method).toBe("POST");
+  });
+
+  it('createAccess() с областью "pii" отправляет scope и не трогает проекты', async () => {
+    const calls = stubFetch(() =>
+      jsonResponse({ access: { id: "a2", label: "ПД", createdAt: 1, scope: "pii" }, code: "gac_pii" }, 201),
+    );
+    const client = new GenaServerClient("http://127.0.0.1:8787", "master");
+    const created = await client.createAccess("ПД", 0, [], "pii");
+    expect(created.access.scope).toBe("pii");
+    expect(JSON.parse(String(calls[0].body))).toEqual({
+      label: "ПД",
+      expiresAt: 0,
+      projects: [],
+      scope: "pii",
+    });
+  });
+
+  it("piiProbe() собирает адрес и модели сервера ПД", async () => {
+    stubFetch((url) => {
+      if (url.endsWith("/api/pii/health")) {
+        return jsonResponse({ status: "ok", model: "edge-int8", window: 512 });
+      }
+      if (url.endsWith("/api/pii/v1/models")) {
+        return jsonResponse({ object: "list", data: [{ id: "edge-int8" }, { id: "base" }] });
+      }
+      return jsonResponse({ error: "нет такого пути" }, 404);
+    });
+    const client = new GenaServerClient("http://127.0.0.1:8787", "master");
+    const probe = await client.piiProbe();
+    expect(probe).toEqual({
+      address: "http://127.0.0.1:8787/api/pii",
+      models: ["edge-int8", "base"],
+      defaultModel: "edge-int8",
+    });
+  });
+
+  it("piiProbe() без сервиса ПД возвращает null, а не падает", async () => {
+    stubFetch(() => jsonResponse({ error: "сервис ПД недоступен" }, 502));
+    const client = new GenaServerClient("http://127.0.0.1:8787", "master");
+    await expect(client.piiProbe()).resolves.toBeNull();
   });
 
   it("createAccess() передаёт область проектов, гость видит только их", async () => {

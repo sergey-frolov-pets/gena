@@ -27,6 +27,10 @@ type API struct {
 	// token — мастер-токен сервера. Нужен /api/health: эндпоинт открыт всем,
 	// но счётчики в нём считаем только для тех, кто прислал токен.
 	token string
+	// push — подписки браузеров; nil, если push не подключён (например, в тестах).
+	push *PushStore
+	// pusher — отправка уведомлений через VAPID. Ключей нет — push выключен.
+	pusher *Pusher
 }
 
 func (a *API) routes(mux *http.ServeMux) {
@@ -45,8 +49,10 @@ func (a *API) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/{id}/import", a.importSession)
 
 	a.projectRoutes(mux)
+	a.artifactRoutes(mux)
 	a.accessRoutes(mux)
 	a.piiRoutes(mux)
+	a.routesPush(mux)
 }
 
 func writeJSON(w http.ResponseWriter, code int, value any) {
@@ -72,9 +78,22 @@ func (a *API) fail(w http.ResponseWriter, err error, action string) {
 		writeError(w, http.StatusConflict, "сессия переполнена: начните новый диалог")
 	case errors.Is(err, ErrServerFull):
 		writeError(w, http.StatusInsufficientStorage, "на сервере закончилось место: удалите старые сессии")
+	case errors.Is(err, ErrArtifactTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("артефакт больше %d МБ — уменьшите файл или измените лимит на сервере", a.store.ArtifactLimits().MaxFileBytes>>20))
+	case errors.Is(err, ErrArtifactLimit):
+		writeError(w, http.StatusConflict,
+			fmt.Sprintf("в проекте достигнут предел %d артефактов", a.store.ArtifactLimits().MaxPerProject))
+	case errors.Is(err, ErrArtifactNoSpace):
+		writeError(w, http.StatusInsufficientStorage, "на сервере закончилось место для артефактов: удалите старые файлы")
 	case errors.Is(err, ErrTooManyCodes):
 		writeError(w, http.StatusConflict,
 			fmt.Sprintf("достигнут предел %d кодов доступа", maxAccessCodes))
+	case errors.Is(err, ErrPushBadRequest):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ErrTooManyPushes):
+		writeError(w, http.StatusConflict,
+			fmt.Sprintf("достигнут предел %d устройств для push", pushLimitPerOwner))
 	default:
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("%s: %v", action, err))
 	}
@@ -215,7 +234,7 @@ func (a *API) principalFrom(r *http.Request) (Principal, bool) {
 	if err != nil {
 		return Principal{}, false
 	}
-	return Principal{AccessID: item.ID, Label: item.Label, Projects: item.Projects}, true
+	return Principal{AccessID: item.ID, Label: item.Label, Projects: item.Projects, Scope: item.Scope}, true
 }
 
 func (a *API) serverInfo(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +253,8 @@ func (a *API) serverInfo(w http.ResponseWriter, r *http.Request) {
 		"accessId":        p.AccessID,
 		"label":           p.Label,
 		"scopeAll":        p.SeesAllProjects(),
+		// Код «только ПД»: клиент показывает не «гость», а «ключ модели ПД».
+		"piiOnly": p.Scope == scopePII,
 	}
 	// Область ограниченного гостя: клиент прячет управление чужими проектами.
 	if !p.SeesAllProjects() {
@@ -283,6 +304,7 @@ func (a *API) createSession(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err, "не создал сессию")
 		return
 	}
+	a.notifySession(r, session)
 	writeJSON(w, http.StatusCreated, session)
 }
 
@@ -355,6 +377,10 @@ func (a *API) appendMessage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, err, "не добавил сообщение")
 		return
+	}
+	// Уведомление остальным устройствам участников; отправителю — не надо.
+	if session, metaErr := a.store.Meta(saved.SessionID); metaErr == nil {
+		a.notifyMessage(r, session)
 	}
 	writeJSON(w, http.StatusCreated, saved)
 }

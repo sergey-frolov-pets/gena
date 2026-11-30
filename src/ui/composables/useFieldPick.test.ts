@@ -9,6 +9,7 @@ function setup(draftText = "ВТБ 100") {
   const remember = vi.fn();
   const applied = vi.fn();
   const redraw = vi.fn();
+  const other = vi.fn();
   const store = useFieldPick({
     draft,
     tokenSession: () => true,
@@ -25,8 +26,9 @@ function setup(draftText = "ВТБ 100") {
     spellings: () => [],
     onApplied: applied,
     onRedraw: redraw,
+    onOther: other,
   });
-  return { draft, refused, lookup, remember, applied, redraw, store };
+  return { draft, refused, lookup, remember, applied, redraw, other, store };
 }
 
 const plainPick = {
@@ -61,6 +63,29 @@ describe("useFieldPick", () => {
     store.fieldPick.value = { ...plainPick };
     store.applyFieldSpelling("ВТБ-банк");
     expect(draft.value).toBe("ВТБ-банк 100 и ВТБ 200");
+  });
+
+  it("«Другой» отдаёт фрагмент наружу и закрывает облачко", () => {
+    const { other, store } = setup();
+    store.fieldPick.value = { ...plainPick };
+    store.otherFieldPick();
+    expect(other).toHaveBeenCalledWith(expect.objectContaining({ text: "ВТБ", start: 0, end: 3 }));
+    expect(store.fieldPick.value).toBeNull();
+  });
+
+  it("«Другой» на готовом токене ничего не ломает", () => {
+    const { other, store } = setup("⟦vtb⟧ 100");
+    store.fieldPick.value = {
+      tokenized: true,
+      name: "vtb",
+      value: "ВТБ",
+      start: 0,
+      end: 5,
+      text: "ВТБ",
+    };
+    store.otherFieldPick();
+    expect(other).not.toHaveBeenCalled();
+    expect(store.fieldPick.value).not.toBeNull();
   });
 
   it("крестик на токене возвращает значение из формы", () => {

@@ -6,10 +6,12 @@
  * про черновики полей. Удаление просит подтверждение у вызывающего.
  */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import ArtifactList from "@/components/ArtifactList.vue";
 import { useLocale } from "@/i18n";
 import { projectColor } from "@/lib/project-color";
 import { PROJECT_NAME_LIMIT } from "@/lib/projects";
 import type { Project } from "@/storage/types";
+import type { ArtifactSource } from "@/domain/artifact";
 
 const props = defineProps<{
   open: boolean;
@@ -21,7 +23,10 @@ const emit = defineEmits<{
   save: [{ name: string; color: string; description: string; context: string }];
   cancel: [];
   remove: [id: string];
+  /** Перейти к диалогу-источнику артефакта. */
+  openSource: [ArtifactSource];
 }>();
+
 
 const { t } = useLocale();
 
@@ -34,6 +39,8 @@ const color = ref("");
 const cardEl = ref<HTMLElement | null>(null);
 
 const isNew = computed(() => props.project === null);
+const tab = ref<"settings" | "artifacts">("settings");
+const showTabs = computed(() => !isNew.value);
 const title = computed(() => (isNew.value ? t("project.createTitle") : t("project.editTitle")));
 const preview = computed(() => color.value || projectColor(props.project?.id ?? name.value));
 const canSave = computed(() => name.value.trim().length > 0);
@@ -45,6 +52,7 @@ watch(
       window.removeEventListener("keydown", onKeydown);
       return;
     }
+    tab.value = "settings";
     name.value = props.project?.name ?? "";
     description.value = props.project?.description ?? "";
     context.value = props.project?.context ?? "";
@@ -71,6 +79,7 @@ function onKeydown(event: KeyboardEvent): void {
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 function save(): void {
+  if (tab.value !== "settings") return;
   if (!canSave.value) return;
   emit("save", {
     name: name.value,
@@ -88,9 +97,33 @@ function remove(): void {
 <template>
   <div v-if="open" class="pmodal" role="dialog" aria-modal="true" :aria-label="title">
     <div class="pmodal__backdrop" @click="emit('cancel')" />
-    <form ref="cardEl" class="pmodal__card" @submit.prevent="save">
+    <form ref="cardEl" class="pmodal__card" :class="{ 'is-wide': tab === 'artifacts' }" @submit.prevent="save">
       <h3 class="pmodal__title">{{ title }}</h3>
 
+      <div v-if="showTabs" class="pmodal__tabs" role="tablist">
+        <button
+          type="button"
+          class="pmodal__tab"
+          :class="{ 'is-on': tab === 'settings' }"
+          role="tab"
+          :aria-selected="tab === 'settings'"
+          @click="tab = 'settings'"
+        >
+          {{ t("project.tabSettings") }}
+        </button>
+        <button
+          type="button"
+          class="pmodal__tab"
+          :class="{ 'is-on': tab === 'artifacts' }"
+          role="tab"
+          :aria-selected="tab === 'artifacts'"
+          @click="tab = 'artifacts'"
+        >
+          {{ t("artifact.tab") }}
+        </button>
+      </div>
+
+      <div v-show="tab === 'settings'" class="pmodal__pane">
       <label class="pmodal__field">
         <span class="pmodal__label">{{ t("project.name") }}</span>
         <input
@@ -153,9 +186,19 @@ function remove(): void {
         </div>
       </div>
 
+      </div>
+
+      <div v-if="tab === 'artifacts' && project" class="pmodal__pane">
+        <ArtifactList
+          :project="project"
+          :can-manage="true"
+          @open-source="emit('openSource', $event)"
+        />
+      </div>
+
       <div class="pmodal__actions">
         <button
-          v-if="!isNew"
+          v-if="!isNew && tab === 'settings'"
           type="button"
           class="pmodal__btn pmodal__btn--danger"
           @click="remove"
@@ -166,8 +209,11 @@ function remove(): void {
         <button type="button" class="pmodal__btn" @click="emit('cancel')">
           {{ t("project.cancel") }}
         </button>
-        <button type="submit" class="pmodal__btn is-primary" :disabled="!canSave">
+        <button v-if="tab === 'settings'" type="submit" class="pmodal__btn is-primary" :disabled="!canSave">
           {{ t("project.save") }}
+        </button>
+        <button v-else type="button" class="pmodal__btn is-primary" @click="emit('cancel')">
+          {{ t("artifact.close") }}
         </button>
       </div>
     </form>
@@ -206,6 +252,38 @@ function remove(): void {
   background: var(--panel);
   color: var(--text);
   box-shadow: 0 18px 48px rgb(0 0 0 / 32%);
+}
+
+.pmodal__card.is-wide {
+  width: min(640px, 100%);
+}
+
+.pmodal__tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pmodal__tab {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.pmodal__tab.is-on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.pmodal__pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .pmodal__title {
