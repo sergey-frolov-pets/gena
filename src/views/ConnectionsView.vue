@@ -65,9 +65,69 @@ import {
   serversFileFrom,
 } from "@/lib/server-settings-file";
 import { newId } from "@/lib/id";
+import { notifyAnswer, type PermissionState } from "@/lib/notifications";
+import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import type { GenaServer } from "@/storage/types";
 
 const { t } = useLocale();
+
+// --- Уведомления ---
+// Политика показа — в `@/lib/notifications`; здесь переключатели и кнопки.
+const {
+  settings: noticeSettings,
+  permission: noticePermission,
+  patch: patchNoticeSettings,
+  ask: askNoticePermission,
+  refreshPermission: refreshNoticePermission,
+} = useNotificationsState();
+
+const noticeAnswer = computed({
+  get: () => noticeSettings.value.answer,
+  set: (value: boolean) => patchNoticeSettings({ answer: value }),
+});
+
+const noticeOnlyHidden = computed({
+  get: () => noticeSettings.value.onlyHidden,
+  set: (value: boolean) => patchNoticeSettings({ onlyHidden: value }),
+});
+
+const NOTICE_STATE_KEYS = {
+  granted: "connections.notify.state.granted",
+  denied: "connections.notify.state.denied",
+  default: "connections.notify.state.default",
+  unsupported: "connections.notify.state.unsupported",
+} as const satisfies Record<PermissionState, string>;
+
+const noticePermissionText = computed(() =>
+  t("connections.notify.permission", {
+    state: t(NOTICE_STATE_KEYS[noticePermission.value]),
+  }),
+);
+
+/** Итог кнопки «Проверить»: пусто, пока не нажимали. */
+const noticeTestResult = ref<"" | "sent" | "failed">("");
+
+async function allowNotifications(): Promise<void> {
+  noticeTestResult.value = "";
+  await askNoticePermission();
+}
+
+/** Проверочный тост: настройки игнорируем, показываем принудительно. */
+function testNotification(): void {
+  const sent = notifyAnswer(
+    { sessionId: `notice-test-${Date.now()}`, text: t("connections.notify.test") },
+    {
+      settings: { ...noticeSettings.value, answer: true, onlyHidden: false },
+      permission: noticePermission.value,
+      hidden: true,
+    },
+  );
+  noticeTestResult.value = sent ? "sent" : "failed";
+}
+
+onMounted(() => {
+  refreshNoticePermission();
+});
 
 const name = ref("");
 const address = ref("");
@@ -1422,6 +1482,41 @@ function addMixRoute(): void {
           {{ privacyModelStatusText }}
         </span>
       </div>
+    </div>
+
+    <hr class="block-split" />
+    <h3 class="block-title">{{ t("connections.notify.title") }}</h3>
+    <p class="small">{{ t("connections.notify.lead") }}</p>
+
+    <label class="check">
+      <input v-model="noticeAnswer" type="checkbox" />
+      {{ t("connections.notify.answer") }}
+    </label>
+
+    <label class="check">
+      <input v-model="noticeOnlyHidden" type="checkbox" />
+      {{ t("connections.notify.onlyHidden") }}
+    </label>
+
+    <p class="small">{{ noticePermissionText }}</p>
+
+    <div class="actions">
+      <button v-if="noticePermission === 'default'" type="button" @click="allowNotifications">
+        {{ t("connections.notify.allow") }}
+      </button>
+      <button
+        type="button"
+        :disabled="noticePermission !== 'granted'"
+        @click="testNotification"
+      >
+        {{ t("connections.notify.test") }}
+      </button>
+      <span v-if="noticeTestResult === 'sent'" class="small ok">
+        {{ t("connections.notify.testSent") }}
+      </span>
+      <span v-if="noticeTestResult === 'failed'" class="small error">
+        {{ t("connections.notify.testFailed") }}
+      </span>
     </div>
 
     <AccessModal

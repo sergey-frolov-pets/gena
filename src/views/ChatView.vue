@@ -57,6 +57,8 @@ import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
+import { useNotificationsState } from "@/ui/composables/useNotificationsState";
+import { notifyAnswer } from "@/lib/notifications";
 import { describeFieldPick, tokenAtCaret } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
@@ -317,6 +319,10 @@ function isTokenSession(session?: Session | null): boolean {
   if (agentTokenOnly.value) return true;
   return tokenModeActive(session, pendingTokenMode.value);
 }
+
+// Настройки уведомлений: тост о готовом ответе, когда вкладка не на виду.
+// Политика — в `@/lib/notifications`, раздел настроек — в «Подключениях».
+const { settings: noticeSettings, permission: noticePermission } = useNotificationsState();
 
 /** Справочник нужен движку подстановки: читаем его до первого решения. */
 async function ensureTokens(): Promise<void> {
@@ -3948,6 +3954,16 @@ async function exchange(
     );
     // Ответ уже в ленте — живое облачко убираем, чтобы не было двух одинаковых.
     patchTurn(session.id, { streaming: "" });
+    // Тост: тело — начало ответа, в защищённом режиме — только общая фраза.
+    notifyAnswer(
+      {
+        sessionId: session.id,
+        agentName: agent.name,
+        text: response.reply,
+        generic: isTokenSession(session),
+      },
+      { settings: noticeSettings.value, permission: noticePermission.value },
+    );
     // Успешный запрос: только теперь факт использования уходит в отчёт.
     // Упавший, отменённый или оборванный запрос сюда не доходит.
     reportAgentUse(agent, session, locale.value, response.model);
