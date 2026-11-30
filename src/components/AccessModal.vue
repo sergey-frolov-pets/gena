@@ -173,11 +173,17 @@ async function createPiiKey(): Promise<void> {
     const expiresAt = days > 0 ? Date.now() + days * 24 * 60 * 60 * 1000 : 0;
     const label = draftLabel.value.trim() || `ПД · ${model}`;
     const created = await client.createAccess(label, expiresAt, [], "pii");
+    const probe = pii.value;
+    draftLabel.value = "";
+    // load() перезапрашивает статус вместе с пробой ПД, а probePii() обнуляет
+    // только что выпущенный ключ — блок «готово» исчезал за миг до копирования
+    // (случай 30.11.2026). Возвращаем ключ и модель уже после обновления списка.
+    await load();
+    if (!pii.value && probe) pii.value = probe;
     piiCode.value = created.code;
+    piiModel.value = model;
     piiCopied.value = false;
     piiApplied.value = false;
-    draftLabel.value = "";
-    await load();
   } catch (e) {
     piiError.value = describe(e);
   } finally {
