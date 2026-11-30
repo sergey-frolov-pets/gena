@@ -38,7 +38,6 @@ import {
 import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
 import { collectTags } from "@/lib/session-tags";
-import { isSendKey } from "@/lib/composer";
 import { clampShiftX } from "@/lib/popover-clamp";
 import { composerButtonsSignature } from "@/lib/composerLayout";
 import {
@@ -46,6 +45,8 @@ import {
   COMPOSER_MANUAL_MIN,
   useComposer,
 } from "@/ui/composables/useComposer";
+import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
+import { useViewport } from "@/ui/composables/useViewport";
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
@@ -2942,8 +2943,7 @@ function onQuickOutside(event: Event): void {
   }
 }
 
-function onQuickKey(event: KeyboardEvent): void {
-  if (event.key !== "Escape") return;
+useEscapeKey((event) => {
   quickOpen.value = false;
   agentMenuOpen.value = false;
   mdMenuOpen.value = false;
@@ -2951,7 +2951,7 @@ function onQuickKey(event: KeyboardEvent): void {
     event.preventDefault();
     hideTokenPicks();
   }
-}
+});
 
 function toggleAgentMenu(): void {
   agentMenuOpen.value = !agentMenuOpen.value;
@@ -4451,19 +4451,17 @@ async function enqueue(
  * Клавиши композера: Shift+Enter / Ctrl+Enter / Cmd+Enter — отправить,
  * простой Enter — перенос строки (решение Сергея, 20.11.2026).
  */
-function onComposerKey(event: KeyboardEvent): void {
-  if (event.key === "Escape" && tokenTrigger.value) {
-    event.preventDefault();
+const { onComposerKey } = useComposerKeys({
+  onEscape: () => {
+    if (!tokenTrigger.value) return false;
     tokenTrigger.value = null;
-    return;
-  }
+    return true;
+  },
   // Enter — перенос строки. После него выделение в поле сдвигается, и плашка
   // должна пересчитаться на новом месте, а не остаться на прежнем.
-  if (event.key === "Enter" && !isSendKey(event)) onComposerSelectSoon();
-  if (!isSendKey(event)) return;
-  event.preventDefault();
-  void send();
-}
+  onLineBreak: () => onComposerSelectSoon(),
+  onSend: () => void send(),
+});
 
 async function send(): Promise<void> {
   error.value = "";
@@ -5688,28 +5686,22 @@ watch(lightbox, (open) => {
 });
 
 /** Нижняя граница видимой области: ниже неё список значений прячется под клавиатуру. */
-const keyboardBottom = ref(typeof window === "undefined" ? 800 : window.innerHeight);
+const { keyboardBottom } = useViewport({
+  onSync: () => {
+    void scrollToBottom();
+    void nextTick(updateJumpHints);
+    if (fieldPick.value) void placeFieldPick();
+    if (chatPick.value) void placeChatPick();
+    // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
+    if (mdMenuOpen.value) clampMdMenu();
+  },
+});
 
 const chatPickStyle = computed(() => {
   const anchor = chatPickAnchor.value;
   if (!anchor) return undefined;
   return { left: `${anchor.left}px`, top: `${anchor.top}px` };
 });
-
-/** Высота видимой области: на мобильном клавиатура ужимает `visualViewport`. */
-function syncViewport(): void {
-  const viewport = window.visualViewport;
-  const height = viewport?.height ?? window.innerHeight;
-  const offset = viewport?.offsetTop ?? 0;
-  keyboardBottom.value = offset + height;
-  document.documentElement.style.setProperty("--app-vvh", `${Math.round(height)}px`);
-  void scrollToBottom();
-  void nextTick(updateJumpHints);
-  if (fieldPick.value) void placeFieldPick();
-  if (chatPick.value) void placeChatPick();
-  // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
-  if (mdMenuOpen.value) clampMdMenu();
-}
 
 /**
  * Проекты на старте: миграция старых привязок и проверка активного проекта.
@@ -5845,7 +5837,6 @@ watch(
 );
 
 onMounted(() => {
-  syncViewport();
   // Проекты: старые записи приводим к канону `session.projectId`, активный
   // проект проверяем — удалённый не должен оставаться в шапке.
   void prepareProjects();
@@ -5861,9 +5852,6 @@ onMounted(() => {
   void scrollToBottom(true);
   settleToBottom();
   void nextTick(updateJumpHints);
-  window.visualViewport?.addEventListener("resize", syncViewport);
-  window.visualViewport?.addEventListener("scroll", syncViewport);
-  window.addEventListener("resize", syncViewport);
   // Телефон: ввод открывается тапом по чату, а не занимает экран постоянно.
   compactQuery = window.matchMedia("(max-width: 720px)");
   syncCompact(compactQuery.matches);
@@ -5879,7 +5867,6 @@ onMounted(() => {
   // Выделение в поле ввода: плашка «заменить на токен» под полем.
   document.addEventListener("selectionchange", onDocSelectionChange);
   document.addEventListener("pointerdown", onQuickOutside, true);
-  window.addEventListener("keydown", onQuickKey);
   // Постоянное хранилище: IndexedDB не должна вычищаться при нехватке места.
   void navigator.storage?.persist?.();
   // Контент вырос (картинки, раскрытые шаги, стрим) — держим низ, если читатель там.
@@ -5917,9 +5904,6 @@ function onCompactChange(event: MediaQueryListEvent): void {
 onUnmounted(() => {
   clearSilenceTimer();
   disposeTurns();
-  window.visualViewport?.removeEventListener("resize", syncViewport);
-  window.visualViewport?.removeEventListener("scroll", syncViewport);
-  window.removeEventListener("resize", syncViewport);
   compactQuery?.removeEventListener("change", onCompactChange);
   window.removeEventListener("online", onOnline);
   window.removeEventListener("offline", onOffline);
@@ -5934,7 +5918,6 @@ onUnmounted(() => {
   window.clearTimeout(selectionTimer);
   window.clearTimeout(feedSelectTimer);
   document.removeEventListener("pointerdown", onQuickOutside, true);
-  window.removeEventListener("keydown", onQuickKey);
   threadObserver?.disconnect();
   threadObserver = null;
   dockObserver?.disconnect();
