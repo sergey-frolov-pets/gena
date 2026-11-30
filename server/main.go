@@ -277,7 +277,9 @@ func withCORS(next http.Handler, origins string) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			// X-Gena-Device браузер отправляет в каждом запросе к API;
+			// без него в списке preflight падал, и запросы вообще не доходили (Failed to fetch).
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Gena-Device")
 			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
