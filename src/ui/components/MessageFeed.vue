@@ -8,6 +8,7 @@
  * а разметка ленты живёт одним куском.
  */
 import MessageBubble from "@/components/MessageBubble.vue";
+import ThoughtsBlock from "@/ui/components/ThoughtsBlock.vue";
 import type { MarkdownLabels } from "@/lib/markdown";
 import type { TranslateFn } from "@/i18n/types";
 import type { Message, MessageAttachment } from "@/storage/types";
@@ -91,39 +92,15 @@ const emit = defineEmits<{
       </button>
     </div>
     <template v-for="entry in renderedFeed" :key="entry.message.id">
-      <div
+      <ThoughtsBlock
         v-if="entry.message.role === 'assistant' && entry.message.kind !== 'thought' && turnThoughtText(entry.index)"
-        class="chat-panel__thought"
-        :class="{ 'is-open': thoughtExpanded(entry.message.id) }"
-        @click="emit('thought-tap', $event, entry.message.id)"
-      >
-        <button
-          type="button"
-          class="chat-panel__thought-toggle"
-          :aria-expanded="thoughtExpanded(entry.message.id)"
-          @click="emit('toggle-thought', entry.message.id)"
-        >
-          <svg
-            class="chat-panel__thought-chevron"
-            viewBox="0 0 24 24"
-            width="13"
-            height="13"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
-          <span>{{ t("chat.thought") }}</span>
-          <span class="chat-panel__thought-count">{{ turnThoughts(entry.index).length }}</span>
-        </button>
-        <div class="chat-panel__thought-body">
-          <div class="chat-panel__thought-inner">{{ turnThoughtText(entry.index) }}</div>
-        </div>
-      </div>
+        :text="turnThoughtText(entry.index)"
+        :count="turnThoughts(entry.index).length"
+        :expanded="thoughtExpanded(entry.message.id)"
+        :label="t('chat.thought')"
+        @tap="emit('thought-tap', $event, entry.message.id)"
+        @toggle="emit('toggle-thought', entry.message.id)"
+      />
       <MessageBubble
         v-if="entry.message.kind !== 'thought'"
         :message="entry.message"
@@ -157,39 +134,15 @@ const emit = defineEmits<{
       />
     </template>
 
-    <div
+    <ThoughtsBlock
       v-if="liveThoughtText"
-      class="chat-panel__thought"
-      :class="{ 'is-open': thoughtExpanded(liveKey) }"
-      @click="emit('thought-tap', $event, liveKey)"
-    >
-      <button
-        type="button"
-        class="chat-panel__thought-toggle"
-        :aria-expanded="thoughtExpanded(liveKey)"
-        @click="emit('toggle-thought', liveKey)"
-      >
-        <svg
-          class="chat-panel__thought-chevron"
-          viewBox="0 0 24 24"
-          width="13"
-          height="13"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M9 6l6 6-6 6" />
-        </svg>
-        <span>{{ t("chat.thought") }}</span>
-        <span class="chat-panel__thought-count">{{ liveThoughts.length }}</span>
-      </button>
-      <div class="chat-panel__thought-body">
-        <div class="chat-panel__thought-inner">{{ liveThoughtText }}</div>
-      </div>
-    </div>
+      :text="liveThoughtText"
+      :count="liveThoughts.length"
+      :expanded="thoughtExpanded(liveKey)"
+      :label="t('chat.thought')"
+      @tap="emit('thought-tap', $event, liveKey)"
+      @toggle="emit('toggle-thought', liveKey)"
+    />
 
     <article
       v-if="liveStreaming"
@@ -262,88 +215,6 @@ const emit = defineEmits<{
   border-color: var(--accent);
 }
 
-/* --- Размышления: строка с шевроном, текст приглушённый (как в Cursor) --- */
-.chat-panel__thought {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.chat-panel__thought-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  align-self: stretch;
-  width: 100%;
-  min-height: 26px;
-  padding: 3px 6px 3px 2px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.76rem;
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  user-select: none;
-}
-
-.chat-panel__thought.is-open {
-  cursor: pointer;
-}
-
-.chat-panel__thought-toggle:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
-}
-
-.chat-panel__thought-chevron {
-  flex: 0 0 auto;
-  transition: transform 0.15s ease;
-}
-
-.chat-panel__thought.is-open .chat-panel__thought-chevron {
-  transform: rotate(90deg);
-}
-
-.chat-panel__thought-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  align-self: stretch;
-  transition: grid-template-rows 0.18s ease;
-}
-
-.chat-panel__thought.is-open .chat-panel__thought-body {
-  grid-template-rows: 1fr;
-}
-
-.chat-panel__thought-inner {
-  overflow: hidden;
-  min-height: 0;
-  margin-left: 7px;
-  padding-left: 10px;
-  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
-  color: var(--muted);
-  font-size: 0.8rem;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-panel__thought.is-open .chat-panel__thought-inner {
-  padding-top: 4px;
-  padding-bottom: 2px;
-}
-
-.chat-panel__thinking {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-style: italic;
-}
-
 /* --- Пустое состояние: стартеры ------------------------------------------ */
 .chat-panel__empty {
   margin: auto;
@@ -387,15 +258,4 @@ const emit = defineEmits<{
   border-color: var(--accent);
 }
 
-/* --- Единый блок размышлений: счётчик мыслей ---------------------------- */
-.chat-panel__thought-count {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--panel-2);
-  color: var(--muted);
-  font-size: 0.7rem;
-  line-height: 18px;
-  text-align: center;
-}
 </style>
