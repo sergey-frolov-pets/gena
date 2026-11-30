@@ -9,7 +9,7 @@
  * настройки, чтобы раздел «Уведомления» читал их из одного места.
  */
 
-import { translate } from "@/i18n";
+import { t } from "@/i18n";
 
 export const NOTIFICATIONS_KEY = "gena.notifications.v1";
 
@@ -36,11 +36,6 @@ export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
 };
 
 export type PermissionState = "granted" | "denied" | "default" | "unsupported";
-
-/** Минимум от Notification API, который нам нужен (удобно и в тестах, и в проде). */
-export interface PermissionApi {
-  readonly permission: NotificationPermission;
-}
 
 /** Хранилище может быть недоступно (приватный режим) — тогда только умолчания. */
 function safeStorage(): Storage | null {
@@ -89,7 +84,9 @@ export function saveNotificationSettings(
 
 /** Текущее разрешение браузера; в старых браузерах Notification нет вовсе. */
 export function notificationPermission(
-  api: PermissionApi | undefined = typeof Notification === "undefined" ? undefined : Notification,
+  api: Pick<typeof Notification, "permission"> | undefined = typeof Notification === "undefined"
+    ? undefined
+    : Notification,
 ): PermissionState {
   if (!api) return "unsupported";
   const state = api.permission;
@@ -181,17 +178,17 @@ export function notifyAnswer(input: AnswerNoticeInput, deps: AnswerNoticeDeps = 
   lastAnswerAt.set(input.sessionId, now);
 
   const title = input.agentName ? `Gena · ${input.agentName}` : "Gena";
-  const body = input.generic ? translate("chat.notify.generic") : noticeBody(input.text);
+  const body = input.generic ? t("chat.notify.generic") : noticeBody(input.text);
   const tag = `gena-answer-${input.sessionId}`;
 
   if (deps.show) {
-    deps.show(title, body || translate("chat.notify.generic"), tag);
+    deps.show(title, body || t("chat.notify.generic"), tag);
     return true;
   }
   if (typeof Notification === "undefined") return false;
   try {
     new Notification(title, {
-      body: body || translate("chat.notify.generic"),
+      body: body || t("chat.notify.generic"),
       tag,
       icon: "./icon-192.png",
     });

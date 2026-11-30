@@ -10,7 +10,6 @@ import {
   resetAnswerNoticeThrottle,
   saveNotificationSettings,
   shouldNotifyAnswer,
-  type AnswerNoticeDeps,
   type NotificationSettings,
 } from "./notifications";
 
@@ -66,9 +65,9 @@ describe("разрешение браузера", () => {
   });
 
   it("permission пробрасывается как есть", () => {
-    expect(notificationPermission({ permission: "granted" })).toBe("granted");
-    expect(notificationPermission({ permission: "denied" })).toBe("denied");
-    expect(notificationPermission({ permission: "default" })).toBe("default");
+    expect(notificationPermission({ permission: "granted" } as Notification)).toBe("granted");
+    expect(notificationPermission({ permission: "denied" } as Notification)).toBe("denied");
+    expect(notificationPermission({ permission: "default" } as Notification)).toBe("default");
   });
 });
 
@@ -150,7 +149,7 @@ describe("notifyAnswer", () => {
 
   it("два ответа в одном диалоге подряд — один тост", () => {
     const shown: string[] = [];
-    const deps: AnswerNoticeDeps = {
+    const deps = {
       settings: allowed,
       permission: "granted",
       hidden: true,
@@ -163,12 +162,7 @@ describe("notifyAnswer", () => {
   });
 
   it("после паузы троттлинга снова показываем", () => {
-    const shared: AnswerNoticeDeps = {
-      settings: allowed,
-      permission: "granted",
-      hidden: true,
-      show: () => {},
-    };
+    const shared = { settings: allowed, permission: "granted", hidden: true, show: () => {} };
     expect(notifyAnswer({ sessionId: "s1", text: "первый" }, { ...shared, now: 0 })).toBe(true);
     expect(
       notifyAnswer({ sessionId: "s1", text: "второй" }, { ...shared, now: ANSWER_NOTICE_GAP_MS }),
