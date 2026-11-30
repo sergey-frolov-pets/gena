@@ -66,6 +66,13 @@ import {
 } from "@/lib/server-settings-file";
 import { newId } from "@/lib/id";
 import { notifyAnswer, type PermissionState } from "@/lib/notifications";
+import {
+  pushState,
+  subscribePush,
+  unsubscribePush,
+  type PushState,
+} from "@/lib/push";
+import { openToken } from "@/lib/gena-server";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import type { GenaServer } from "@/storage/types";
 
@@ -127,6 +134,84 @@ function testNotification(): void {
 
 onMounted(() => {
   refreshNoticePermission();
+});
+
+// --- Push (этап B): подписка на сервере Gena ---
+// Состояние подписки знает браузер, кто получатель — сервер. Ошибки показываем текстом.
+const pushServerId = ref<string>("");
+const pushStatus = ref<PushState | "">("");
+const pushBusy = ref(false);
+const pushMessage = ref("");
+const pushFailed = ref(false);
+
+const pushServer = computed(
+  () => servers.value.find((item) => item.id === pushServerId.value) ?? servers.value[0] ?? null,
+);
+
+const noticePushMessages = computed({
+  get: () => noticeSettings.value.pushMessages,
+  set: (value: boolean) => patchNoticeSettings({ pushMessages: value }),
+});
+
+const noticePushAccess = computed({
+  get: () => noticeSettings.value.pushAccess,
+  set: (value: boolean) => patchNoticeSettings({ pushAccess: value }),
+});
+
+const pushStatusText = computed(() => {
+  if (!servers.value.length) return t("connections.notify.push.noServer");
+  if (pushStatus.value === "unsupported") return t("connections.notify.push.unsupported");
+  if (pushStatus.value === "denied") return t("connections.notify.push.denied");
+  if (pushStatus.value === "on") return t("connections.notify.push.connected");
+  return t("connections.notify.push.disconnected");
+});
+
+async function refreshPushStatus(): Promise<void> {
+  try {
+    pushStatus.value = await pushState();
+  } catch {
+    pushStatus.value = "off";
+  }
+}
+
+async function connectPush(): Promise<void> {
+  const server = pushServer.value;
+  if (!server || pushBusy.value) return;
+  pushBusy.value = true;
+  pushMessage.value = "";
+  pushFailed.value = false;
+  try {
+    await subscribePush({ url: server.url, token: await openToken(server) });
+    pushMessage.value = t("connections.notify.push.connected");
+  } catch (e) {
+    pushFailed.value = true;
+    pushMessage.value = describeError(e);
+  } finally {
+    pushBusy.value = false;
+    await refreshPushStatus();
+  }
+}
+
+async function disconnectPush(): Promise<void> {
+  const server = pushServer.value;
+  if (!server || pushBusy.value) return;
+  pushBusy.value = true;
+  pushMessage.value = "";
+  pushFailed.value = false;
+  try {
+    await unsubscribePush({ url: server.url, token: await openToken(server) });
+    pushMessage.value = t("connections.notify.push.disconnected");
+  } catch (e) {
+    pushFailed.value = true;
+    pushMessage.value = describeError(e);
+  } finally {
+    pushBusy.value = false;
+    await refreshPushStatus();
+  }
+}
+
+onMounted(() => {
+  void refreshPushStatus();
 });
 
 const name = ref("");
@@ -1516,6 +1601,50 @@ function addMixRoute(): void {
       </span>
       <span v-if="noticeTestResult === 'failed'" class="small error">
         {{ t("connections.notify.testFailed") }}
+      </span>
+    </div>
+
+    <h4 class="block-title">{{ t("connections.notify.push.title") }}</h4>
+    <p class="small">{{ t("connections.notify.push.lead") }}</p>
+
+    <div v-if="servers.length" class="field">
+      <label>{{ t("connections.servers.title") }}</label>
+      <select v-model="pushServerId">
+        <option v-for="server in servers" :key="server.id" :value="server.id">
+          {{ server.name }}
+        </option>
+      </select>
+    </div>
+
+    <label class="check">
+      <input v-model="noticePushMessages" type="checkbox" />
+      {{ t("connections.notify.push.messages") }}
+    </label>
+
+    <label class="check">
+      <input v-model="noticePushAccess" type="checkbox" />
+      {{ t("connections.notify.push.access") }}
+    </label>
+
+    <p class="small">{{ pushStatusText }}</p>
+
+    <div class="actions">
+      <button
+        type="button"
+        :disabled="!pushServer || pushBusy || pushStatus === 'on'"
+        @click="connectPush"
+      >
+        {{ t("connections.notify.push.on") }}
+      </button>
+      <button
+        type="button"
+        :disabled="!pushServer || pushBusy || pushStatus !== 'on'"
+        @click="disconnectPush"
+      >
+        {{ t("connections.notify.push.off") }}
+      </button>
+      <span v-if="pushMessage" class="small" :class="pushFailed ? 'error' : 'ok'">
+        {{ pushMessage }}
       </span>
     </div>
 
