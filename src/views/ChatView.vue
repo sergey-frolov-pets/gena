@@ -50,12 +50,13 @@ import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
+import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
+import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFieldPick } from "@/ui/composables/useFieldPick";
 import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
-import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, tokenAtCaret } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
@@ -580,14 +581,6 @@ function describeTokenError(code: string): string {
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
-/** Выделенный фрагмент поля ввода — плашка живёт под полем, не у выделения. */
-const selectionRange = ref<{ start: number; end: number; text: string } | null>(null);
-/** Имя нового токена, когда выделенного фрагмента ещё нет в справочнике. */
-const selectionName = ref("");
-/** Новый токен: искать значение с учётом регистра. Свойство записи, по умолчанию выкл. */
-const selectionCaseSensitive = ref(false);
-/** Новый токен общий: его значение подсвечивается и в других диалогах. */
-const selectionShared = ref(false);
 /**
  * Токены, созданные на ещё не сохранённом диалоге. После первой отправки
  * привязываются к новой сессии и больше не светятся в чужих.
@@ -606,36 +599,6 @@ function noteSessionToken(entry: TokenEntry): void {
   if (pendingSessionTokenIds.value.includes(entry.id)) return;
   pendingSessionTokenIds.value = [...pendingSessionTokenIds.value, entry.id];
 }
-/** Фрагмент, для которого имя уже предложено: повторные события `select`
- *  не должны затирать то, что человек успел ввести. */
-const selectionSource = ref("");
-/** Подтверждение замены известного значения: карточку имени не показываем. */
-const selectionConfirm = ref<TokenEntry | null>(null);
-
-/** Запись справочника, совпадающая с текущим выделением. */
-const selectionMatch = computed(() => {
-  const range = selectionRange.value;
-  if (!range) return null;
-  return findSelectionEntry(range.text, declinedEntries.value);
-});
-
-/** Выделен ровно канонический токен этой записи — заменять нечего. */
-const selectionAlreadyToken = computed(() => {
-  const range = selectionRange.value;
-  const match = selectionMatch.value;
-  if (!range || !match) return false;
-  return range.text.trim() === formatToken(match.name);
-});
-
-function clearSelection(): void {
-  selectionRange.value = null;
-  selectionName.value = "";
-  selectionCaseSensitive.value = false;
-  selectionShared.value = false;
-  selectionSource.value = "";
-  selectionConfirm.value = null;
-}
-
 /**
  * В поле реально что-то выделено.
  *
@@ -990,192 +953,35 @@ function spellingsOf(name: string): string[] {
   return list;
 }
 
-/**
- * Облачко в ленте: те же написания и крестик, что у поля ввода.
- * Координаты — у выделения или у клика по подсветке.
- */
-/**
- * Облачко в ленте: те же написания и крестик, что у поля ввода.
- * Место считается по подсветке: прокрутка и клавиатура его не отрывают.
- */
-const chatPick = ref<{
-  messageId: string;
-  name: string;
-  start: number;
-  end: number;
-  /** Красная подсветка: токен уже стоит. Жёлтая — только предложение заменить. */
-  tokenized: boolean;
-} | null>(null);
-const chatSpellings = computed(() => spellingsOf(chatPick.value?.name ?? ""));
-
-/** Куда встало облачко ленты: считаем по месту подсветки, не по точке тапа. */
-const chatPickAnchor = ref<{ left: number; top: number; below: boolean } | null>(null);
-const chatPickBox = ref<HTMLElement | null>(null);
-/** Подсветка, за которой держится облачко: переживает перерисовку ленты. */
-let chatPickMark: HTMLElement | null = null;
-let chatPickFrame = 0;
-
-/** Подсветка, у которой открыто облачко: после перерисовки ищем её заново. */
-function chatMarkElement(pick: {
-  messageId: string;
-  start: number;
-  end: number;
-}): HTMLElement | null {
-  if (chatPickMark?.isConnected) return chatPickMark;
-  chatPickMark = null;
-  const host = document.querySelector(`[data-message-id="${pick.messageId}"]`);
-  if (!(host instanceof HTMLElement)) return null;
-  for (const mark of host.querySelectorAll<HTMLElement>(".md-token, .md-offer")) {
-    if (Number(mark.dataset.start) === pick.start && Number(mark.dataset.end) === pick.end) {
-      return mark;
-    }
-  }
-  return null;
-}
-
-/**
- * Облачко ленты держится за подсветку: прокрутка, клавиатура и поворот экрана
- * его не отрывают. Подсветки нет (сообщение переписали) — облачко гасим,
- * иначе оно висело бы над чужим текстом.
- */
-async function placeChatPick(): Promise<void> {
-  const pick = chatPick.value;
-  if (!pick) {
-    chatPickMark = null;
-    chatPickAnchor.value = null;
-    return;
-  }
-  await nextTick();
-  if (!chatPick.value) return;
-  const mark = chatMarkElement(pick);
-  if (!mark) {
-    chatPickMark = null;
-    chatPickAnchor.value = null;
-    chatPick.value = null;
-    return;
-  }
-  const bubble = chatPickBox.value;
-  if (!bubble) return;
-  const rect = mark.getBoundingClientRect();
-  const placement = placeBubble({
-    wordLeft: rect.left + rect.width / 2,
-    wordTop: rect.top,
-    lineHeight: rect.height,
-    bubbleWidth: bubble.offsetWidth,
-    bubbleHeight: bubble.offsetHeight,
-    boxWidth: window.innerWidth,
-    inset: 8,
-  });
-  const limit = Math.max(8, keyboardBottom.value - bubble.offsetHeight - 8);
-  chatPickAnchor.value = {
-    left: placement.left,
-    top: Math.min(placement.top, limit),
-    below: placement.below,
-  };
-}
-
-/** Не чаще раза в кадр: прокрутка ленты приходит десятками событий. */
-function scheduleChatPickPlace(): void {
-  if (!chatPick.value || chatPickFrame) return;
-  chatPickFrame = window.requestAnimationFrame(() => {
-    chatPickFrame = 0;
-    void placeChatPick();
-  });
-}
-
-// Кадр и ссылка на подсветку не должны переживать компонент: иначе после
-// размонтирования rAF дёргает уже несуществующий чат.
-onBeforeUnmount(() => {
-  if (chatPickFrame) window.cancelAnimationFrame(chatPickFrame);
-  chatPickFrame = 0;
-  chatPickMark = null;
+const {
+  chatPick,
+  chatPickAnchor,
+  chatPickBox,
+  chatSpellings,
+  placeChatPick,
+  scheduleChatPickPlace,
+  openChatMark,
+  applyChatToken,
+  applyChatSpelling,
+  dismissChatPick,
+  clearChatPick,
+  disposeChatPick,
+} = useChatPick({
+  messages,
+  messageForms,
+  keyboardBottom: () => keyboardBottom.value,
+  spellings: (name) => spellingsOf(name),
+  tokenEntryByName,
+  editMessage,
 });
 
-function openChatMark(mark: HTMLElement, messageId: string): boolean {
-  const name = mark.dataset.name ?? "";
-  const start = Number(mark.dataset.start);
-  const end = Number(mark.dataset.end);
-  if (!name || !Number.isFinite(start) || !Number.isFinite(end)) return false;
-  chatPickMark = mark;
-  chatPick.value = {
-    messageId,
-    name,
-    start,
-    end,
-    tokenized: mark.classList.contains("md-token"),
-  };
-  void placeChatPick();
-  return true;
-}
+onBeforeUnmount(disposeChatPick);
 
-/** Жёлтая подсветка в ленте: поставить токен вместо значения. */
-function applyChatToken(): void {
-  const pick = chatPick.value;
-  if (!pick || pick.tokenized) return;
-  const message = messages.value.find((item) => item.id === pick.messageId);
-  if (!message) {
-    chatPick.value = null;
-    return;
-  }
-  const slice = message.content.slice(pick.start, pick.end);
-  const token = formatToken(pick.name);
-  const next = message.content.slice(0, pick.start) + token + message.content.slice(pick.end);
-  const index = tokenIndexAt(next, pick.name, pick.start);
-  const key = `${pick.name.toLocaleLowerCase()}#${index}`;
-  const bag = { ...(messageForms.value[pick.messageId] ?? {}), [key]: slice };
-  messageForms.value = { ...messageForms.value, [pick.messageId]: bag };
-  void editMessage(pick.messageId, next);
-  chatPick.value = null;
-}
-
-/** Другое написание в этом месте сообщения. Токен остаётся, меняется видимый текст. */
-function applyChatSpelling(spelling: string): void {
-  const pick = chatPick.value;
-  const text = spelling.trim();
-  if (!pick || !text) return;
-  const message = messages.value.find((item) => item.id === pick.messageId);
-  if (!message) {
-    chatPick.value = null;
-    return;
-  }
-  const slice = message.content.slice(pick.start, pick.end);
-  const tokenized = slice.startsWith("⟦");
-  if (tokenized) {
-    const index = tokenIndexAt(message.content, pick.name, pick.start);
-    const key = `${pick.name.toLocaleLowerCase()}#${index}`;
-    const bag = { ...(messageForms.value[pick.messageId] ?? {}), [key]: text };
-    messageForms.value = { ...messageForms.value, [pick.messageId]: bag };
-  } else {
-    const next = message.content.slice(0, pick.start) + text + message.content.slice(pick.end);
-    void editMessage(pick.messageId, next);
-  }
-  chatPick.value = null;
-}
-
-/** Крестик в ленте: снять токен в этом месте или просто закрыть облачко. */
-function dismissChatPick(): void {
-  const pick = chatPick.value;
-  if (!pick) return;
-  const message = messages.value.find((item) => item.id === pick.messageId);
-  const slice = message?.content.slice(pick.start, pick.end) ?? "";
-  if (message && slice.startsWith("⟦")) {
-    const index = tokenIndexAt(message.content, pick.name, pick.start);
-    const key = `${pick.name.toLocaleLowerCase()}#${index}`;
-    const form = messageForms.value[pick.messageId]?.[key];
-    const value = form && form.trim() ? form : tokenEntryByName(pick.name)?.value ?? slice;
-    const next = message.content.slice(0, pick.start) + value + message.content.slice(pick.end);
-    void editMessage(pick.messageId, next);
-  }
-  chatPick.value = null;
-}
-
-/** Спрятать облачко, не меняя текст: Esc и клик мимо. */
+/** Спрятать оба облачка, не меняя текст: Esc и клик мимо. */
 function hideTokenPicks(): void {
   fieldPick.value = null;
   fieldPickAnchor.value = null;
-  chatPickMark = null;
-  chatPickAnchor.value = null;
-  chatPick.value = null;
+  clearChatPick();
 }
 
 /** Перетаскивание выделения мышью/пальцем: поле ввода или лента сообщений. */
@@ -1405,6 +1211,33 @@ const {
     pendingReplaceAllCount.value = 0;
   },
 });
+
+const {
+  selectionRange,
+  selectionName,
+  selectionCaseSensitive,
+  selectionShared,
+  selectionSource,
+  selectionConfirm,
+  selectionMatch,
+  selectionAlreadyToken,
+  selectionBanner,
+  bannerFragment,
+  bannerToken,
+  bannerScope,
+  clearSelection,
+} = useSelectionBanner({
+  entries: () => declinedEntries.value,
+  tokenSession: () => isTokenSession(activeSession.value),
+  pendingSend: pendingTokenSend,
+  occurrences: {
+    token: occurrenceToken,
+    needle: occurrenceNeedle,
+    total: occurrenceTotal,
+    current: occurrenceCurrent,
+  },
+  t,
+});
 /**
  * Плашка под полем: новое слово, выделенный токен или серия замен.
  *
@@ -1412,24 +1245,6 @@ const {
  * закрывает облачко. Несколько вхождений — панель замены. Выделенный токен
  * открывает панель добавления, там же его можно переименовать.
  */
-const selectionBanner = computed(() => {
-  if (!isTokenSession(activeSession.value)) return false;
-  if (pendingTokenSend.value) return false;
-  if (selectionAlreadyToken.value) return true;
-  if (selectionRange.value && !selectionMatch.value) return true;
-  return (Boolean(selectionMatch.value) || Boolean(occurrenceToken.value)) && occurrenceTotal.value > 1;
-});
-
-const bannerFragment = computed(() => selectionRange.value?.text ?? occurrenceNeedle.value);
-const bannerToken = computed(() => selectionMatch.value?.name ?? occurrenceToken.value);
-
-/** Где находится текущее вхождение — подпись в плашке. */
-const bannerScope = computed(() => {
-  const target = occurrenceCurrent.value;
-  if (!target || target.scope !== "message") return "";
-  return target.role === "user" ? t("chat.tokens.inMyMessage") : t("chat.tokens.inAgentMessage");
-});
-
 function dismissSelection(): void {
   clearSelection();
   clearFeedSelection();
