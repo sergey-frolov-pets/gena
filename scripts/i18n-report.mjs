@@ -12,6 +12,7 @@
  *   node scripts/i18n-report.mjs          # таблица
  *   node scripts/i18n-report.mjs --json    # машинный вид
  *   node scripts/i18n-report.mjs de hi     # только эти локали, с ключами
+ *   node scripts/i18n-report.mjs --strict # код 1, если переведено не всё
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -63,6 +64,7 @@ function report(locale, tokens) {
 
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
+const strict = args.includes("--strict");
 const only = args.filter((arg) => !arg.startsWith("--"));
 const tokens = tokenKeys();
 const locales = readdirSync(root, { withFileTypes: true })
@@ -88,4 +90,10 @@ if (asJson) {
     console.log(`\n${row.lang}: не переведено ${row.missing.length}`);
     for (const key of row.missing) console.log(`  ${key}`);
   }
+}
+
+const incomplete = rows.filter((row) => row.missing.length > 0);
+if (incomplete.length > 0 && strict) {
+  console.error(`\nне переведено: ${incomplete.map((row) => `${row.lang} (${row.missing.length})`).join(", ")}`);
+  process.exitCode = 1;
 }

@@ -404,6 +404,33 @@ const de = {
   "tokens.dict.mb": "{value} MB",
   "chat.tokenModeAgentLocked":
     "Für diese Verbindung ist „Nur geschützter Modus“ aktiv. Der Chat kann den Schutz nicht aufheben — das geht in „Verbindungen“, in den Agenteneinstellungen.",
+  "tokens.namePlaceholder": "z. B. Einlage VTB",
+  "tokens.valuePlaceholder": "Was anstelle des Tokens eingesetzt wird",
+  "tokens.notePlaceholder": "Optional, kein Geheimnis",
+  "tokens.error.name_required": "Geben Sie einen Namen ein.",
+  "tokens.error.name_invalid": "Der Name darf keine Klammern oder Zeilenumbrüche enthalten.",
+  "tokens.error.name_duplicate": "Dieser Name ist bereits vergeben.",
+  "tokens.error.value_required": "Geben Sie einen Wert ein.",
+  "tokens.error.save_failed": "Speichern fehlgeschlagen: Gerätespeicher ist nicht verfügbar.",
+  "tokens.error.insecure_context":
+    "Verschlüsselung ist nicht verfügbar: öffnen Sie die Seite über https. Reines http blockiert die Krypto des Browsers, Werte lassen sich nicht sicher speichern.",
+  "tokens.error.broken": "Einträge, die nicht entschlüsselt werden konnten: {count}.",
+  "tokens.transfer.exported": "Exportierte Einträge: {count}.",
+  "tokens.transfer.imported": "Import: hinzugefügt {added}, ersetzt {replaced}, behalten {kept}.",
+  "tokens.transfer.conflicts": "Übereinstimmungen mit vorhandenen Einträgen: {count}.",
+  "tokens.error.password_required": "Geben Sie das Dateipasswort ein.",
+  "tokens.error.password_too_short": "Das Passwort muss mindestens {min} Zeichen haben.",
+  "tokens.error.password_mismatch": "Die Passwörter stimmen nicht überein.",
+  "tokens.error.no_entries": "Die Datei enthält keine Einträge.",
+  "tokens.error.bad_file": "Die Datei ist beschädigt oder keine Token-Datei.",
+  "tokens.error.unsupported_version": "Die Datei wurde mit einer neueren Version erstellt.",
+  "tokens.error.wrong_password": "Falsches Passwort.",
+  "chat.tokenModeOn": "Die Sitzung speichert Tokens; Werte werden vom Wörterbuch eingesetzt.",
+  "chat.tokenModeOff": "Die Sitzung speichert wieder Klartext.",
+  "chat.tokenModeNoEntries":
+    "Geschützter Modus ist an. Das Wörterbuch ist noch leer — markieren Sie Text im Eingabefeld und tippen Sie auf «Token erstellen», oder fügen Sie einen Eintrag in der Tabelle hinzu.",
+  "chat.tokenGuard":
+    "Nicht gesendet: das Token-Wörterbuch ist nicht verfügbar, daher könnte die Nachricht mit echten Werten beim Agenten ankommen. Öffnen Sie das Wörterbuch und prüfen Sie die Einträge.",
 } as const satisfies LocaleMessages;
 
 const es = {
@@ -519,6 +546,35 @@ const es = {
   "tokens.dict.mb": "{value} MB",
   "chat.tokenModeAgentLocked":
     "Esta conexión usa «Solo modo protegido». El chat no puede desactivarlo: se cambia en «Conexiones», en los ajustes del agente.",
+  "tokens.namePlaceholder": "p. ej., depósito VTB",
+  "tokens.valuePlaceholder": "Qué se sustituye en lugar del token",
+  "tokens.notePlaceholder": "Opcional, no es secreto",
+  "tokens.error.name_required": "Escribe un nombre.",
+  "tokens.error.name_invalid": "El nombre no puede contener corchetes ni saltos de línea.",
+  "tokens.error.name_duplicate": "Ese nombre ya está en uso.",
+  "tokens.error.value_required": "Escribe un valor.",
+  "tokens.error.save_failed":
+    "No se pudo guardar: el almacenamiento del dispositivo no está disponible.",
+  "tokens.error.insecure_context":
+    "El cifrado no está disponible: abre el sitio por https. El http simple bloquea la criptografía del navegador y los valores no se pueden guardar de forma segura.",
+  "tokens.error.broken": "Entradas que no se pudieron descifrar: {count}.",
+  "tokens.transfer.exported": "Entradas exportadas: {count}.",
+  "tokens.transfer.imported":
+    "Importación: añadidas {added}, reemplazadas {replaced}, conservadas {kept}.",
+  "tokens.transfer.conflicts": "Coincidencias con entradas actuales: {count}.",
+  "tokens.error.password_required": "Escribe la contraseña del archivo.",
+  "tokens.error.password_too_short": "La contraseña debe tener al menos {min} caracteres.",
+  "tokens.error.password_mismatch": "Las contraseñas no coinciden.",
+  "tokens.error.no_entries": "El archivo no tiene entradas.",
+  "tokens.error.bad_file": "El archivo está dañado o no es un archivo de tokens.",
+  "tokens.error.unsupported_version": "El archivo se creó con una versión más reciente.",
+  "tokens.error.wrong_password": "Contraseña incorrecta.",
+  "chat.tokenModeOn": "La sesión guarda tokens; los valores los sustituye el diccionario.",
+  "chat.tokenModeOff": "La sesión vuelve a guardar texto plano.",
+  "chat.tokenModeNoEntries":
+    "El modo protegido está activo. El diccionario aún está vacío: selecciona texto en el campo y pulsa «Crear token», o añade una entrada en la tabla.",
+  "chat.tokenGuard":
+    "No enviado: el diccionario de tokens no está disponible, así que el mensaje podría llegar al agente con los valores reales. Abre el diccionario y revisa las entradas.",
 } as const satisfies LocaleMessages;
 
 const pt = {
@@ -634,6 +690,35 @@ const pt = {
   "tokens.dict.mb": "{value} MB",
   "chat.tokenModeAgentLocked":
     "Esta conexão usa «Apenas modo protegido». O chat não pode desativar — muda-se em «Conexões», nas configurações do agente.",
+  "tokens.namePlaceholder": "ex.: depósito VTB",
+  "tokens.valuePlaceholder": "O que é substituído em vez do token",
+  "tokens.notePlaceholder": "Opcional, não é segredo",
+  "tokens.error.name_required": "Introduza um nome.",
+  "tokens.error.name_invalid": "O nome não pode conter parênteses retos nem quebras de linha.",
+  "tokens.error.name_duplicate": "Esse nome já está em uso.",
+  "tokens.error.value_required": "Introduza um valor.",
+  "tokens.error.save_failed":
+    "Não foi possível guardar: o armazenamento do dispositivo não está disponível.",
+  "tokens.error.insecure_context":
+    "A cifra não está disponível: abra o site por https. O http simples bloqueia a criptografia do navegador e os valores não podem ser guardados em segurança.",
+  "tokens.error.broken": "Entradas que não puderam ser decifradas: {count}.",
+  "tokens.transfer.exported": "Entradas exportadas: {count}.",
+  "tokens.transfer.imported":
+    "Importação: adicionadas {added}, substituídas {replaced}, mantidas {kept}.",
+  "tokens.transfer.conflicts": "Coincidências com entradas existentes: {count}.",
+  "tokens.error.password_required": "Introduza a palavra-passe do ficheiro.",
+  "tokens.error.password_too_short": "A palavra-passe deve ter pelo menos {min} caracteres.",
+  "tokens.error.password_mismatch": "As palavras-passe não coincidem.",
+  "tokens.error.no_entries": "O ficheiro não tem entradas.",
+  "tokens.error.bad_file": "O ficheiro está danificado ou não é um ficheiro de tokens.",
+  "tokens.error.unsupported_version": "O ficheiro foi criado numa versão mais recente.",
+  "tokens.error.wrong_password": "Palavra-passe errada.",
+  "chat.tokenModeOn": "A sessão guarda tokens; os valores são substituídos pelo dicionário.",
+  "chat.tokenModeOff": "A sessão volta a guardar texto simples.",
+  "chat.tokenModeNoEntries":
+    "Modo protegido ativo. O dicionário ainda está vazio — selecione texto no campo e toque em «Criar token», ou adicione uma entrada na tabela.",
+  "chat.tokenGuard":
+    "Não enviado: o dicionário de tokens não está disponível, por isso a mensagem pode chegar ao agente com os valores reais. Abra o dicionário e verifique as entradas.",
 } as const satisfies LocaleMessages;
 
 const zh = {
@@ -746,6 +831,30 @@ const zh = {
   "tokens.dict.mb": "{value} MB",
   "chat.tokenModeAgentLocked":
     "此连接已开启「仅保护模式」。聊天中无法关闭保护，请在「连接」的代理设置中修改。",
+  "tokens.namePlaceholder": "例如：VTB 存款",
+  "tokens.valuePlaceholder": "用来替代令牌的内容",
+  "tokens.notePlaceholder": "可选，不是秘密",
+  "tokens.error.name_required": "请输入名称。",
+  "tokens.error.name_invalid": "名称中不能包含方括号或换行。",
+  "tokens.error.name_duplicate": "该名称已被使用。",
+  "tokens.error.value_required": "请输入值。",
+  "tokens.error.save_failed": "保存失败：设备存储不可用。",
+  "tokens.error.insecure_context": "无法加密：请通过 https 打开网站。明文 http 会禁用浏览器的加密功能，值无法安全保存。",
+  "tokens.error.broken": "无法解密的条目：{count}。",
+  "tokens.transfer.exported": "已导出条目：{count}。",
+  "tokens.transfer.imported": "导入：新增 {added}，替换 {replaced}，保留 {kept}。",
+  "tokens.transfer.conflicts": "与现有条目重复：{count}。",
+  "tokens.error.password_required": "请输入文件密码。",
+  "tokens.error.password_too_short": "密码至少 {min} 个字符。",
+  "tokens.error.password_mismatch": "两次密码不一致。",
+  "tokens.error.no_entries": "文件中没有条目。",
+  "tokens.error.bad_file": "文件已损坏，或者不是令牌文件。",
+  "tokens.error.unsupported_version": "该文件由更新的版本创建。",
+  "tokens.error.wrong_password": "密码错误。",
+  "chat.tokenModeOn": "会话保存令牌，值由词典替换。",
+  "chat.tokenModeOff": "会话已恢复保存明文。",
+  "chat.tokenModeNoEntries": "保护模式已开启。词典还是空的——在输入框中选中文字后点「创建令牌」，或在表格里添加一条。",
+  "chat.tokenGuard": "未发送：令牌词典不可用，消息可能带着真实值到达智能体。请打开词典检查条目。",
 } as const satisfies LocaleMessages;
 
 const ja = {
@@ -859,6 +968,31 @@ const ja = {
   "tokens.dict.mb": "{value} MB",
   "chat.tokenModeAgentLocked":
     "この接続は「保護モードのみ」です。チャットでは保護を解除できません。「接続」のエージェント設定で変更します。",
+  "tokens.namePlaceholder": "例：VTB の定期預金",
+  "tokens.valuePlaceholder": "トークンの代わりに差し込む内容",
+  "tokens.notePlaceholder": "任意、秘密ではありません",
+  "tokens.error.name_required": "名前を入力してください。",
+  "tokens.error.name_invalid": "名前に角括弧や改行は使えません。",
+  "tokens.error.name_duplicate": "その名前はすでに使われています。",
+  "tokens.error.value_required": "値を入力してください。",
+  "tokens.error.save_failed": "保存できませんでした：端末のストレージが利用できません。",
+  "tokens.error.insecure_context":
+    "暗号化を利用できません。https でサイトを開いてください。http ではブラウザの暗号機能が使えず、値を安全に保存できません。",
+  "tokens.error.broken": "復号できなかった項目：{count}。",
+  "tokens.transfer.exported": "書き出した項目：{count}。",
+  "tokens.transfer.imported": "読み込み：追加 {added}、置換 {replaced}、保持 {kept}。",
+  "tokens.transfer.conflicts": "既存の項目との一致：{count}。",
+  "tokens.error.password_required": "ファイルのパスワードを入力してください。",
+  "tokens.error.password_too_short": "パスワードは {min} 文字以上にしてください。",
+  "tokens.error.password_mismatch": "パスワードが一致しません。",
+  "tokens.error.no_entries": "ファイルに項目がありません。",
+  "tokens.error.bad_file": "ファイルが壊れているか、トークンファイルではありません。",
+  "tokens.error.unsupported_version": "このファイルは新しいバージョンで作成されています。",
+  "tokens.error.wrong_password": "パスワードが違います。",
+  "chat.tokenModeOn": "セッションはトークンを保存し、値は辞書が差し込みます。",
+  "chat.tokenModeOff": "セッションは再び平文を保存します。",
+  "chat.tokenModeNoEntries": "保護モードがオンです。辞書はまだ空です。入力欄でテキストを選択して「トークン化」を押すか、表に項目を追加してください。",
+  "chat.tokenGuard": "送信しませんでした：トークン辞書が利用できないため、実値のままエージェントに届くおそれがあります。辞書を開いて項目を確認してください。",
 } as const satisfies LocaleMessages;
 
 const hi = {
@@ -973,6 +1107,33 @@ const hi = {
   "tokens.dict.mb": "{value} MB",
   "chat.tokenModeAgentLocked":
     "इस कनेक्शन में «केवल सुरक्षित मोड» चालू है। चैट में सुरक्षा हटाई नहीं जा सकती — इसे «कनेक्शन» में एजेंट सेटिंग्स में बदलें।",
+  "tokens.namePlaceholder": "जैसे, VTB जमा",
+  "tokens.valuePlaceholder": "टोकन के बदले क्या भरा जाए",
+  "tokens.notePlaceholder": "वैकल्पिक, गोपनीय नहीं",
+  "tokens.error.name_required": "नाम दर्ज करें।",
+  "tokens.error.name_invalid": "नाम में वर्ग कोष्ठक या पंक्ति-विराम नहीं हो सकते।",
+  "tokens.error.name_duplicate": "यह नाम पहले से लिया जा चुका है।",
+  "tokens.error.value_required": "मान दर्ज करें।",
+  "tokens.error.save_failed": "सहेजा नहीं जा सका: डिवाइस स्टोरेज उपलब्ध नहीं है।",
+  "tokens.error.insecure_context":
+    "एन्क्रिप्शन उपलब्ध नहीं: साइट को https से खोलें। सादा http ब्राउज़र का क्रिप्टो रोक देता है, इसलिए मान सुरक्षित रूप से सहेजे नहीं जा सकते।",
+  "tokens.error.broken": "जो प्रविष्टियाँ डिक्रिप्ट नहीं हो सकीं: {count}।",
+  "tokens.transfer.exported": "निर्यात की गई प्रविष्टियाँ: {count}।",
+  "tokens.transfer.imported": "आयात: जोड़ी {added}, बदली {replaced}, रखी {kept}।",
+  "tokens.transfer.conflicts": "मौजूदा प्रविष्टियों से मेल: {count}।",
+  "tokens.error.password_required": "फ़ाइल का पासवर्ड दर्ज करें।",
+  "tokens.error.password_too_short": "पासवर्ड कम से कम {min} अक्षरों का होना चाहिए।",
+  "tokens.error.password_mismatch": "पासवर्ड मेल नहीं खाते।",
+  "tokens.error.no_entries": "फ़ाइल में कोई प्रविष्टि नहीं है।",
+  "tokens.error.bad_file": "फ़ाइल खराब है या यह टोकन फ़ाइल नहीं है।",
+  "tokens.error.unsupported_version": "यह फ़ाइल नए संस्करण से बनाई गई है।",
+  "tokens.error.wrong_password": "गलत पासवर्ड।",
+  "chat.tokenModeOn": "सत्र टोकन रखता है; मान शब्दकोश से भरे जाते हैं।",
+  "chat.tokenModeOff": "सत्र फिर से सादा टेक्स्ट रखता है।",
+  "chat.tokenModeNoEntries":
+    "सुरक्षित मोड चालू है। शब्दकोश अभी खाली है — इनपुट फ़ील्ड में टेक्स्ट चुनें और «टोकन बनाएँ» दबाएँ, या तालिका में प्रविष्टि जोड़ें।",
+  "chat.tokenGuard":
+    "नहीं भेजा: टोकन शब्दकोश उपलब्ध नहीं है, इसलिए संदेश असली मानों के साथ एजेंट तक पहुँच सकता है। शब्दकोश खोलकर प्रविष्टियाँ जाँचें।",
 } as const satisfies LocaleMessages;
 
 const ar = {
@@ -1087,6 +1248,33 @@ const ar = {
   "tokens.dict.mb": "{value} ميغابايت",
   "chat.tokenModeAgentLocked":
     "هذا الاتصال مضبوط على «الوضع المحمي فقط». لا يمكن إلغاء الحماية من الدردشة — يُغيَّر في «الاتصالات» ضمن إعدادات الوكيل.",
+  "tokens.namePlaceholder": "مثلًا: وديعة VTB",
+  "tokens.valuePlaceholder": "ما يُستبدل به الرمز",
+  "tokens.notePlaceholder": "اختياري، ليس سرًا",
+  "tokens.error.name_required": "أدخل اسمًا.",
+  "tokens.error.name_invalid": "لا يمكن أن يحتوي الاسم على أقواس أو أسطر جديدة.",
+  "tokens.error.name_duplicate": "هذا الاسم مستخدم بالفعل.",
+  "tokens.error.value_required": "أدخل قيمة.",
+  "tokens.error.save_failed": "تعذّر الحفظ: مساحة تخزين الجهاز غير متاحة.",
+  "tokens.error.insecure_context":
+    "التشفير غير متاح: افتح الموقع عبر https. يمنع http العادي تشفير المتصفح، فلا يمكن حفظ القيم بأمان.",
+  "tokens.error.broken": "الإدخالات التي تعذّر فك تشفيرها: {count}.",
+  "tokens.transfer.exported": "الإدخالات المصدّرة: {count}.",
+  "tokens.transfer.imported": "الاستيراد: أُضيف {added}، استُبدل {replaced}، بقي {kept}.",
+  "tokens.transfer.conflicts": "تطابقات مع الإدخالات الحالية: {count}.",
+  "tokens.error.password_required": "أدخل كلمة مرور الملف.",
+  "tokens.error.password_too_short": "يجب ألا تقل كلمة المرور عن {min} حرفًا.",
+  "tokens.error.password_mismatch": "كلمتا المرور غير متطابقتين.",
+  "tokens.error.no_entries": "لا توجد إدخالات في الملف.",
+  "tokens.error.bad_file": "الملف تالف أو ليس ملف رموز.",
+  "tokens.error.unsupported_version": "أُنشئ الملف بإصدار أحدث.",
+  "tokens.error.wrong_password": "كلمة مرور خاطئة.",
+  "chat.tokenModeOn": "تحفظ الجلسة الرموز، ويستبدل القاموس القيم.",
+  "chat.tokenModeOff": "تعود الجلسة إلى حفظ النص العادي.",
+  "chat.tokenModeNoEntries":
+    "الوضع المحمي مفعّل. القاموس فارغ حتى الآن — حدّد نصًا في حقل الإدخال واضغط «إنشاء رمز»، أو أضف إدخالًا في الجدول.",
+  "chat.tokenGuard":
+    "لم يُرسَل: قاموس الرموز غير متاح، لذا قد تصل الرسالة إلى الوكيل بقيم حقيقية. افتح القاموس وتحقّق من الإدخالات.",
 } as const satisfies LocaleMessages;
 
 export const tokensByLocale = {
