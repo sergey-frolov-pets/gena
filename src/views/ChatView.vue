@@ -47,6 +47,10 @@ import {
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
+import { useDraftStorage } from "@/ui/composables/useDraftStorage";
+import { useConnection } from "@/ui/composables/useConnection";
+import { useComposerHeight } from "@/ui/composables/useComposerHeight";
+import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
@@ -140,15 +144,12 @@ import {
   shareMediaFile,
 } from "@/lib/media";
 import {
-  collectTrailingThoughts,
-  collectTurnThoughts,
-  thoughtText,
   withoutToolCalls,
 } from "@/domain/message-steps";
 import { planResume, type PendingTurn } from "@/domain/turn/resume";
 import type { RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
-import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
+import { formatClock, formatDuration } from "@/lib/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
 import { createTurnRunner } from "@/application/turn-runner";
 import { createQueueStore } from "@/application/queue-store";
@@ -2266,16 +2267,6 @@ const liveElapsed = computed(() => {
 /** Время работы агента в этом диалоге: плашка над полем ввода. */
 const turnElapsed = computed(() => (busy.value ? liveElapsed.value : ""));
 
-/** Время сообщения: часы появления в чате. */
-function messageClock(message: Message): string {
-  return formatClock(message.createdAt);
-}
-
-/** Длительность ответа для сообщения ленты: «42 с» или пусто. */
-function messageElapsed(index: number): string {
-  const ms = answerElapsed(feed.value, index);
-  return ms === null ? "" : formatDuration(ms, durationUnits.value);
-}
 /** Контейнер сообщений — для автоскролла. */
 const messagesEl = ref<HTMLElement | null>(null);
 /** Обёртка контента: её рост (картинки, шаги) возвращает нас к низу. */
@@ -2432,40 +2423,15 @@ const MAX_DOCUMENTS = 5;
 
 /* ── Черновик и незавершённый ход ─────────────────────────────────────── */
 
-function readText(key: string): string {
-  return readStoredText(window.localStorage, key);
-}
-
-function writeText(key: string, value: string): void {
-  writeStoredText(window.localStorage, key, value);
-}
-
-let draftTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Черновик сохраняется с задержкой, чтобы не писать в localStorage на каждый символ. */
-function saveDraftSoon(): void {
-  if (draftTimer) clearTimeout(draftTimer);
-  const key = draftKey(activeSessionId.value, activeProjectId.value);
-  const value = draft.value;
-  draftTimer = setTimeout(() => {
-    writeText(key, value);
-  }, 200);
-}
-
-/** Восстановить черновик диалога (или «нового» — свой на каждый проект). */
-function restoreDraft(id: string | null): void {
-  draft.value = readText(draftKey(id, activeProjectId.value));
-  void autoGrow();
-}
-
-/** Записать черновик немедленно — перед закрытием вкладки/уходом со страницы. */
-function flushDraft(): void {
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-  }
-  writeText(draftKey(activeSessionId.value, activeProjectId.value), draft.value);
-}
+const { readText, writeText, saveDraftSoon, restoreDraft, flushDraft } = useDraftStorage({
+  draft,
+  activeSessionId: () => activeSessionId.value ?? null,
+  activeProjectId: () => activeProjectId.value ?? null,
+  autoGrow,
+  draftKey,
+  readStoredText,
+  writeStoredText,
+});
 
 /** Уходим со страницы — забранная реплика возвращается в ленту, текст остаётся в поле. */
 function restoreLiftOnHide(): void {
@@ -2764,24 +2730,11 @@ function onComposerBlur(event: FocusEvent): void {
 
 /* ── Сеть и стабильность ──────────────────────────────────────────────── */
 
-const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
-
-function onOnline(): void {
-  online.value = true;
-  // Сеть вернулась — сразу пробуем подобрать ответ брошенного хода.
-  const id = activeSessionId.value;
-  if (id) void resumePending(id);
-}
-
-function onOffline(): void {
-  online.value = false;
-}
-
-function onBeforeUnload(event: BeforeUnloadEvent): void {
-  if (liveTurnCount() === 0) return;
-  event.preventDefault();
-  event.returnValue = "";
-}
+const { online } = useConnection({
+  liveTurnCount: () => liveTurnCount(),
+  activeSessionId: () => activeSessionId.value ?? null,
+  resumePending,
+});
 
 /** Реплика, готовая к отправке: текст + вложения (в памяти, до отправки). */
 interface ComposerPayload {
@@ -3128,10 +3081,6 @@ const lifted = ref<LiftedMessage | null>(null);
  * Единый блок размышлений хода. Ключ — id ответа (`live` — текущий ход),
  * по умолчанию свёрнут; состояние живёт до перезагрузки.
  */
-const thoughtOpen = ref<Record<string, boolean>>({});
-const LIVE_KEY = "live";
-
-/** Лента без облачков «Вызовы инструментов»: показываем мысли и ответы. */
 const feed = computed<Message[]>(() =>
   withoutToolCalls(messages.value).filter((m) => m.id !== lifted.value?.message.id),
 );
@@ -3163,76 +3112,27 @@ watch(activeSessionId, () => {
   feedLimit.value = FEED_WINDOW;
 });
 
-/** Все мысли хода, который заканчивается ответом `index`. */
-function turnThoughts(index: number): Message[] {
-  return collectTurnThoughts(feed.value, index);
-}
-
-/** Склеенный текст всех мыслей этого хода. */
-function turnThoughtText(index: number): string {
-  return thoughtText(turnThoughts(index));
-}
-
-function thoughtExpanded(key: string): boolean {
-  return thoughtOpen.value[key] === true;
-}
-
-/** Раскрыть/свернуть единый блок размышлений хода. */
-function toggleThought(key: string): void {
-  const next = { ...thoughtOpen.value };
-  if (next[key]) delete next[key];
-  else next[key] = true;
-  thoughtOpen.value = next;
-}
-
-/**
- * Тап по самому блоку размышлений.
- *
- * Строка «Размышления · N» слева — основная цель, но на телефоне в неё легко
- * промахнуться, а раскрытый текст мысли закрывает под ней пол-экрана. Поэтому
- * блок целиком работает как переключатель: тап по строке, по левой линии или
- * по пустому месту тела сворачивает раскрытые размышления. Выделение текста
- * (перетаскиванием) не считается тапом — иначе нельзя было бы скопировать мысль.
- */
-function onThoughtTap(event: MouseEvent, key: string): void {
-  if (!thoughtExpanded(key)) return;
-  const target = event.target as HTMLElement | null;
-  // Ссылки и кнопки внутри мысли живут своей жизнью.
-  if (target?.closest("a, button")) return;
-  const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
-  if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-  // Свернули осознанно — не даём тапу дойти до полотна чата и открыть ввод.
-  event.stopPropagation();
-  toggleThought(key);
-}
-
-/** Мысли текущего (ещё не завершённого) хода — тоже одним блоком. */
-const liveThoughts = computed<Message[]>(() => collectTrailingThoughts(feed.value));
-const liveThoughtText = computed(() => thoughtText(liveThoughts.value));
-
-/** Подпись роли: имя агента, а у прямого LLM — «модель (LLM)». */
-function roleLabel(message: Message): string {
-  if (message.role !== "assistant") return t(`chat.role.${message.role}` as never);
-  const agent =
-    agents.value.find((a) => a.id === (message.responderId || activeSession.value?.agentId)) ??
-    activeAgent.value;
-  if (!agent) return t("chat.agent");
-  if ((agent.protocol ?? "http_json") === "openai") {
-    const config = (agent.config ?? {}) as { model?: string };
-    const model =
-      config.model?.trim() ||
-      agent.settings.llmModel?.trim() ||
-      agent.name?.trim() ||
-      t("chat.agent");
-    return `${model} (LLM)`;
-  }
-  return agent.name?.trim() || t("chat.agent");
-}
-
-/** Подпись ассистента для текущего (ещё не записанного) ответа. */
-function agentRoleLabel(): string {
-  return roleLabel({ role: "assistant" } as Message);
-}
+const {
+  LIVE_KEY,
+  messageClock,
+  messageElapsed,
+  turnThoughts,
+  turnThoughtText,
+  thoughtExpanded,
+  toggleThought,
+  onThoughtTap,
+  liveThoughts,
+  liveThoughtText,
+  roleLabel,
+  agentRoleLabel,
+} = useFeedMeta({
+  feed,
+  durationUnits,
+  agents: () => agents.value,
+  activeAgent: () => activeAgent.value,
+  activeSession: () => activeSession.value,
+  t,
+});
 
 /**
  * Все диалоги: по ним строятся вкладки. Фильтр по агенту и поиск живут
@@ -3577,70 +3477,23 @@ watch([displayValues, composerTall, composerCollapsed], () => {
 }, { flush: "post" });
 
 /** Выставить ручную высоту поля и запомнить её: авто-рост её не перебьёт. */
-function setComposerManualHeight(px: number): void {
-  composerCollapsed.value = false;
-  const value = Math.min(COMPOSER_MANUAL_MAX, Math.max(COMPOSER_MANUAL_MIN, px));
-  composerManualHeight.value = Math.round(value);
-  const el = composerEl.value;
-  if (el) el.style.height = `${composerManualHeight.value}px`;
-  void autoGrow();
-}
-
-/**
- * Тянем за ручку на верхней границе поля: вверх — поле выше, вниз — ниже.
- * Тач и мышь одинаково, через pointer events.
- */
-function onComposerGripDown(event: PointerEvent): void {
-  const el = composerEl.value;
-  if (!el) return;
-  event.preventDefault();
-  const startY = event.clientY;
-  const startHeight = el.getBoundingClientRect().height;
-  const grip = event.currentTarget as HTMLElement | null;
-  try {
-    grip?.setPointerCapture?.(event.pointerId);
-  } catch {
-    // Старый WebView без захвата указателя: хватит слушателей на window.
-  }
-  // Ручка сверху: движение вверх (clientY меньше стартового) увеличивает поле.
-  const move = (e: PointerEvent) => setComposerManualHeight(startHeight + (startY - e.clientY));
-  const stop = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", stop);
-    window.removeEventListener("pointercancel", stop);
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", stop);
-  window.addEventListener("pointercancel", stop);
-}
-
-/** Двойной клик по ручке возвращает авторасчёт по строкам. */
-function resetComposerHeight(): void {
-  composerManualHeight.value = null;
-  composerCollapsed.value = false;
-  void autoGrow();
-}
-
-/**
- * Экранная клавиатура: телефон или планшет (узкий экран либо палец вместо мыши).
- * Нужна, чтобы не возвращать фокус в поле там, где это поднимает клавиатуру.
- */
-function usesOnScreenKeyboard(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return compact.value || window.matchMedia("(hover: none) and (pointer: coarse)").matches;
-}
-
-/** «Свернуть»: поле остаётся, высота становится в одну строку. */
-function collapseComposer(): void {
-  composerManualHeight.value = null;
-  composerCollapsed.value = true;
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  void autoGrow();
-  // «Свернуть» уменьшает поле, а не приглашает печатать: на телефоне фокус
-  // в поле поднял бы клавиатуру поверх только что сжатого поля.
-  if (!usesOnScreenKeyboard()) void nextTick(() => composerEl.value?.focus());
-}
+const {
+  onGripDown: onComposerGripDown,
+  resetHeight: resetComposerHeight,
+  collapse: collapseComposer,
+} = useComposerHeight({
+  el: composerEl,
+  manualHeight: composerManualHeight,
+  collapsed: composerCollapsed,
+  compact,
+  autoGrow,
+  onCollapse: () => {
+    fieldPick.value = null;
+    fieldPickAnchor.value = null;
+  },
+  min: COMPOSER_MANUAL_MIN,
+  max: COMPOSER_MANUAL_MAX,
+});
 
 /** Кнопка «Очистить» сверху левой колонки: только когда поле выросло до трёх строк. */
 function clearComposer(): void {
@@ -5538,9 +5391,6 @@ onMounted(() => {
   compactQuery = window.matchMedia("(max-width: 720px)");
   syncCompact(compactQuery.matches);
   compactQuery.addEventListener("change", onCompactChange);
-  window.addEventListener("online", onOnline);
-  window.addEventListener("offline", onOffline);
-  window.addEventListener("beforeunload", onBeforeUnload);
   window.addEventListener("pagehide", flushDraft);
   window.addEventListener("pagehide", restoreLiftOnHide);
   window.addEventListener("pagehide", flushQueue);
@@ -5587,9 +5437,6 @@ onUnmounted(() => {
   clearSilenceTimer();
   disposeTurns();
   compactQuery?.removeEventListener("change", onCompactChange);
-  window.removeEventListener("online", onOnline);
-  window.removeEventListener("offline", onOffline);
-  window.removeEventListener("beforeunload", onBeforeUnload);
   window.removeEventListener("pagehide", flushDraft);
   window.removeEventListener("pagehide", restoreLiftOnHide);
   window.removeEventListener("pagehide", flushQueue);
