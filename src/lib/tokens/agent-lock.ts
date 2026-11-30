@@ -12,7 +12,7 @@
  * такой агент помечен как «не настроен» и просит выбрать режим.
  */
 
-import { isLegacyPrivacy, isTrustedProvider, resolvePrivacyMode } from "@/lib/privacy/mode";
+import { isLegacyPrivacy, isTrustedProvider, resolvePrivacyMode } from "@/domain/privacy/mode";
 import { trustedProviders } from "@/lib/privacy/trusted-providers";
 import type { PrivacyMode } from "@/storage/types";
 

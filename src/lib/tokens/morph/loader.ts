@@ -11,7 +11,7 @@ import {
   MorphFileError,
   readMorphJson,
   type MorphDictionary,
-} from "./format";
+} from "@/domain/token/morph/format";
 
 /**
  * Откуда берём словарь. Файл лежит рядом с приложением (`public/morph`),

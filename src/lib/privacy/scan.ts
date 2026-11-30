@@ -6,7 +6,7 @@
  * а наружу отдаётся причина (`modelError`), чтобы щит мог показать «локально».
  */
 
-import { detectFindings, type Finding, type FindingType } from "@/lib/privacy/detect";
+import { detectFindings, type Finding, type FindingType } from "@/domain/privacy/detect";
 import {
   scanWithModel,
   type ModelScanErrorCode,

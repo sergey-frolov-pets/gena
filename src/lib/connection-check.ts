@@ -7,9 +7,9 @@
  */
 
 import type { Agent, OpenAIConfig } from "@/storage/types";
-import { AgentClientError } from "./transports/client-error";
-import { PicoConnection, type PicoSocketCtor } from "./transports/pico-connection";
-import { buildWsUrl } from "./transports/pico-ws";
+import { AgentClientError } from "@/infrastructure/transports/client-error";
+import { PicoConnection, type PicoSocketCtor } from "@/infrastructure/transports/pico-connection";
+import { buildWsUrl } from "@/infrastructure/transports/pico-ws";
 
 const CHECK_TIMEOUT_MS = 10_000;
 

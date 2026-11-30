@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ref } from "vue";
 import { useSessionTabs } from "./useSessionTabs";
-import { TABS_HIDDEN_KEY, TABS_STORAGE_KEY } from "@/turn/draft";
+import { TABS_HIDDEN_KEY, TABS_STORAGE_KEY } from "@/domain/turn/draft";
 import type { Session } from "@/storage/types";
 
 function session(id: string, updatedAt: number): Session {

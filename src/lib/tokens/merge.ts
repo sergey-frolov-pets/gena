@@ -7,7 +7,7 @@
  */
 
 import type { TransferEntry } from "./transfer";
-import { tokenNameKey } from "./format";
+import { tokenNameKey } from "@/domain/token/format";
 
 export type MergePolicy = "replace" | "keep";
 

@@ -10,7 +10,7 @@
  * лишь для восстановления спана, если модель ошиблась в индексах.
  */
 
-import type { Finding, FindingType } from "@/lib/privacy/detect";
+import type { Finding, FindingType } from "@/domain/privacy/detect";
 import {
   isPrivacyModelReady,
   privacyChatUrl,

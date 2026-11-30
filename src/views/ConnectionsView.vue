@@ -40,7 +40,8 @@ import {
   type AccountSnapshot,
 } from "@/lib/provider-account";
 import { connectableProviders, providerByBaseUrl } from "@/lib/providers";
-import { isTrustedProvider, resolvePrivacyMode } from "@/lib/privacy/mode";
+import { protocolForm } from "@/domain/protocol";
+import { isTrustedProvider, resolvePrivacyMode } from "@/domain/privacy/mode";
 import {
   isPrivacyModelReady,
   privacyModel,
@@ -64,9 +65,197 @@ import {
   serversFileFrom,
 } from "@/lib/server-settings-file";
 import { newId } from "@/lib/id";
+import { notifyAnswer, type PermissionState } from "@/lib/notifications";
+import {
+  fetchPushStatus,
+  pushState,
+  sendTestPush,
+  subscribePush,
+  unsubscribePush,
+  type PushState,
+  type PushStatus,
+} from "@/lib/push";
+import { openToken } from "@/lib/gena-server";
+import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import type { GenaServer } from "@/storage/types";
 
 const { t } = useLocale();
+
+// --- Уведомления ---
+// Политика показа — в `@/lib/notifications`; здесь переключатели и кнопки.
+const {
+  settings: noticeSettings,
+  permission: noticePermission,
+  patch: patchNoticeSettings,
+  ask: askNoticePermission,
+  refreshPermission: refreshNoticePermission,
+} = useNotificationsState();
+
+const noticeAnswer = computed({
+  get: () => noticeSettings.value.answer,
+  set: (value: boolean) => patchNoticeSettings({ answer: value }),
+});
+
+const noticeOnlyHidden = computed({
+  get: () => noticeSettings.value.onlyHidden,
+  set: (value: boolean) => patchNoticeSettings({ onlyHidden: value }),
+});
+
+const NOTICE_STATE_KEYS = {
+  granted: "connections.notify.state.granted",
+  denied: "connections.notify.state.denied",
+  default: "connections.notify.state.default",
+  unsupported: "connections.notify.state.unsupported",
+} as const satisfies Record<PermissionState, string>;
+
+const noticePermissionText = computed(() =>
+  t("connections.notify.permission", {
+    state: t(NOTICE_STATE_KEYS[noticePermission.value]),
+  }),
+);
+
+/** Итог кнопки «Проверить»: пусто, пока не нажимали. */
+const noticeTestResult = ref<"" | "sent" | "failed">("");
+
+async function allowNotifications(): Promise<void> {
+  noticeTestResult.value = "";
+  await askNoticePermission();
+}
+
+/** Проверочный тост: настройки игнорируем, показываем принудительно. */
+function testNotification(): void {
+  const sent = notifyAnswer(
+    { sessionId: `notice-test-${Date.now()}`, text: t("connections.notify.test") },
+    {
+      settings: { ...noticeSettings.value, answer: true, onlyHidden: false },
+      permission: noticePermission.value,
+      hidden: true,
+    },
+  );
+  noticeTestResult.value = sent ? "sent" : "failed";
+}
+
+onMounted(() => {
+  refreshNoticePermission();
+});
+
+// --- Push (этап B): подписка на сервере Gena ---
+// Состояние подписки знает браузер, кто получатель — сервер. Ошибки показываем текстом.
+const pushServerId = ref<string>("");
+const pushStatus = ref<PushState | "">("");
+const pushBusy = ref(false);
+const pushMessage = ref("");
+const pushFailed = ref(false);
+// Статус с сервера: сколько устройств подписано и подписано ли текущее.
+const pushServerStatus = ref<PushStatus | null>(null);
+
+const pushServer = computed(
+  () => servers.value.find((item) => item.id === pushServerId.value) ?? servers.value[0] ?? null,
+);
+
+const noticePushMessages = computed({
+  get: () => noticeSettings.value.pushMessages,
+  set: (value: boolean) => patchNoticeSettings({ pushMessages: value }),
+});
+
+const noticePushAccess = computed({
+  get: () => noticeSettings.value.pushAccess,
+  set: (value: boolean) => patchNoticeSettings({ pushAccess: value }),
+});
+
+const pushStatusText = computed(() => {
+  if (!servers.value.length) return t("connections.notify.push.noServer");
+  if (pushStatus.value === "unsupported") return t("connections.notify.push.unsupported");
+  if (pushStatus.value === "denied") return t("connections.notify.push.denied");
+  const devices = pushServerStatus.value?.count ?? 0;
+  if (pushStatus.value === "on") {
+    return devices > 1
+      ? t("connections.notify.push.connected") + " · " + String(devices)
+      : t("connections.notify.push.connected");
+  }
+  return t("connections.notify.push.disconnected");
+});
+
+async function refreshPushStatus(): Promise<void> {
+  try {
+    pushStatus.value = await pushState();
+  } catch {
+    pushStatus.value = "off";
+  }
+  const server = pushServer.value;
+  if (!server) {
+    pushServerStatus.value = null;
+    return;
+  }
+  try {
+    pushServerStatus.value = await fetchPushStatus({
+      url: server.url,
+      token: await openToken(server),
+    });
+  } catch {
+    // Сервер старее 1.2.0 или недоступен — показываем только состояние браузера.
+    pushServerStatus.value = null;
+  }
+}
+
+async function testPush(): Promise<void> {
+  const server = pushServer.value;
+  if (!server || pushBusy.value) return;
+  pushBusy.value = true;
+  pushMessage.value = "";
+  pushFailed.value = false;
+  try {
+    const sent = await sendTestPush({ url: server.url, token: await openToken(server) });
+    pushFailed.value = sent === 0;
+    pushMessage.value =
+      sent > 0 ? t("connections.notify.push.testSent") : t("connections.notify.push.testFailed");
+  } catch (e) {
+    pushFailed.value = true;
+    pushMessage.value = describeError(e);
+  } finally {
+    pushBusy.value = false;
+  }
+}
+
+async function connectPush(): Promise<void> {
+  const server = pushServer.value;
+  if (!server || pushBusy.value) return;
+  pushBusy.value = true;
+  pushMessage.value = "";
+  pushFailed.value = false;
+  try {
+    await subscribePush({ url: server.url, token: await openToken(server) });
+    pushMessage.value = t("connections.notify.push.connected");
+  } catch (e) {
+    pushFailed.value = true;
+    pushMessage.value = describeError(e);
+  } finally {
+    pushBusy.value = false;
+    await refreshPushStatus();
+  }
+}
+
+async function disconnectPush(): Promise<void> {
+  const server = pushServer.value;
+  if (!server || pushBusy.value) return;
+  pushBusy.value = true;
+  pushMessage.value = "";
+  pushFailed.value = false;
+  try {
+    await unsubscribePush({ url: server.url, token: await openToken(server) });
+    pushMessage.value = t("connections.notify.push.disconnected");
+  } catch (e) {
+    pushFailed.value = true;
+    pushMessage.value = describeError(e);
+  } finally {
+    pushBusy.value = false;
+    await refreshPushStatus();
+  }
+}
+
+onMounted(() => {
+  void refreshPushStatus();
+});
 
 const name = ref("");
 const address = ref("");
@@ -143,6 +332,8 @@ const providerUntrusted = computed(
 /** Агент, у которого берём готовый набор стандартных сообщений. */
 const importFromId = ref("");
 const protocol = ref<Protocol>("http_json");
+/** Поля формы по протоколу — таблица в `domain/protocol.ts`. */
+const form = computed(() => protocolForm(protocol.value));
 const model = ref("");
 const systemPrompt = ref("");
 const preferFree = ref(false);
@@ -405,7 +596,7 @@ const matchedProviderId = computed(() => providerByBaseUrl(address.value)?.id ??
 
 /** Ключ уже в форме или сохранён у редактируемого агента — можно спросить /models. */
 const canListModels = computed(() => {
-  if (protocol.value !== "openai" && protocol.value !== "model_pool") return false;
+  if (!form.value.models) return false;
   if (!address.value.trim()) return false;
   if (apiKey.value.trim()) return true;
   if (!editingId.value) return false;
@@ -859,7 +1050,7 @@ function addMixRoute(): void {
         </div>
       </div>
 
-      <div class="field" v-if="protocol === 'openai' || protocol === 'model_pool'">
+      <div class="field" v-if="form.providerPreset">
         <label>{{ t("connections.field.providerPreset") }}</label>
         <select :value="matchedProviderId" @change="applyProvider">
           <option value="">{{ t("connections.field.providerCustom") }}</option>
@@ -869,7 +1060,7 @@ function addMixRoute(): void {
         </select>
       </div>
 
-      <div v-if="protocol !== 'model_mix'" class="pair" :class="{ 'pair-one': editingId }">
+      <div v-if="form.address" class="pair" :class="{ 'pair-one': editingId }">
         <div class="field">
           <label>{{ addressLabel }}</label>
           <input v-model="address" :placeholder="addressPlaceholder" />
@@ -885,7 +1076,7 @@ function addMixRoute(): void {
         </div>
       </div>
 
-      <template v-if="protocol === 'openai' || protocol === 'model_pool'">
+      <template v-if="form.providerPreset">
         <div class="field">
           <div class="model-head">
             <span>{{ t("connections.field.models") }}</span>
@@ -934,7 +1125,7 @@ function addMixRoute(): void {
         </label>
       </template>
 
-      <template v-if="protocol === 'model_mix'">
+      <template v-if="form.routes">
         <div class="field">
           <label>{{ t("connections.field.routes") }}</label>
           <div v-for="(row, index) in mixRoutes" :key="index" class="model-row">
@@ -965,15 +1156,15 @@ function addMixRoute(): void {
       </template>
 
       <div class="row">
-        <div class="field" v-if="protocol !== 'pico_ws'">
+        <div class="field" v-if="form.contextSize">
           <label>{{ t("connections.field.contextSize") }}</label>
           <input v-model.number="contextSize" type="number" min="0" />
         </div>
-        <div class="field" v-if="protocol !== 'model_pool' && protocol !== 'model_mix'">
+        <div class="field" v-if="form.callLimit">
           <label>{{ t("connections.field.callLimit") }}</label>
           <input v-model.number="callLimit" type="number" min="0" />
         </div>
-        <div class="field" v-if="protocol === 'http_json'">
+        <div class="field" v-if="form.llmModel">
           <label>{{ t("connections.field.llmModel") }}</label>
           <input v-model="llmModel" :placeholder="t('connections.field.llmModelPlaceholder')" />
         </div>
@@ -1003,7 +1194,7 @@ function addMixRoute(): void {
 
       <details class="extras">
         <summary>{{ t("connections.extras") }}</summary>
-        <div v-if="protocol === 'openai' || protocol === 'model_pool'" class="field">
+        <div v-if="form.providerPreset" class="field">
           <label>{{ t("connections.field.systemPrompt") }}</label>
           <input v-model="systemPrompt" type="text" />
         </div>
@@ -1035,7 +1226,7 @@ function addMixRoute(): void {
       </div>
       </details>
 
-      <p v-if="protocol === 'pico_ws'" class="muted small">
+      <p v-if="!form.contextSize" class="muted small">
         {{ t("connections.hint.picoContextIgnored") }}
       </p>
 
@@ -1154,7 +1345,7 @@ function addMixRoute(): void {
           })
         }}
       </div>
-      <details v-if="agent.protocol !== 'model_mix'" class="extras">
+      <details v-if="!protocolForm(agent.protocol).routes" class="extras">
         <summary>{{ t("connections.updateKey") }}</summary>
         <p v-if="accounts[agent.id]?.expiresAt" class="muted small">
           {{ t("connections.col.expires") }}: {{ accounts[agent.id].expiresAt }}
@@ -1419,6 +1610,92 @@ function addMixRoute(): void {
           {{ privacyModelStatusText }}
         </span>
       </div>
+    </div>
+
+    <hr class="block-split" />
+    <h3 class="block-title">{{ t("connections.notify.title") }}</h3>
+    <p class="small">{{ t("connections.notify.lead") }}</p>
+
+    <label class="check">
+      <input v-model="noticeAnswer" type="checkbox" />
+      {{ t("connections.notify.answer") }}
+    </label>
+
+    <label class="check">
+      <input v-model="noticeOnlyHidden" type="checkbox" />
+      {{ t("connections.notify.onlyHidden") }}
+    </label>
+
+    <p class="small">{{ noticePermissionText }}</p>
+
+    <div class="actions">
+      <button v-if="noticePermission === 'default'" type="button" @click="allowNotifications">
+        {{ t("connections.notify.allow") }}
+      </button>
+      <button
+        type="button"
+        :disabled="noticePermission !== 'granted'"
+        @click="testNotification"
+      >
+        {{ t("connections.notify.test") }}
+      </button>
+      <span v-if="noticeTestResult === 'sent'" class="small ok">
+        {{ t("connections.notify.testSent") }}
+      </span>
+      <span v-if="noticeTestResult === 'failed'" class="small error">
+        {{ t("connections.notify.testFailed") }}
+      </span>
+    </div>
+
+    <h4 class="block-title">{{ t("connections.notify.push.title") }}</h4>
+    <p class="small">{{ t("connections.notify.push.lead") }}</p>
+
+    <div v-if="servers.length" class="field">
+      <label>{{ t("connections.servers.title") }}</label>
+      <select v-model="pushServerId">
+        <option v-for="server in servers" :key="server.id" :value="server.id">
+          {{ server.name }}
+        </option>
+      </select>
+    </div>
+
+    <label class="check">
+      <input v-model="noticePushMessages" type="checkbox" />
+      {{ t("connections.notify.push.messages") }}
+    </label>
+
+    <label class="check">
+      <input v-model="noticePushAccess" type="checkbox" />
+      {{ t("connections.notify.push.access") }}
+    </label>
+
+    <p class="small">{{ pushStatusText }}</p>
+
+    <div class="actions">
+      <button
+        type="button"
+        :disabled="!pushServer || pushBusy || pushStatus === 'on'"
+        @click="connectPush"
+      >
+        {{ t("connections.notify.push.on") }}
+      </button>
+      <button
+        type="button"
+        :disabled="!pushServer || pushBusy || pushStatus !== 'on'"
+        @click="disconnectPush"
+      >
+        {{ t("connections.notify.push.off") }}
+      </button>
+      <button
+        type="button"
+        :disabled="!pushServer || pushBusy || pushStatus !== 'on'"
+        @click="testPush"
+      >
+        {{ t("connections.notify.push.test") }}
+      </button>
+      <span v-if="pushMessage" class="small" :class="pushFailed ? 'error' : 'ok'">
+        {{ pushMessage }}
+      </span>
     </div>
 
     <AccessModal

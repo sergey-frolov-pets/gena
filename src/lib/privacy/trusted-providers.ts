@@ -7,7 +7,7 @@
 
 import { ref } from "vue";
 
-import { normalizeTrustedProviders } from "@/lib/privacy/mode";
+import { normalizeTrustedProviders } from "@/domain/privacy/mode";
 
 const STORAGE_KEY = "gena.trusted-providers";
 

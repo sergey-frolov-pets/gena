@@ -13,12 +13,12 @@
  * слово.
  */
 
-import { parseTokens } from "./format";
+import { parseTokens } from "@/domain/token/format";
 import { tokenSpans } from "./occurrences";
-import { tokensToValues } from "./format";
+import { tokensToValues } from "@/domain/token/format";
 import { restoreValues } from "./registry";
 import { declineValue } from "./morph/service";
-import { MORPH_CASES } from "./morph/format";
+import { MORPH_CASES } from "@/domain/token/morph/format";
 
 /** Индекс падежа в порядке файла словаря: nomn, gent, datv, accs, ablt, loct. */
 const GENT = MORPH_CASES.indexOf("gent");

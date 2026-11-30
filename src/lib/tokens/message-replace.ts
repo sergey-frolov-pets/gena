@@ -7,7 +7,7 @@
  * Сама функция чистая: хранилище, защищённый режим и правку сообщения решает экран.
  */
 
-import { formatToken } from "./format";
+import { formatToken } from "@/domain/token/format";
 import { findOccurrences, replaceSpan } from "./occurrences";
 
 export interface MessageReplaceResult {

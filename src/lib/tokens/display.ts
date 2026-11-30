@@ -12,7 +12,7 @@
  * а не часть записи. Форму подсказывает `formFor`: имя + номер вхождения.
  */
 
-import { parseTokens, normalizeTokenName, tokensToValues, type TokenLookup } from "./format";
+import { parseTokens, normalizeTokenName, tokensToValues, type TokenLookup } from "@/domain/token/format";
 import { replaceValues, restoreValues, type TokenEntry } from "./registry";
 
 /** Исходная форма токена: имя и номер вхождения среди одноимённых. */

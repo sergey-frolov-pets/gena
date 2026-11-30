@@ -93,3 +93,54 @@ self.addEventListener("fetch", (event) => {
     }),
   );
 });
+
+/* ---------------------------------------------------------------- Web Push --
+   Payload приходит с сервера и содержит только тип события и имя диалога
+   или проекта — текст сообщений в push не уходит никогда. Здесь только показ
+   уведомления и переход в нужный диалог по клику. */
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const title = typeof data.title === "string" && data.title ? data.title : "Gena";
+  const options = {
+    body: typeof data.body === "string" ? data.body : "",
+    tag: typeof data.tag === "string" && data.tag ? data.tag : "gena",
+    renotify: false,
+    icon: "./icon-192.png",
+    badge: "./icon-192.png",
+    data: { url: typeof data.url === "string" && data.url ? data.url : "./#/chat" },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(
+    (event.notification.data && event.notification.data.url) || "./#/chat",
+    self.location.origin,
+  ).href;
+  // Открытая вкладка Gena: фокусируем её и переводим на нужный диалог.
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const own = windows.find((client) => client.url.startsWith(self.location.origin));
+      if (own) {
+        await own.focus();
+        if ("navigate" in own) {
+          try {
+            await own.navigate(target);
+          } catch {
+            // Вкладку успели закрыть — ниже откроем новую.
+          }
+        }
+        return;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
+});

@@ -37,7 +37,7 @@ import {
   type TransferEntry,
 } from "@/lib/tokens/transfer";
 import ConfirmModal from "@/components/ConfirmModal.vue";
-import { loadNameBases, saveNameBases } from "@/lib/tokens/name-bases";
+import { loadNameBases, saveNameBases } from "@/domain/token/name-bases";
 
 const { t, locale } = useLocale();
 

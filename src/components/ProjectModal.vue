@@ -1,0 +1,315 @@
+<script setup lang="ts">
+/**
+ * Модалка проекта: создать, переименовать, задать цвет и описание.
+ *
+ * Форму держит у себя, наружу уходит только результат — так стор не знает
+ * про черновики полей. Удаление просит подтверждение у вызывающего.
+ */
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useLocale } from "@/i18n";
+import { projectColor } from "@/lib/project-color";
+import { PROJECT_NAME_LIMIT } from "@/lib/projects";
+import type { Project } from "@/storage/types";
+
+const props = defineProps<{
+  open: boolean;
+  /** Проект для правки; null — создаём новый. */
+  project: Project | null;
+}>();
+
+const emit = defineEmits<{
+  save: [{ name: string; color: string; description: string; context: string }];
+  cancel: [];
+  remove: [id: string];
+}>();
+
+const { t } = useLocale();
+
+const COLORS = ["#7c5cff", "#2f9e6e", "#c2410c", "#0f766e", "#b45309", "#be185d"];
+
+const name = ref("");
+const description = ref("");
+const context = ref("");
+const color = ref("");
+const cardEl = ref<HTMLElement | null>(null);
+
+const isNew = computed(() => props.project === null);
+const title = computed(() => (isNew.value ? t("project.createTitle") : t("project.editTitle")));
+const preview = computed(() => color.value || projectColor(props.project?.id ?? name.value));
+const canSave = computed(() => name.value.trim().length > 0);
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) {
+      window.removeEventListener("keydown", onKeydown);
+      return;
+    }
+    name.value = props.project?.name ?? "";
+    description.value = props.project?.description ?? "";
+    context.value = props.project?.context ?? "";
+    color.value = props.project?.color ?? "";
+    window.addEventListener("keydown", onKeydown);
+    void Promise.resolve().then(() => {
+      const input = cardEl.value?.querySelector<HTMLInputElement>("input[type=text]");
+      input?.focus();
+      input?.select();
+    });
+  },
+  { immediate: true },
+);
+
+function onKeydown(event: KeyboardEvent): void {
+  if (!props.open) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    emit("cancel");
+  }
+}
+
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+
+function save(): void {
+  if (!canSave.value) return;
+  emit("save", {
+    name: name.value,
+    color: color.value,
+    description: description.value,
+    context: context.value,
+  });
+}
+
+function remove(): void {
+  if (props.project) emit("remove", props.project.id);
+}
+</script>
+
+<template>
+  <div v-if="open" class="pmodal" role="dialog" aria-modal="true" :aria-label="title">
+    <div class="pmodal__backdrop" @click="emit('cancel')" />
+    <form ref="cardEl" class="pmodal__card" @submit.prevent="save">
+      <h3 class="pmodal__title">{{ title }}</h3>
+
+      <label class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.name") }}</span>
+        <input
+          v-model="name"
+          type="text"
+          class="pmodal__input"
+          :maxlength="PROJECT_NAME_LIMIT"
+          :placeholder="t('project.name')"
+          required
+        />
+      </label>
+
+      <label class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.description") }}</span>
+        <input
+          v-model="description"
+          type="text"
+          class="pmodal__input"
+          maxlength="500"
+          :placeholder="t('project.description')"
+        />
+      </label>
+
+      <label class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.context") }}</span>
+        <textarea
+          v-model="context"
+          class="pmodal__input pmodal__textarea"
+          rows="4"
+          maxlength="4000"
+          :placeholder="t('project.contextHint')"
+        ></textarea>
+      </label>
+
+      <div class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.color") }}</span>
+        <div class="pmodal__colors" role="radiogroup" :aria-label="t('project.color')">
+          <button
+            v-for="option in COLORS"
+            :key="option"
+            type="button"
+            class="pmodal__color"
+            :class="{ 'is-on': color === option }"
+            :style="{ background: option }"
+            role="radio"
+            :aria-checked="color === option"
+            :aria-label="option"
+            @click="color = color === option ? '' : option"
+          ></button>
+          <button
+            type="button"
+            class="pmodal__color pmodal__color--auto"
+            :class="{ 'is-on': color === '' }"
+            role="radio"
+            :aria-checked="color === ''"
+            @click="color = ''"
+          >
+            <span :style="{ background: preview }"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="pmodal__actions">
+        <button
+          v-if="!isNew"
+          type="button"
+          class="pmodal__btn pmodal__btn--danger"
+          @click="remove"
+        >
+          {{ t("project.delete") }}
+        </button>
+        <span class="pmodal__spacer"></span>
+        <button type="button" class="pmodal__btn" @click="emit('cancel')">
+          {{ t("project.cancel") }}
+        </button>
+        <button type="submit" class="pmodal__btn is-primary" :disabled="!canSave">
+          {{ t("project.save") }}
+        </button>
+      </div>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+.pmodal {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.pmodal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(2px);
+}
+
+.pmodal__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 32%);
+}
+
+.pmodal__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pmodal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pmodal__label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.pmodal__input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.pmodal__input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pmodal__textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.pmodal__colors {
+  display: flex;
+  gap: 8px;
+}
+
+.pmodal__color {
+  width: 26px;
+  height: 26px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pmodal__color.is-on {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--panel) inset;
+}
+
+.pmodal__color--auto {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  background: transparent;
+}
+
+.pmodal__color--auto span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.pmodal__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pmodal__spacer {
+  flex: 1;
+}
+
+.pmodal__btn {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.pmodal__btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.pmodal__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pmodal__btn--danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+</style>

@@ -30,10 +30,11 @@ import {
 import { openAgentKey, sealAgentKey } from "@/crypto/agent-key-cipher";
 import { clearSnapshot } from "@/storage/snapshot";
 import { replaceValues, restoreValues } from "@/lib/tokens/registry";
-import { expandDialogAliases, upsertAlias } from "@/lib/tokens/dialog-alias";
+import { expandDialogAliases, upsertAlias } from "@/domain/token/dialog-alias";
 import { normalizeTags } from "@/lib/session-tags";
 import { newId } from "@/lib/id";
 import { scheduleServerSync, deleteServerSession } from "@/lib/server-sessions";
+import { syncProjectSessionIds } from "@/lib/projects";
 
 /** Настройки из формы: лимиты — целые ≥ 0, модель — без пробелов по краям. */
 function normalizeSettings(input: Partial<typeof DEFAULT_AGENT_SETTINGS>) {
@@ -50,6 +51,32 @@ export const agents = ref<Agent[]>([]);
 export const sessions = ref<Session[]>([]);
 export const messages = ref<Message[]>([]);
 export const activeSessionId = ref<string | null>(null);
+const ACTIVE_PROJECT_KEY = "gena.chat.project";
+
+function savedProjectId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_PROJECT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Активный проект: в нём «+» создаёт диалог, он же подсвечен в шапке.
+ * Живёт между перезагрузками; `null` — «Без проекта».
+ */
+export const activeProjectId = ref<string | null>(savedProjectId());
+
+export function setActiveProject(id: string | null): void {
+  activeProjectId.value = id;
+  try {
+    if (id) localStorage.setItem(ACTIVE_PROJECT_KEY, id);
+    else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+  } catch {
+    // Приватный режим или отключённое хранилище — не критично.
+  }
+}
+
 /** Отмеченные сессии для «очистить, кроме выбранных». */
 export const selectedSessionIds = ref<Set<string>>(new Set());
 /** Сессии прочитаны из базы — можно решать, существуют ли диалоги из очереди. */
@@ -176,7 +203,7 @@ export async function getAgentKey(agent: Agent): Promise<string> {
   return openAgentKey(agent.sealedKey, agent.id);
 }
 
-export async function createSession(agentId: string, title: string): Promise<Session> {
+export async function createSession(agentId: string, title: string, projectId?: string): Promise<Session> {
   const now = Date.now();
   const session: Session = {
     id: newId("sess"),
@@ -186,7 +213,10 @@ export async function createSession(agentId: string, title: string): Promise<Ses
     updatedAt: now,
     messageCount: 0,
   };
+  if (projectId) session.projectId = projectId;
   await putSession(session);
+  // Состав проекта — канон в сессии, `sessionIds` лишь производное поле.
+  if (projectId) await syncProjectSessionIds(projectId);
   await loadSessions();
   return session;
 }

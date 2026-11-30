@@ -7,6 +7,7 @@
 
 import type { GenaServer } from "@/storage/types";
 import { openAgentKey } from "@/crypto/agent-key-cipher";
+import { ensureDeviceId } from "./device";
 
 export interface ServerInfo {
   name: string;
@@ -145,6 +146,8 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  // Id устройства: сервер по нему ведёт push-подписки и троттлинг.
+  headers.set("X-Gena-Device", ensureDeviceId());
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
 
   let response: Response;
@@ -452,11 +455,15 @@ export class GenaServerClient {
   }
 }
 
+/** Токен сервера в открытом виде — для вызовов вне клиента (push, снимки). */
+export async function openToken(server: GenaServer, token?: string): Promise<string> {
+  return token ?? (await openAgentKey(server.sealedToken, server.id));
+}
+
 /** Клиент по записи сервера; токен расшифровывается ключом устройства. */
 export async function clientFor(
   server: GenaServer,
   token?: string,
 ): Promise<GenaServerClient> {
-  const value = token ?? (await openAgentKey(server.sealedToken, server.id));
-  return new GenaServerClient(normalizeServerUrl(server.url), value);
+  return new GenaServerClient(normalizeServerUrl(server.url), await openToken(server, token));
 }

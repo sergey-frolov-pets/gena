@@ -4,8 +4,9 @@
  * (toolbar → stage с пузырями → dock с композером), данные и транспорт — Gena.
  * Голос: диктовка (Web Speech) и озвучка ответов (Speech Synthesis).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import {
+  activeProjectId,
   activeSessionId,
   agents,
   appendMessage,
@@ -21,6 +22,7 @@ import {
   loadSessions,
   messages,
   pinSession,
+  setActiveProject,
   setSessionTags,
   removeMessage,
   removeMessageByServerId,
@@ -36,22 +38,37 @@ import {
 import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
 import { collectTags } from "@/lib/session-tags";
-import { composerFieldHeight, isSendKey } from "@/lib/composer";
 import { clampShiftX } from "@/lib/popover-clamp";
+import { composerButtonsSignature } from "@/lib/composerLayout";
 import {
-  COMPOSER_LAYOUTS,
-  COMPOSER_SIDE_GAPS,
-  composerButtonsSignature,
-  layoutForLines,
-  resolveComposerLayout,
-  type ComposerLayout,
-} from "@/lib/composerLayout";
-import { measureCaret, placeBubble } from "@/lib/tokens/caret-point";
-import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
+  COMPOSER_MANUAL_MAX,
+  COMPOSER_MANUAL_MIN,
+  useComposer,
+} from "@/ui/composables/useComposer";
+import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
+import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
+import { useDraftStorage } from "@/ui/composables/useDraftStorage";
+import { useConnection } from "@/ui/composables/useConnection";
+import { useComposerHeight } from "@/ui/composables/useComposerHeight";
+import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
+import { useChatPick } from "@/ui/composables/useChatPick";
+import { useFieldPick } from "@/ui/composables/useFieldPick";
+import { useOccurrences } from "@/ui/composables/useOccurrences";
+import { useFeedMeta } from "@/ui/composables/useFeedMeta";
+import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
+import { useViewport } from "@/ui/composables/useViewport";
+import { useNotificationsState } from "@/ui/composables/useNotificationsState";
+import { notifyAnswer } from "@/lib/notifications";
+import { describeFieldPick, tokenAtCaret } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
+import ComposerField from "@/ui/components/ComposerField.vue";
+import ComposerPanel from "@/ui/components/ComposerPanel.vue";
+import ComposerTokenBar from "@/ui/components/ComposerTokenBar.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
+import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
+
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
 import MessageBubble from "@/components/MessageBubble.vue";
@@ -61,7 +78,12 @@ import ContextPicker from "@/components/ContextPicker.vue";
 import { makeChip, type ContextChip } from "@/lib/context-bridge";
 import { resolveContext, withContext } from "@/lib/context-resolve";
 import {
+  addSessionToProject,
+  countByProject,
   createProject,
+  migrateProjectLinks,
+  removeSessionFromProject,
+  updateProject,
   removeProject,
   saveSessionSummary,
 } from "@/lib/projects";
@@ -77,7 +99,7 @@ import { viewerHtml, viewerKindOf, type ViewerKind, type ViewerLabels } from "@/
 import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
 import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
-import { listMessages, listProjects, listServers, putSession } from "@/storage/db";
+import { listMessages, listProjects, listServers, listSessions, putSession } from "@/storage/db";
 import {
   createServerSession,
   listServerSessions,
@@ -127,40 +149,28 @@ import {
   shareMediaFile,
 } from "@/lib/media";
 import {
-  collectTrailingThoughts,
-  collectTurnThoughts,
-  thoughtText,
   withoutToolCalls,
-} from "@/lib/turns";
-import {
-  hasAnswerSince,
-  isPendingFresh,
-  shouldResume,
-  type PendingTurn,
-} from "@/lib/resume";
-import { readQueued, toPersisted, type RestoredQueue } from "@/lib/queue";
+} from "@/domain/message-steps";
+import { planResume, type PendingTurn } from "@/domain/turn/resume";
+import type { RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
-import { answerElapsed, formatClock, formatDuration } from "@/lib/time";
-import { capabilitiesOf } from "@/lib/transports";
-import { isBusySession as isSessionBusy, liveSessionCount, pickRunnable } from "@/lib/turn-queue";
+import { formatClock, formatDuration } from "@/lib/time";
+import { capabilitiesOf } from "@/infrastructure/transports";
+import { createTurnRunner } from "@/application/turn-runner";
+import { createQueueStore } from "@/application/queue-store";
+import { createPendingTurns } from "@/application/pending-turns";
 import { useSessionTabs } from "@/composables/useSessionTabs";
-import { tabAfterClose } from "@/turn/tabs";
+import { tabAfterClose } from "@/domain/turn/tabs";
 import { useLiveTurns } from "@/composables/useLiveTurns";
 import {
   AGENT_STORAGE_KEY,
   FEED_WINDOW,
-  MAX_PENDING,
-  PENDING_KEY,
   declinedKey,
   draftKey,
-  forgetPending,
-  parsePending,
-  pendingFor,
   readStoredText,
-  rememberPending,
   writeStoredText,
-} from "@/turn/draft";
-import { idleTurn, stepTurn } from "@/turn/machine";
+} from "@/domain/turn/draft";
+import { idleTurn, stepTurn } from "@/domain/turn/machine";
 import {
   entriesForSession,
   loadTokens,
@@ -175,10 +185,10 @@ import {
   TokenError,
   type TokenEntry,
 } from "@/lib/tokens/registry";
-import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/lib/tokens/format";
-import { aliasByName, upsertAlias } from "@/lib/tokens/dialog-alias";
-import { findSelectionEntry, replaceRange } from "@/lib/tokens/selection";
-import { loadNameBases, suggestBaseNames } from "@/lib/tokens/name-bases";
+import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { aliasByName, upsertAlias } from "@/domain/token/dialog-alias";
+import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
+import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { replaceSelectionWithToken, replaceTokenWithValue } from "@/lib/tokens/message-replace";
 import {
   applyForms,
@@ -199,7 +209,6 @@ import {
   findOccurrences,
   replaceAllInText,
   replaceSpan,
-  stepIndex,
 } from "@/lib/tokens/occurrences";
 import {
   draftOffsetForVisible,
@@ -212,29 +221,26 @@ import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
 import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
 import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
-import { findOfferSpans } from "@/lib/tokens/substitute";
+import { findOfferSpans } from "@/domain/token/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
 import { loadMorph } from "@/lib/tokens/morph/service";
-import { forAgent, historyForAgent, tokensReady } from "@/lib/tokens/outgoing";
-import { insertTokenAt } from "@/lib/tokens/insert";
+import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
+import { historyFor, visibleHistory } from "@/application/history";
+import { classifyFailure } from "@/domain/turn/failure";
+import { insertTokenAt } from "@/domain/token/insert";
 import {
   applyTokenPick,
   filterTokenNames,
   findTokenTrigger,
   type TokenTrigger,
-} from "@/lib/tokens/trigger";
+} from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
+/** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
+const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
 import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
-import type { Finding, FindingType } from "@/lib/privacy/detect";
-import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
-import { scanPrivacy } from "@/lib/privacy/scan";
-import { planAutoTokens } from "@/lib/privacy/autotoken";
-import { restoreTokenValue, tokenUsedInHistory } from "@/lib/privacy/panel";
-import { keepDeclinedAway, readDeclinedSet, valueHash, writeDeclinedSet } from "@/lib/privacy/declined";
-import { autoTokenIdsOfSession, gcAutoTokens } from "@/lib/privacy/gc";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -314,378 +320,9 @@ function isTokenSession(session?: Session | null): boolean {
   return tokenModeActive(session, pendingTokenMode.value);
 }
 
-// --- M3: проверка перед отправкой ---
-// Панель не запрещает отправку, а предлагает: найденные значения заменяются
-// на `[сумма]`, `[карта]` и т.п. Работает только в защищённом режиме
-// (решение Сергея 26.11.2026): в обычном чате подсказка не появляется,
-// текст уходит как есть.
-const privacyFindings = ref<Finding[]>([]);
-/** Включённые чипы типов с панели: null — панель не открывалась, закрываем всё. */
-const privacySendTypes = ref<Set<FindingType> | null>(null);
-/** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
-const privacyFindText = ref("");
-const privacyMasked = ref(0);
-const privacyUndoText = ref<string | null>(null);
-/** Записи, созданные последним автоскрытием: откат снимает их одним пакетом. */
-const privacyAutoIds = ref<string[]>([]);
-const privacyDismissed = ref<string | null>(null);
-/** Панель открыта, пока не нажали ×: «Скрыть» и «Вернуть текст» её не сворачивают. */
-const privacyPanelOpen = ref(false);
-let privacyTimer: ReturnType<typeof setTimeout> | null = null;
-let privacyMasking = false;
-
-/** Модель поиска ПД настроена в «Подключениях» — щит выглядит иначе. */
-const privacyModelOn = computed(() => isPrivacyModelReady(privacyModel.value));
-/** Модель настроена, но скан шёл локально: последняя попытка не удалась. */
-const privacyModelDown = ref(false);
-const privacyShieldHint = computed(() => {
-  if (!privacyModelOn.value) return t("chat.tokenMode");
-  return privacyModelDown.value ? t("chat.privacy.modelFallback") : t("chat.privacy.modelOn");
-});
-
-/** Номер скана: ответ модели от устаревшего текста не должен перебивать свежий. */
-let privacyScanSeq = 0;
-
-function schedulePrivacyCheck(text: string): void {
-  if (privacyTimer) clearTimeout(privacyTimer);
-  privacyTimer = setTimeout(() => {
-    privacyTimer = null;
-    if (
-      !text.trim() ||
-      !isTokenSession(activeSession.value) ||
-      privacyDismissed.value === text
-    ) {
-      privacyFindings.value = [];
-      privacyFindText.value = "";
-      return;
-    }
-    const seq = ++privacyScanSeq;
-    void scanPrivacy(text, { model: privacyModelOn.value }).then(async (outcome) => {
-      // Отказы помним по диалогу: хеши, не значения.
-      const declined = readDeclinedSet(
-        window.localStorage,
-        declinedKey(activeSessionId.value),
-      );
-      const findings = await keepDeclinedAway(outcome.findings, declined);
-      // Текст успел измениться — результат устарел.
-      if (seq !== privacyScanSeq) return;
-      privacyFindings.value = findings;
-      privacyFindText.value = text;
-      // Нашли что скрыть — панель открывается и дальше держится сама.
-      if (findings.length) privacyPanelOpen.value = true;
-      privacyModelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
-    });
-  }, 250);
-}
-
-watch(draft, (value) => {
-  // Наше собственное маскирование не должно стирать «Скрыто: N».
-  if (privacyMasking) {
-    schedulePrivacyCheck(value);
-    return;
-  }
-  privacyMasked.value = 0;
-  privacyUndoText.value = null;
-  privacyAutoIds.value = [];
-  schedulePrivacyCheck(value);
-});
-
-// Переключили защищённый режим — панель либо появляется сразу, либо исчезает.
-watch(
-  () => isTokenSession(activeSession.value),
-  (on) => {
-    resetPrivacyCheck();
-    if (on) schedulePrivacyCheck(draft.value);
-  },
-);
-
-function resetPrivacyCheck(): void {
-  if (privacyTimer) {
-    clearTimeout(privacyTimer);
-    privacyTimer = null;
-  }
-  // Ответ скана, запущенного до сброса, больше не нужен.
-  privacyScanSeq += 1;
-  privacyFindings.value = [];
-  privacyFindText.value = "";
-  privacyMasked.value = 0;
-  privacyUndoText.value = null;
-  privacyAutoIds.value = [];
-  privacyDismissed.value = null;
-  privacyPanelOpen.value = false;
-}
-
-/**
- * Скрыть найденное: находки становятся настоящими токенами справочника.
- *
- * Раньше здесь вставлялся `[сумма]` — просто текст, и значение терялось.
- * Теперь значение сохраняется записью `source: "auto"`, поэтому «показать
- * значения», подсветка и «вернуть текст» работают общим кодом справочника.
- */
-async function onPrivacyMask(types: FindingType[]): Promise<void> {
-  await applyPrivacyMask(privacyFindings.value, new Set(types));
-}
-
-/** Скрыть одну находку из списка панели. */
-async function onPrivacyHide(finding: Finding): Promise<void> {
-  await applyPrivacyMask([finding], new Set([finding.type]));
-}
-
-/**
- * «Не скрывать»: значение больше не предлагаем в этом диалоге.
- * В хранилище уходит только хеш — текст отказа не сохраняется.
- */
-async function onPrivacyDecline(finding: Finding): Promise<void> {
-  privacyFindings.value = privacyFindings.value.filter((item) => item !== finding);
-  const hash = await valueHash(finding.value);
-  if (!hash) return;
-  const key = declinedKey(activeSessionId.value);
-  const declined = readDeclinedSet(window.localStorage, key);
-  if (declined.has(hash)) return;
-  declined.add(hash);
-  writeDeclinedSet(window.localStorage, key, declined);
-}
-
-/**
- * Записи, созданные детектором в этом диалоге: панель показывает их
- * с «Вернуть текст», поэтому значение остаётся в памяти справочника.
- */
-const privacyAutoTokens = computed(() =>
-  entriesForSession(activeSessionId.value ?? null).filter((entry) => entry.source === "auto"),
-);
-
-/**
- * Панель открыта, пока не нажали «×», и в ней есть что показать: находки,
- * итог последнего скрытия или авто-токены с «Вернуть текст». Действия внутри
- * панели её не закрывают — иначе после первого «Скрыть» пропадали бы
- * остальные варианты.
- */
-const privacyPanelVisible = computed(
-  () =>
-    isTokenSession(activeSession.value) &&
-    privacyPanelOpen.value &&
-    (privacyFindings.value.length > 0 ||
-      privacyMasked.value > 0 ||
-      privacyAutoTokens.value.length > 0),
-);
-
-/**
- * Вернуть значение авто-токена в черновик. Запись удаляется только если
- * токена нет в отправленной истории — иначе прошлые сообщения перестанут
- * раскрываться.
- */
-async function onPrivacyReturnToken(id: string): Promise<void> {
-  const entry = tokenEntries.value.find((item) => item.id === id);
-  if (!entry) return;
-  privacyPanelOpen.value = true;
-  const result = restoreTokenValue(draft.value, entry.name, entry.value);
-  if (result.hits) {
-    privacyMasking = true;
-    draft.value = result.text;
-    // Если в черновике больше нет авто-токенов, статус «Скрыто: N» больше не врёт.
-    const autoNames = new Set(privacyAutoTokens.value.map((item) => tokenNameKey(item.name)));
-    const stillHidden = parseTokens(draft.value).some((token) => autoNames.has(tokenNameKey(token.name)));
-    if (!stillHidden) privacyMasked.value = 0;
-    void nextTick(() => {
-      privacyMasking = false;
-      void autoGrow();
-      schedulePrivacyCheck(draft.value);
-    });
-  }
-  const history = messages.value.map((message) => message.content ?? "").join("\n");
-  if (tokenUsedInHistory(history, entry.name)) return;
-  try {
-    await removeTokens([entry.id]);
-    pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((item) => item !== entry.id);
-  } catch {
-    // Справочник не почистился — запись останется неиспользованной.
-  }
-}
-
-/**
- * Закрыть перед отправкой всё, что видит локальный детектор (M7).
- *
- * Скан идёт по самому тексту, а не по прошлым находкам: пока человек собирал
- * реплику, он мог вставить новое. Модель здесь не зовём — отправка не должна
- * ждать сеть. Не удалось записать справочник — отправку отменяем: открытый
- * текст агенту не уходит.
- */
-async function fixOutgoing(
-  text: string,
-  session: Session | null,
-  types: ReadonlySet<FindingType> | null,
-): Promise<{ text: string; ok: boolean }> {
-  if (!text.trim()) return { text, ok: true };
-  const outcome = await scanPrivacy(text, { model: false });
-  if (!outcome.findings.length) return { text, ok: true };
-  const declined = readDeclinedSet(
-    window.localStorage,
-    declinedKey(session?.id ?? activeSessionId.value),
-  );
-  const allowed = await keepDeclinedAway(outcome.findings, declined);
-  if (!allowed.length) return { text, ok: true };
-  const plan = planAutoTokens(
-    text,
-    allowed,
-    types,
-    entriesForSession(session?.id ?? null),
-    tokenEntries.value.map((entry) => entry.name),
-  );
-  if (!plan.hidden) return { text, ok: true };
-  if (plan.create.length) {
-    try {
-      const created = await saveTokens(
-        plan.create.map((item) => ({
-          name: item.name,
-          value: item.value,
-          type: item.type,
-          source: "auto" as const,
-          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
-          ...scopeForNewToken(false),
-        })),
-      );
-      for (const entry of created) noteSessionToken(entry);
-    } catch (failure) {
-      error.value = failure instanceof TokenError
-        ? describeTokenError(failure.code)
-        : t("tokens.error.save_failed");
-      return { text, ok: false };
-    }
-  }
-  return { text: plan.text, ok: true };
-}
-
-/**
- * Убрать авто-записи диалога, которых больше нет ни в истории, ни в черновике
- * (M6). История читается из базы целиком: окно ленты обрезано, и по нему
- * старый токен выглядел бы сиротой, а его сообщения перестали бы раскрываться.
- */
-async function collectAutoTokens(sessionId: string): Promise<void> {
-  try {
-    const history = await listMessages(sessionId);
-    const draftText = readStoredText(window.localStorage, draftKey(sessionId));
-    const ids = gcAutoTokens(tokenEntries.value, sessionId, [
-      ...history.map((message) => message.content ?? ""),
-      draftText,
-    ]);
-    if (ids.length) await removeTokens(ids);
-  } catch {
-    // Уборка не критична: следующая отправка попробует снова.
-  }
-}
-
-/** Общая часть «скрыть»: панель целиком или одна находка. */
-async function applyPrivacyMask(
-  findings: readonly Finding[],
-  types: ReadonlySet<FindingType>,
-): Promise<void> {
-  const sessionId = activeSessionId.value ?? null;
-  const plan = planAutoTokens(
-    draft.value,
-    findings,
-    types,
-    entriesForSession(sessionId),
-    tokenEntries.value.map((entry) => entry.name),
-  );
-  if (!plan.hidden) return;
-  privacyPanelOpen.value = true;
-
-  const before = draft.value;
-  let created: TokenEntry[] = [];
-  if (plan.create.length) {
-    try {
-      created = await saveTokens(
-        plan.create.map((item) => ({
-          name: item.name,
-          value: item.value,
-          type: item.type,
-          source: "auto" as const,
-          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
-          ...scopeForNewToken(false),
-        })),
-      );
-    } catch (failure) {
-      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
-      error.value = failure instanceof TokenError
-        ? describeTokenError(failure.code)
-        : t("tokens.error.save_failed");
-      return;
-    }
-    for (const entry of created) noteSessionToken(entry);
-    // Новый диалог: сами токены уже записаны, дописываем бандл к пачке
-    // прошлых — noteSessionToken это и делает.
-  }
-
-  privacyUndoText.value = before;
-  privacyAutoIds.value = created.map((entry) => entry.id);
-  privacyMasking = true;
-  draft.value = plan.text;
-  // Позиции после замены сдвинулись, поэтому старый список не годится — но и
-  // закрывать панель нельзя: человек скрыл одно, а остальные находки должны
-  // остаться на месте. Чистим и сразу пересканируем новый текст.
-  privacyFindings.value = [];
-  privacyMasked.value = plan.hidden;
-  void nextTick(() => {
-    privacyMasking = false;
-    void autoGrow();
-    schedulePrivacyCheck(plan.text);
-  });
-}
-
-async function onPrivacyUndo(): Promise<void> {
-  const previous = privacyUndoText.value;
-  if (previous === null) return;
-  privacyPanelOpen.value = true;
-  const created = privacyAutoIds.value;
-  privacyAutoIds.value = [];
-  privacyMasking = true;
-  draft.value = previous;
-  privacyUndoText.value = null;
-  privacyMasked.value = 0;
-  void nextTick(() => {
-    privacyMasking = false;
-    void autoGrow();
-    schedulePrivacyCheck(previous);
-  });
-  if (!created.length) return;
-  // Что уже ушло в историю, не удаляем: иначе отправленное сообщение
-  // перестанет раскрываться. В черновике этих токенов после отката нет.
-  const history = messages.value
-    .map((message) => message.content ?? "")
-    .join("\n");
-  const orphans = created.filter((id) => {
-    const entry = tokenEntries.value.find((item) => item.id === id);
-    return entry ? !history.includes(formatToken(entry.name)) : false;
-  });
-  if (!orphans.length) return;
-  try {
-    await removeTokens(orphans);
-    const pending = new Set(orphans);
-    pendingSessionTokenIds.value = pendingSessionTokenIds.value.filter((id) => !pending.has(id));
-  } catch {
-    // Справочник не почистился — токены просто останутся неиспользованными.
-  }
-}
-
-function onPrivacyTypes(types: FindingType[] | null): void {
-  privacySendTypes.value = types ? new Set(types) : null;
-}
-
-function onPrivacyDismiss(): void {
-  privacyDismissed.value = draft.value;
-  if (privacyTimer) {
-    clearTimeout(privacyTimer);
-    privacyTimer = null;
-  }
-  // Скан, запущенный до «×», не должен открыть панель заново.
-  privacyScanSeq += 1;
-  privacyFindings.value = [];
-  privacyFindText.value = "";
-  privacyMasked.value = 0;
-  privacyUndoText.value = null;
-  privacyAutoIds.value = [];
-  privacyPanelOpen.value = false;
-}
+// Настройки уведомлений: тост о готовом ответе, когда вкладка не на виду.
+// Политика — в `@/lib/notifications`, раздел настроек — в «Подключениях».
+const { settings: noticeSettings, permission: noticePermission } = useNotificationsState();
 
 /** Справочник нужен движку подстановки: читаем его до первого решения. */
 async function ensureTokens(): Promise<void> {
@@ -950,14 +587,6 @@ function describeTokenError(code: string): string {
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
-/** Выделенный фрагмент поля ввода — плашка живёт под полем, не у выделения. */
-const selectionRange = ref<{ start: number; end: number; text: string } | null>(null);
-/** Имя нового токена, когда выделенного фрагмента ещё нет в справочнике. */
-const selectionName = ref("");
-/** Новый токен: искать значение с учётом регистра. Свойство записи, по умолчанию выкл. */
-const selectionCaseSensitive = ref(false);
-/** Новый токен общий: его значение подсвечивается и в других диалогах. */
-const selectionShared = ref(false);
 /**
  * Токены, созданные на ещё не сохранённом диалоге. После первой отправки
  * привязываются к новой сессии и больше не светятся в чужих.
@@ -976,36 +605,6 @@ function noteSessionToken(entry: TokenEntry): void {
   if (pendingSessionTokenIds.value.includes(entry.id)) return;
   pendingSessionTokenIds.value = [...pendingSessionTokenIds.value, entry.id];
 }
-/** Фрагмент, для которого имя уже предложено: повторные события `select`
- *  не должны затирать то, что человек успел ввести. */
-const selectionSource = ref("");
-/** Подтверждение замены известного значения: карточку имени не показываем. */
-const selectionConfirm = ref<TokenEntry | null>(null);
-
-/** Запись справочника, совпадающая с текущим выделением. */
-const selectionMatch = computed(() => {
-  const range = selectionRange.value;
-  if (!range) return null;
-  return findSelectionEntry(range.text, declinedEntries.value);
-});
-
-/** Выделен ровно канонический токен этой записи — заменять нечего. */
-const selectionAlreadyToken = computed(() => {
-  const range = selectionRange.value;
-  const match = selectionMatch.value;
-  if (!range || !match) return false;
-  return range.text.trim() === formatToken(match.name);
-});
-
-function clearSelection(): void {
-  selectionRange.value = null;
-  selectionName.value = "";
-  selectionCaseSensitive.value = false;
-  selectionShared.value = false;
-  selectionSource.value = "";
-  selectionConfirm.value = null;
-}
-
 /**
  * В поле реально что-то выделено.
  *
@@ -1180,7 +779,7 @@ async function commitDialogName(name: string, source: string): Promise<string | 
  * Замер высоты поля на мгновение обнуляет textarea. Событие select в этот
  * момент видит пустое выделение и закрывало плашку, которую только что открыли.
  */
-let measuringComposer = false;
+/** Флаг замера живёт в useComposer; здесь только чтение. */
 /** Палец ещё на поле: пустое выделение в начале жеста — не тап и не сброс плашки. */
 let composerPointerDown = false;
 
@@ -1197,7 +796,7 @@ function onComposerPointerUp(): void {
 function onComposerSelect(): void {
   // Вхождение выбрано программно стрелкой плашки — серию не сбрасываем.
   // Замер высоты тоже двигает выделение сам и не должен закрывать плашку.
-  if (occurrencePicking || measuringComposer) return;
+  if (occurrencePicking.value || composerMeasuring.value) return;
   if (!isTokenSession(activeSession.value)) {
     clearSelection();
     finishOccurrences();
@@ -1360,197 +959,40 @@ function spellingsOf(name: string): string[] {
   return list;
 }
 
-/**
- * Облачко в ленте: те же написания и крестик, что у поля ввода.
- * Координаты — у выделения или у клика по подсветке.
- */
-/**
- * Облачко в ленте: те же написания и крестик, что у поля ввода.
- * Место считается по подсветке: прокрутка и клавиатура его не отрывают.
- */
-const chatPick = ref<{
-  messageId: string;
-  name: string;
-  start: number;
-  end: number;
-  /** Красная подсветка: токен уже стоит. Жёлтая — только предложение заменить. */
-  tokenized: boolean;
-} | null>(null);
-const chatSpellings = computed(() => spellingsOf(chatPick.value?.name ?? ""));
-
-/** Куда встало облачко ленты: считаем по месту подсветки, не по точке тапа. */
-const chatPickAnchor = ref<{ left: number; top: number; below: boolean } | null>(null);
-const chatPickBox = ref<HTMLElement | null>(null);
-/** Подсветка, за которой держится облачко: переживает перерисовку ленты. */
-let chatPickMark: HTMLElement | null = null;
-let chatPickFrame = 0;
-
-/** Подсветка, у которой открыто облачко: после перерисовки ищем её заново. */
-function chatMarkElement(pick: {
-  messageId: string;
-  start: number;
-  end: number;
-}): HTMLElement | null {
-  if (chatPickMark?.isConnected) return chatPickMark;
-  chatPickMark = null;
-  const host = document.querySelector(`[data-message-id="${pick.messageId}"]`);
-  if (!(host instanceof HTMLElement)) return null;
-  for (const mark of host.querySelectorAll<HTMLElement>(".md-token, .md-offer")) {
-    if (Number(mark.dataset.start) === pick.start && Number(mark.dataset.end) === pick.end) {
-      return mark;
-    }
-  }
-  return null;
-}
-
-/**
- * Облачко ленты держится за подсветку: прокрутка, клавиатура и поворот экрана
- * его не отрывают. Подсветки нет (сообщение переписали) — облачко гасим,
- * иначе оно висело бы над чужим текстом.
- */
-async function placeChatPick(): Promise<void> {
-  const pick = chatPick.value;
-  if (!pick) {
-    chatPickMark = null;
-    chatPickAnchor.value = null;
-    return;
-  }
-  await nextTick();
-  if (!chatPick.value) return;
-  const mark = chatMarkElement(pick);
-  if (!mark) {
-    chatPickMark = null;
-    chatPickAnchor.value = null;
-    chatPick.value = null;
-    return;
-  }
-  const bubble = chatPickBox.value;
-  if (!bubble) return;
-  const rect = mark.getBoundingClientRect();
-  const placement = placeBubble({
-    wordLeft: rect.left + rect.width / 2,
-    wordTop: rect.top,
-    lineHeight: rect.height,
-    bubbleWidth: bubble.offsetWidth,
-    bubbleHeight: bubble.offsetHeight,
-    boxWidth: window.innerWidth,
-    inset: 8,
-  });
-  const limit = Math.max(8, keyboardBottom.value - bubble.offsetHeight - 8);
-  chatPickAnchor.value = {
-    left: placement.left,
-    top: Math.min(placement.top, limit),
-    below: placement.below,
-  };
-}
-
-/** Не чаще раза в кадр: прокрутка ленты приходит десятками событий. */
-function scheduleChatPickPlace(): void {
-  if (!chatPick.value || chatPickFrame) return;
-  chatPickFrame = window.requestAnimationFrame(() => {
-    chatPickFrame = 0;
-    void placeChatPick();
-  });
-}
-
-// Кадр и ссылка на подсветку не должны переживать компонент: иначе после
-// размонтирования rAF дёргает уже несуществующий чат.
-onBeforeUnmount(() => {
-  if (chatPickFrame) window.cancelAnimationFrame(chatPickFrame);
-  chatPickFrame = 0;
-  chatPickMark = null;
+const {
+  chatPick,
+  chatPickAnchor,
+  chatPickBox,
+  chatSpellings,
+  placeChatPick,
+  scheduleChatPickPlace,
+  openChatMark,
+  applyChatToken,
+  applyChatSpelling,
+  dismissChatPick,
+  clearChatPick,
+  disposeChatPick,
+} = useChatPick({
+  messages,
+  messageForms,
+  keyboardBottom: () => keyboardBottom.value,
+  spellings: (name) => spellingsOf(name),
+  tokenEntryByName,
+  editMessage,
 });
 
-function openChatMark(mark: HTMLElement, messageId: string): boolean {
-  const name = mark.dataset.name ?? "";
-  const start = Number(mark.dataset.start);
-  const end = Number(mark.dataset.end);
-  if (!name || !Number.isFinite(start) || !Number.isFinite(end)) return false;
-  chatPickMark = mark;
-  chatPick.value = {
-    messageId,
-    name,
-    start,
-    end,
-    tokenized: mark.classList.contains("md-token"),
-  };
-  void placeChatPick();
-  return true;
-}
+onBeforeUnmount(disposeChatPick);
 
-/** Жёлтая подсветка в ленте: поставить токен вместо значения. */
-function applyChatToken(): void {
-  const pick = chatPick.value;
-  if (!pick || pick.tokenized) return;
-  const message = messages.value.find((item) => item.id === pick.messageId);
-  if (!message) {
-    chatPick.value = null;
-    return;
-  }
-  const slice = message.content.slice(pick.start, pick.end);
-  const token = formatToken(pick.name);
-  const next = message.content.slice(0, pick.start) + token + message.content.slice(pick.end);
-  const index = tokenIndexAt(next, pick.name, pick.start);
-  const key = `${pick.name.toLocaleLowerCase()}#${index}`;
-  const bag = { ...(messageForms.value[pick.messageId] ?? {}), [key]: slice };
-  messageForms.value = { ...messageForms.value, [pick.messageId]: bag };
-  void editMessage(pick.messageId, next);
-  chatPick.value = null;
-}
-
-/** Другое написание в этом месте сообщения. Токен остаётся, меняется видимый текст. */
-function applyChatSpelling(spelling: string): void {
-  const pick = chatPick.value;
-  const text = spelling.trim();
-  if (!pick || !text) return;
-  const message = messages.value.find((item) => item.id === pick.messageId);
-  if (!message) {
-    chatPick.value = null;
-    return;
-  }
-  const slice = message.content.slice(pick.start, pick.end);
-  const tokenized = slice.startsWith("⟦");
-  if (tokenized) {
-    const index = tokenIndexAt(message.content, pick.name, pick.start);
-    const key = `${pick.name.toLocaleLowerCase()}#${index}`;
-    const bag = { ...(messageForms.value[pick.messageId] ?? {}), [key]: text };
-    messageForms.value = { ...messageForms.value, [pick.messageId]: bag };
-  } else {
-    const next = message.content.slice(0, pick.start) + text + message.content.slice(pick.end);
-    void editMessage(pick.messageId, next);
-  }
-  chatPick.value = null;
-}
-
-/** Крестик в ленте: снять токен в этом месте или просто закрыть облачко. */
-function dismissChatPick(): void {
-  const pick = chatPick.value;
-  if (!pick) return;
-  const message = messages.value.find((item) => item.id === pick.messageId);
-  const slice = message?.content.slice(pick.start, pick.end) ?? "";
-  if (message && slice.startsWith("⟦")) {
-    const index = tokenIndexAt(message.content, pick.name, pick.start);
-    const key = `${pick.name.toLocaleLowerCase()}#${index}`;
-    const form = messageForms.value[pick.messageId]?.[key];
-    const value = form && form.trim() ? form : tokenEntryByName(pick.name)?.value ?? slice;
-    const next = message.content.slice(0, pick.start) + value + message.content.slice(pick.end);
-    void editMessage(pick.messageId, next);
-  }
-  chatPick.value = null;
-}
-
-/** Спрятать облачко, не меняя текст: Esc и клик мимо. */
+/** Спрятать оба облачка, не меняя текст: Esc и клик мимо. */
 function hideTokenPicks(): void {
   fieldPick.value = null;
   fieldPickAnchor.value = null;
-  chatPickMark = null;
-  chatPickAnchor.value = null;
-  chatPick.value = null;
+  clearChatPick();
 }
 
 /** Перетаскивание выделения мышью/пальцем: поле ввода или лента сообщений. */
 function onDocSelectionChange(): void {
-  if (measuringComposer) return;
+  if (composerMeasuring.value) return;
   const el = composerEl.value;
   if (el && document.activeElement === el) {
     onComposerSelectSoon();
@@ -1733,38 +1175,75 @@ function pickTokenAt(x: number, y: number): boolean {
 
 /* ── Вхождения значения: стрелки и «Заменить все» ─────────────────────── */
 
-/** Куда указывает текущее вхождение: поле ввода или сообщение ленты. */
-interface OccurrenceTarget {
-  scope: "draft" | "message";
-  messageId?: string;
-  role?: Message["role"];
-  start: number;
-  end: number;
-}
+const {
+  occurrenceList,
+  occurrenceIndex,
+  occurrenceNeedle,
+  occurrenceToken,
+  occurrenceMessageId,
+  occurrenceCaseSensitive,
+  occurrencePicking,
+  occurrenceTotal,
+  occurrenceCurrent,
+  occurrenceBlockedHint,
+  plainOccurrenceCount,
+  refreshOccurrences,
+  startOccurrences,
+  finishOccurrences,
+  stepOccurrence,
+  ensureOccurrenceState,
+} = useOccurrences({
+  draft,
+  messages,
+  tokenSession: () => isTokenSession(activeSession.value),
+  visibleOffset: (offset) =>
+    visibleOffsetForDraft(
+      draft.value,
+      offset,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    ),
+  composerEl: () => composerEl.value,
+  tokenEntryByName,
+  selection: () => {
+    const range = selectionRange.value;
+    const name = selectionMatch.value?.name ?? "";
+    return range && name ? { text: range.text, name } : null;
+  },
+  t,
+  onFinish: () => {
+    pendingReplaceAll.value = false;
+    pendingReplaceAllCount.value = 0;
+  },
+});
 
-const occurrenceList = ref<OccurrenceTarget[]>([]);
-const occurrenceIndex = ref(0);
-/** Значение, по которому идёт серия замен, и токен, которым заменяем. */
-const occurrenceNeedle = ref("");
-const occurrenceToken = ref("");
-/** Сколько вхождений заменить нельзя: внутри токена, внутри слова, вне режима. */
-const occurrenceBlocked = ref({ token: 0, word: 0, mode: 0 });
-/** Подсвеченное сообщение ленты — чтобы было видно, какое вхождение меняем. */
-const occurrenceMessageId = ref("");
-/**
- * Учитывать регистр при поиске вхождений — свойство самого токена, а не
- * диалога и не серии замен: для одной записи «ВТБ» и «втб» — одно значение,
- * для другой — разные. По умолчанию выключено (регистр не важен).
- */
-const occurrenceCaseSensitive = computed(
-  () => tokenEntryByName(occurrenceToken.value)?.caseSensitive === true,
-);
-/** Выбор вхождения сделан программно: событие `select` не должно сбрасывать серию. */
-let occurrencePicking = false;
-
-const occurrenceTotal = computed(() => occurrenceList.value.length);
-const occurrenceCurrent = computed(() => occurrenceList.value[occurrenceIndex.value] ?? null);
-
+const {
+  selectionRange,
+  selectionName,
+  selectionCaseSensitive,
+  selectionShared,
+  selectionSource,
+  selectionConfirm,
+  selectionMatch,
+  selectionAlreadyToken,
+  selectionBanner,
+  bannerFragment,
+  bannerToken,
+  bannerScope,
+  clearSelection,
+} = useSelectionBanner({
+  entries: () => declinedEntries.value,
+  tokenSession: () => isTokenSession(activeSession.value),
+  pendingSend: pendingTokenSend,
+  occurrences: {
+    token: occurrenceToken,
+    needle: occurrenceNeedle,
+    total: occurrenceTotal,
+    current: occurrenceCurrent,
+  },
+  t,
+});
 /**
  * Плашка под полем: новое слово, выделенный токен или серия замен.
  *
@@ -1772,148 +1251,6 @@ const occurrenceCurrent = computed(() => occurrenceList.value[occurrenceIndex.va
  * закрывает облачко. Несколько вхождений — панель замены. Выделенный токен
  * открывает панель добавления, там же его можно переименовать.
  */
-const selectionBanner = computed(() => {
-  if (!isTokenSession(activeSession.value)) return false;
-  if (pendingTokenSend.value) return false;
-  if (selectionAlreadyToken.value) return true;
-  if (selectionRange.value && !selectionMatch.value) return true;
-  return (Boolean(selectionMatch.value) || Boolean(occurrenceToken.value)) && occurrenceTotal.value > 1;
-});
-
-const bannerFragment = computed(() => selectionRange.value?.text ?? occurrenceNeedle.value);
-const bannerToken = computed(() => selectionMatch.value?.name ?? occurrenceToken.value);
-
-/** Где находится текущее вхождение — подпись в плашке. */
-const bannerScope = computed(() => {
-  const target = occurrenceCurrent.value;
-  if (!target || target.scope !== "message") return "";
-  return target.role === "user" ? t("chat.tokens.inMyMessage") : t("chat.tokens.inAgentMessage");
-});
-
-/** Что именно не заменяется и почему. */
-const occurrenceBlockedHint = computed(() => {
-  const blocked = occurrenceBlocked.value;
-  const parts: string[] = [];
-  if (blocked.mode > 0) parts.push(t("chat.tokens.agentNeedsMode"));
-  if (blocked.token > 0) parts.push(t("chat.tokens.blockedToken", { count: blocked.token }));
-  if (blocked.word > 0) parts.push(t("chat.tokens.blockedWord", { count: blocked.word }));
-  return parts.join(" · ");
-});
-
-/** Сколько раз значение встречается в поле и в текстовых сообщениях диалога. */
-function plainOccurrenceCount(needle: string): number {
-  const clean = needle.trim();
-  if (clean.length < 2) return 0;
-  const options = { caseSensitive: false as const };
-  let count = 0;
-  for (const hit of findOccurrences(draft.value, clean, options)) {
-    if (!hit.blocked) count += 1;
-  }
-  if (!isTokenSession(activeSession.value)) return count;
-  for (const message of messages.value) {
-    if ((message.kind && message.kind !== "text") || !message.content) continue;
-    for (const hit of findOccurrences(message.content, clean, options)) {
-      if (!hit.blocked) count += 1;
-    }
-  }
-  return count;
-}
-
-/** Все вхождения значения: поле ввода и текстовые сообщения открытого диалога. */
-function collectOccurrences(needle: string): {
-  items: OccurrenceTarget[];
-  blocked: { token: number; word: number; mode: number };
-} {
-  const items: OccurrenceTarget[] = [];
-  const blocked = { token: 0, word: 0, mode: 0 };
-  const findOptions = { includeBlocked: true, caseSensitive: occurrenceCaseSensitive.value };
-  for (const hit of findOccurrences(draft.value, needle, findOptions)) {
-    if (hit.blocked) blocked[hit.blocked] += 1;
-    else items.push({ scope: "draft", start: hit.start, end: hit.end });
-  }
-  // В ответах агента заменяем только в защищённом режиме: иначе в ленте
-  // появился бы ⟦токен⟧, который диалог не расшифровывает.
-  const tokenSession = isTokenSession(activeSession.value);
-  for (const message of messages.value) {
-    if ((message.kind && message.kind !== "text") || !message.content) continue;
-    for (const hit of findOccurrences(message.content, needle, findOptions)) {
-      if (hit.blocked) blocked[hit.blocked] += 1;
-      else if (!tokenSession) blocked.mode += 1;
-      else
-        items.push({
-          scope: "message",
-          messageId: message.id,
-          role: message.role,
-          start: hit.start,
-          end: hit.end,
-        });
-    }
-  }
-  return { items, blocked };
-}
-
-/** Показать текущее вхождение в поле ввода или прокрутить к сообщению. */
-async function highlightOccurrence(): Promise<void> {
-  const target = occurrenceCurrent.value;
-  if (!target) return;
-  if (target.scope === "draft") {
-    occurrenceMessageId.value = "";
-    const area = composerEl.value;
-    if (!area) return;
-    occurrencePicking = true;
-    area.focus();
-    area.setSelectionRange(
-      visibleOffsetForDraft(draft.value, target.start, displayValues.value, formLookup(tokenForms), dialogTokenLookup),
-      visibleOffsetForDraft(draft.value, target.end, displayValues.value, formLookup(tokenForms), dialogTokenLookup),
-    );
-    window.setTimeout(() => {
-      occurrencePicking = false;
-    }, 260);
-    return;
-  }
-  occurrenceMessageId.value = target.messageId ?? "";
-  await nextTick();
-  const host = document.querySelector(
-    `.chat-panel__message[data-message-id="${target.messageId}"]`,
-  );
-  host?.scrollIntoView({ block: "center", behavior: "smooth" });
-}
-
-/** Пересчитать вхождения. `highlight` — показать текущее (после замены). */
-function refreshOccurrences(index = 0, highlight = true): number {
-  const needle = occurrenceNeedle.value;
-  if (!needle) return 0;
-  const { items, blocked } = collectOccurrences(needle);
-  occurrenceList.value = items;
-  occurrenceBlocked.value = blocked;
-  occurrenceIndex.value = items.length === 0 ? 0 : Math.min(Math.max(index, 0), items.length - 1);
-  if (items.length === 0) {
-    occurrenceMessageId.value = "";
-    return 0;
-  }
-  if (highlight) void highlightOccurrence();
-  return items.length;
-}
-
-/** Серия началась: первое вхождение уже заменено токеном. */
-function startOccurrences(needle: string, name: string): void {
-  occurrenceNeedle.value = needle;
-  occurrenceToken.value = name;
-  refreshOccurrences(0);
-}
-
-/** Закрыть серию: плашка остаётся только у выделения. */
-function finishOccurrences(): void {
-  occurrenceList.value = [];
-  occurrenceIndex.value = 0;
-  occurrenceNeedle.value = "";
-  occurrenceToken.value = "";
-  occurrenceBlocked.value = { token: 0, word: 0, mode: 0 };
-  occurrenceMessageId.value = "";
-  pendingReplaceAll.value = false;
-  pendingReplaceAllCount.value = 0;
-}
-
 function dismissSelection(): void {
   clearSelection();
   clearFeedSelection();
@@ -1927,26 +1264,6 @@ watch(activeSessionId, () => {
 });
 
 /** Стрелки: по кругу от второго вхождения до последнего. */
-function stepOccurrence(delta: number): void {
-  if (occurrenceTotal.value === 0) return;
-  occurrenceIndex.value = stepIndex(occurrenceIndex.value, occurrenceTotal.value, delta);
-  void highlightOccurrence();
-}
-
-/** Серия начата кнопкой «Заменить все» — берём значение из выделения. */
-function ensureOccurrenceState(): boolean {
-  if (occurrenceNeedle.value && occurrenceToken.value) return true;
-  const range = selectionRange.value;
-  // Только существующая запись: подставлять ⟦имя⟧, которого нет в справочнике,
-  // нельзя — агент получил бы токен без значения.
-  const name = selectionMatch.value?.name ?? "";
-  if (!range || !name) return false;
-  occurrenceNeedle.value = range.text;
-  occurrenceToken.value = name;
-  if (occurrenceList.value.length === 0) refreshOccurrences(0, false);
-  return true;
-}
-
 /** Заменить текущее вхождение и перейти к следующему. */
 async function replaceCurrentOccurrence(): Promise<void> {
   if (!ensureOccurrenceState()) return;
@@ -2377,25 +1694,9 @@ const highlightParts = computed(() => {
       )
     : [];
 });
-/** Прокрутка поля: подложка едет вместе с текстом. */
-const marksScroll = ref({ left: 0, top: 0 });
-/**
- * Ширина полосы прокрутки поля: у подложки своей полосы нет, и без этого
- * запаса текст в ней переносится позже, чем в поле.
- */
-const marksGutter = ref(0);
-
 /** Поле прокрутилось: подложку ставим на место. */
 function onComposerScroll(): void {
   syncMarksScroll();
-}
-
-/** Запомнить, сколько места съедает полоса прокрутки поля. */
-function measureMarksGutter(): void {
-  const el = composerEl.value;
-  if (!el) return;
-  const gutter = Math.max(0, el.offsetWidth - el.clientWidth);
-  if (gutter !== marksGutter.value) marksGutter.value = gutter;
 }
 
 /* ── Тап по полю: токен ⇄ значение прямо в поле ввода ─────────────────── */
@@ -2407,185 +1708,61 @@ function measureMarksGutter(): void {
  * Ткнул в ⟦имя⟧ или в сумму — над самим словом появляется облачко со второй
  * стороной (токен или исходное значение) и крестиком справа от него.
  */
-const fieldPick = ref<FieldPick | null>(null);
-/** Номер попытки: пока справочник дочитывался, каретка уже ушла. */
-let fieldPickSeq = 0;
-/** Облачко: где его поставить. Считаем по месту слова, а не по полю целиком. */
-const fieldPickAnchor = ref<{ left: number; top: number; below: boolean } | null>(null);
-const fieldPickEl = ref<HTMLElement | null>(null);
-
-/** Значение токена в его исходной форме — то, что было в тексте до замены. */
-const fieldPickOriginal = computed(() => {
-  const pick = fieldPick.value;
-  if (!pick) return "";
-  if (!pick.tokenized) return pick.value;
-  return lookupForm(tokenForms, draft.value, pick.name, pick.start) ?? pick.value;
-});
-
-/** Ищем фрагмент по каретке в точке тапа. */
-async function pickComposerFragment(): Promise<void> {
-  const seq = ++fieldPickSeq;
-  if (!isTokenSession(activeSession.value)) {
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
-    return;
-  }
-  const el = composerEl.value;
-  if (!el) {
-    fieldPick.value = null;
-    return;
-  }
-  if (tokenEntries.value.length === 0) {
-    await ensureTokens();
-    if (seq !== fieldPickSeq) return;
-  }
-  await nextTick();
-  if (seq !== fieldPickSeq) return;
-  const area = composerEl.value;
-  if (!area) return;
-  const start = area.selectionStart ?? 0;
-  const end = area.selectionEnd ?? 0;
-  if (end > start) {
-    fieldPick.value = null;
-    return;
-  }
-  const caret = draftOffsetForVisible(
-    draft.value,
-    start,
-    displayValues.value,
-    formLookup(tokenForms),
-    dialogTokenLookup,
-  );
-  let pick = describeFieldPick(draft.value, caret, declinedEntries.value);
-  if (!pick && caret > 0) {
-    pick = describeFieldPick(draft.value, caret - 1, declinedEntries.value);
-  }
-  if (pick && !pick.tokenized && refusedOffers.value.includes(offerKey(pick.text))) {
-    fieldPick.value = null;
-    return;
-  }
-  fieldPick.value = pick;
-}
-
-/**
- * Поставить облачко над словом.
- *
- * Координаты слова берём замером зеркала (у textarea нет такой карты),
- * размеры облачка — по факту его отрисовки. Считаем от рамки поля ввода.
- */
-async function placeFieldPick(): Promise<void> {
-  const pick = fieldPick.value;
-  if (!pick) {
-    fieldPickAnchor.value = null;
-    return;
-  }
-  await nextTick();
-  const area = composerEl.value;
-  const bubble = fieldPickEl.value;
-  const box = area?.closest(".chat-panel__composer-box") as HTMLElement | null;
-  if (!area || !bubble || !box) {
-    fieldPickAnchor.value = null;
-    return;
-  }
-  const visible = visibleOffsetForDraft(
-    draft.value,
-    pick.start,
-    displayValues.value,
-    formLookup(tokenForms),
-    dialogTokenLookup,
-  );
-  const point = measureCaret(area, visible);
-  if (!point) {
-    fieldPickAnchor.value = null;
-    return;
-  }
-  const areaRect = area.getBoundingClientRect();
-  const boxRect = box.getBoundingClientRect();
-  const baseLeft = areaRect.left - boxRect.left - box.clientLeft + area.clientLeft;
-  const baseTop = areaRect.top - boxRect.top - box.clientTop + area.clientTop;
-  const placement = placeBubble({
-    wordLeft: baseLeft + point.left,
-    wordTop: baseTop + point.top,
-    lineHeight: point.lineHeight,
-    bubbleWidth: bubble.offsetWidth,
-    bubbleHeight: bubble.offsetHeight,
-    boxWidth: box.clientWidth,
-  });
-  // На телефоне место под словом занимает клавиатура: список держим над полем.
-  if (compact.value && placement.below) {
-    fieldPickAnchor.value = { left: placement.left, top: 4, below: false };
-    return;
-  }
-  fieldPickAnchor.value = placement;
-}
-
-function applyFieldPick(target: "token" | "value"): void {
-  const pick = fieldPick.value;
-  if (!pick) return;
-  const form =
-    target === "value"
-      ? lookupForm(tokenForms, draft.value, pick.name, pick.start)
-      : null;
-  if (target === "token" && !pick.tokenized) {
-    rememberForm(tokenForms, draft.value, pick.name, pick.start, pick.text);
-    touchForms();
-  }
-  const result = replaceFieldPick(draft.value, pick, target, form);
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  if (!result.changed) return;
-  draft.value = result.text;
-  void nextTick(() => {
+const {
+  fieldPick,
+  fieldPickAnchor,
+  fieldPickEl,
+  fieldSpellings,
+  pickComposerFragment,
+  placeFieldPick,
+  applyFieldPick,
+  applyFieldSpelling,
+  closeFieldPick,
+} = useFieldPick({
+  draft,
+  tokenSession: () => isTokenSession(activeSession.value),
+  composerEl: () => composerEl.value,
+  hasTokens: () => tokenEntries.value.length > 0,
+  ensureTokens,
+  entries: () => declinedEntries.value,
+  refused: refusedOffers,
+  offerKey,
+  visibleOffset: (offset) =>
+    visibleOffsetForDraft(
+      draft.value,
+      offset,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    ),
+  draftOffset: (visible) =>
+    draftOffsetForVisible(
+      draft.value,
+      visible,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    ),
+  forms: {
+    lookup: (name, at) => lookupForm(tokenForms, draft.value, name, at),
+    remember: (name, at, text) => {
+      rememberForm(tokenForms, draft.value, name, at, text);
+      touchForms();
+    },
+  },
+  compact: () => compact.value,
+  spellings: (name) => spellingsOf(name),
+  onApplied: (caret) => {
     syncComposerField();
     const area = composerEl.value;
     if (!area) return;
-    const pos = toVisibleOffset(draft.value, result.caret);
+    const pos = toVisibleOffset(draft.value, caret);
     area.focus();
     area.setSelectionRange(pos, pos);
     void autoGrow();
-  });
-}
-
-const fieldSpellings = computed(() => spellingsOf(fieldPick.value?.name ?? ""));
-
-/** Поставить в это место другое написание той же записи. В поле остаётся оно, не канон. */
-function applyFieldSpelling(spelling: string): void {
-  const pick = fieldPick.value;
-  const text = spelling.trim();
-  if (!pick || !text) return;
-  if (pick.tokenized) {
-    rememberForm(tokenForms, draft.value, pick.name, pick.start, text);
-    touchForms();
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
-    syncComposerField();
-    return;
-  }
-  draft.value = draft.value.slice(0, pick.start) + text + draft.value.slice(pick.end);
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  syncComposerField();
-}
-
-/**
- * Крестик: у токена — отмена токенизации (возвращаем значение),
- * у значения — просто закрыть облачко и больше не предлагать эту форму.
- */
-function closeFieldPick(): void {
-  const pick = fieldPick.value;
-  if (pick && pick.tokenized && fieldPickOriginal.value.trim()) {
-    applyFieldPick("value");
-    return;
-  }
-  if (pick && !pick.tokenized) {
-    const key = offerKey(pick.text);
-    if (key && !refusedOffers.value.includes(key)) {
-      refusedOffers.value = [...refusedOffers.value, key];
-    }
-  }
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-}
+  },
+  onRedraw: () => syncComposerField(),
+});
 
 /**
  * Текст, который сейчас лежит в поле ввода.
@@ -2654,16 +1831,6 @@ const liveElapsed = computed(() => {
 /** Время работы агента в этом диалоге: плашка над полем ввода. */
 const turnElapsed = computed(() => (busy.value ? liveElapsed.value : ""));
 
-/** Время сообщения: часы появления в чате. */
-function messageClock(message: Message): string {
-  return formatClock(message.createdAt);
-}
-
-/** Длительность ответа для сообщения ленты: «42 с» или пусто. */
-function messageElapsed(index: number): string {
-  const ms = answerElapsed(feed.value, index);
-  return ms === null ? "" : formatDuration(ms, durationUnits.value);
-}
 /** Контейнер сообщений — для автоскролла. */
 const messagesEl = ref<HTMLElement | null>(null);
 /** Обёртка контента: её рост (картинки, шаги) возвращает нас к низу. */
@@ -2675,67 +1842,108 @@ let composerWidth = 0;
 /** Переход в справочник из панели защищённого режима. */
 const emit = defineEmits<{ (e: "open-tokens"): void; (e: "open-about"): void }>();
 
-const composerEl = ref<HTMLTextAreaElement | null>(null);
-/** Контейнер композера: его ширина не зависит от раскладки кнопок. */
-const composerBoxEl = ref<HTMLElement | null>(null);
-/** Замеренная ширина боковых групп по раскладкам; null — ещё не мерили. */
-const composerSideWidths = ref<Record<ComposerLayout, number> | null>(null);
-/** Ключ набора кнопок — по нему сбрасываем кеш ширин боковых групп. */
-const composerSideWidthsKey = ref("");
-/** Ширина полосы прокрутки поля (стабильна при `scrollbar-gutter: stable`). */
-const composerGutter = ref<number | null>(null);
-/** Последний warn об обрезанном верхе — чтобы не спамить в консоль на каждый символ. */
-const lastGrowWarn = ref(0);
-/** Сколько строк занимает текст. Высота шагает ровно на одну строку за раз. */
-const composerLines = ref(1);
-/** Ширина поля на последнем замере: по ней видно, что переносы надо пересчитать. */
-const composerMeasureWidth = ref(0);
-/** line-height и padding последнего замера — чтобы ручная высота переводилась в строки. */
-const composerLineHeight = ref(20);
-const composerPad = ref(12);
-/** Ручная высота поля ввода в пикселях; null — авторасчёт по строкам. */
-const composerManualHeight = ref<number | null>(null);
-/**
- * «Свернуть» не прячет поле: текст остаётся, видно одну строку, остальное в прокрутке.
- * Снимается ручкой или когда текста снова хватает на одну строку.
- */
-const composerCollapsed = ref(false);
-/** Границы ручного растяжения: одна строка и примерно 14 строк. */
-const COMPOSER_MANUAL_MIN = 38;
-const COMPOSER_MANUAL_MAX = 360;
-/** С этой высоты у колонок появляются «Очистить» и «Свернуть». */
-const COMPOSER_TOP_BUTTON_LINES = 4;
-/**
- * «Свернуть» нужно только на предельной высоте: ниже четырёх строк в поле
- * и так видно всё. Правило Сергея 26.11.2026.
- */
-const COMPOSER_COLLAPSE_LINES = 4;
-
-
-/** Сколько строк видно сейчас, а не сколько их в тексте. */
-const composerShownLines = computed(() => {
-  if (composerCollapsed.value) return 1;
-  if (composerManualHeight.value !== null) {
-    const line = composerLineHeight.value > 0 ? composerLineHeight.value : 20;
-    const content = Math.max(0, composerManualHeight.value - composerPad.value);
-    return Math.max(1, Math.round(content / line));
-  }
-  return composerLines.value;
+const {
+  el: composerEl,
+  boxEl: composerBoxEl,
+  sideWidths: composerSideWidths,
+  manualHeight: composerManualHeight,
+  collapsed: composerCollapsed,
+  isMeasuring: composerMeasuring,
+  marksScroll,
+  marksGutter,
+  tall: composerTall,
+  collapsible: composerCollapsible,
+  layout: composerLayout,
+  autoGrow,
+  syncMarksScroll,
+} = useComposer({
+  buttonsKey: () =>
+    composerButtonsSignature({
+      dictation: dictationAvailable.value,
+      quick: quickReplies.value.length > 0,
+      sending: busy.value,
+      tall: composerTall.value,
+      collapsible: composerCollapsible.value,
+    }),
 });
-/** «Очистить» — верх левой колонки, с четырёх строк. */
-const composerTall = computed(() => composerShownLines.value >= COMPOSER_TOP_BUTTON_LINES);
-/** «Свернуть» — только с четырёх строк, то есть на предельной высоте поля. */
-const composerCollapsible = computed(
-  () => composerShownLines.value >= COMPOSER_COLLAPSE_LINES,
-);
 
-/**
- * Раскладка кнопок вокруг поля (правило Сергея 27.11.2026): одна и две строки —
- * кнопки в ряд, как в однострочном поле; с трёх строк — столбцы кнопок слева
- * и справа; с четырёх сверху добавляются «Очистить» и «Свернуть».
- */
-const composerLayout = computed<ComposerLayout>(() =>
-  layoutForLines(composerShownLines.value),
+// --- M3: проверка перед отправкой ---
+// Состояние, скан и обработчики панели — в `usePrivacyPanel`; здесь только
+// связка с черновиком, справочником и лентой.
+const {
+  findings: privacyFindings,
+  foundText: privacyFindText,
+  sendTypes: privacySendTypes,
+  masked: privacyMasked,
+  autoTokens: privacyAutoTokens,
+  panelVisible: privacyPanelVisible,
+  shieldHint: privacyShieldHint,
+  modelOn: privacyModelOn,
+  modelDown: privacyModelDown,
+  resetCheck: resetPrivacyCheck,
+  fixOutgoing,
+  collectAutoTokens,
+  onMask: onPrivacyMask,
+  onHide: onPrivacyHide,
+  onDecline: onPrivacyDecline,
+  onReturnToken: onPrivacyReturnToken,
+  onUndo: onPrivacyUndo,
+  onTypes: onPrivacyTypes,
+  onDismiss: onPrivacyDismiss,
+} = usePrivacyPanel({
+  t,
+  draft,
+  isTokenSession: () => isTokenSession(activeSession.value),
+  activeSessionId: () => activeSessionId.value ?? null,
+  tokenEntries,
+  messages,
+  pendingSessionTokenIds,
+  autoGrow,
+  createAutoTokens: async (items) => {
+    try {
+      const created = await saveTokens(
+        items.map((item) => ({
+          name: item.name,
+          value: item.value,
+          type: item.type,
+          source: "auto" as const,
+          ...(item.confidence !== undefined ? { confidence: item.confidence } : {}),
+          ...scopeForNewToken(false),
+        })),
+      );
+      for (const entry of created) noteSessionToken(entry);
+      return created;
+    } catch (failure) {
+      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
+      error.value = failure instanceof TokenError
+        ? describeTokenError(failure.code)
+        : t("tokens.error.save_failed");
+      return null;
+    }
+  },
+  removeTokens,
+  declinedKey: (sessionId) => declinedKey(sessionId ?? activeSessionId.value ?? ""),
+  historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
+});
+
+
+/** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
+const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
+/** Панель кнопок живёт в ComposerPanel: её корень нужен замеру ширины. */
+const composerPanelRef = ref<{ boxEl: HTMLElement | null } | null>(null);
+watch(
+  () => composerPanelRef.value?.boxEl ?? null,
+  (value) => {
+    composerBoxEl.value = value;
+  },
+  { flush: "post" },
+);
+watch(
+  () => composerFieldRef.value?.el ?? null,
+  (value) => {
+    composerEl.value = value;
+  },
+  { immediate: true, flush: "post" },
 );
 /** Шит истории диалогов (как в AiChatPanel). */
 const historyOpen = ref(false);
@@ -2779,65 +1987,38 @@ const MAX_DOCUMENTS = 5;
 
 /* ── Черновик и незавершённый ход ─────────────────────────────────────── */
 
-function readText(key: string): string {
-  return readStoredText(window.localStorage, key);
-}
-
-function writeText(key: string, value: string): void {
-  writeStoredText(window.localStorage, key, value);
-}
-
-let draftTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Черновик сохраняется с задержкой, чтобы не писать в localStorage на каждый символ. */
-function saveDraftSoon(): void {
-  if (draftTimer) clearTimeout(draftTimer);
-  const key = draftKey(activeSessionId.value);
-  const value = draft.value;
-  draftTimer = setTimeout(() => {
-    writeText(key, value);
-  }, 200);
-}
-
-/** Восстановить черновик диалога (или «нового»). */
-function restoreDraft(id: string | null): void {
-  draft.value = readText(draftKey(id));
-  void autoGrow();
-}
-
-/** Записать черновик немедленно — перед закрытием вкладки/уходом со страницы. */
-function flushDraft(): void {
-  if (draftTimer) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-  }
-  writeText(draftKey(activeSessionId.value), draft.value);
-}
+const { readText, writeText, saveDraftSoon, restoreDraft, flushDraft } = useDraftStorage({
+  draft,
+  activeSessionId: () => activeSessionId.value ?? null,
+  activeProjectId: () => activeProjectId.value ?? null,
+  autoGrow,
+  draftKey,
+  readStoredText,
+  writeStoredText,
+});
 
 /** Уходим со страницы — забранная реплика возвращается в ленту, текст остаётся в поле. */
 function restoreLiftOnHide(): void {
   if (lifted.value) lifted.value = null;
 }
 
-function readPending(): PendingTurn[] {
-  return parsePending(readText(PENDING_KEY));
-}
-
-function writePending(list: PendingTurn[]): void {
-  writeText(PENDING_KEY, JSON.stringify(list.slice(-MAX_PENDING)));
-}
+/** Незавершённые ходы: чтение и запись — целиком в application-хранилище. */
+const pendingTurns = createPendingTurns({
+  read: (key) => readText(key),
+  write: (key, raw) => writeText(key, raw),
+});
 
 function rememberPendingTurn(turn: PendingTurn): void {
-  writePending(rememberPending(readPending(), turn));
+  pendingTurns.remember(turn);
 }
 
 function forgetPendingTurn(sessionId: string, text: string): void {
-  writePending(forgetPending(readPending(), sessionId, text));
+  pendingTurns.forget(sessionId, text);
 }
 
 /** Последний незавершённый ход этого диалога. */
 function pendingTurnFor(sessionId: string): PendingTurn | null {
-  return pendingFor(readPending(), sessionId);
+  return pendingTurns.forSession(sessionId);
 }
 
 /* ── Окно ввода на телефоне: по тапу, поверх чата ─────────────────────── */
@@ -2974,8 +2155,7 @@ function onQuickOutside(event: Event): void {
   }
 }
 
-function onQuickKey(event: KeyboardEvent): void {
-  if (event.key !== "Escape") return;
+useEscapeKey((event) => {
   quickOpen.value = false;
   agentMenuOpen.value = false;
   mdMenuOpen.value = false;
@@ -2983,7 +2163,7 @@ function onQuickKey(event: KeyboardEvent): void {
     event.preventDefault();
     hideTokenPicks();
   }
-}
+});
 
 function toggleAgentMenu(): void {
   agentMenuOpen.value = !agentMenuOpen.value;
@@ -3114,24 +2294,11 @@ function onComposerBlur(event: FocusEvent): void {
 
 /* ── Сеть и стабильность ──────────────────────────────────────────────── */
 
-const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
-
-function onOnline(): void {
-  online.value = true;
-  // Сеть вернулась — сразу пробуем подобрать ответ брошенного хода.
-  const id = activeSessionId.value;
-  if (id) void resumePending(id);
-}
-
-function onOffline(): void {
-  online.value = false;
-}
-
-function onBeforeUnload(event: BeforeUnloadEvent): void {
-  if (liveTurnCount() === 0) return;
-  event.preventDefault();
-  event.returnValue = "";
-}
+const { online } = useConnection({
+  liveTurnCount: () => liveTurnCount(),
+  activeSessionId: () => activeSessionId.value ?? null,
+  resumePending,
+});
 
 /** Реплика, готовая к отправке: текст + вложения (в памяти, до отправки). */
 interface ComposerPayload {
@@ -3161,8 +2328,27 @@ interface QueuedMessage extends ComposerPayload {
   at: number;
 }
 
+/**
+ * Очередь при занятом агенте: очередь, отметки начатой отправки и потолок
+ * одновременных ходов живут в `application/turn-runner`.
+ */
+const runner = createTurnRunner<QueuedMessage>({
+  limit: 3,
+  // `dispatch` объявлена ниже — вызов происходит уже после старта компонента.
+  dispatch: (item, sessionId) => dispatch(item, item.persist, sessionId),
+  hasTurn: (sessionId) => turns.value[sessionId] !== undefined,
+  openTurnIds: () => Object.keys(turns.value),
+  sessionExists: (sessionId) => sessions.value.some((session) => session.id === sessionId),
+  onError: (e) => {
+    error.value = describeError(e, t);
+  },
+  onMissingSession: () => {
+    error.value = t("chat.error.noSession");
+  },
+});
+
 /** Очередь при занятом агенте: можно отправить, изменить или убрать. */
-const queue = ref<QueuedMessage[]>([]);
+const queue = runner.queue;
 
 /** Контекст, приложенный к следующей реплике (чипы над полем ввода). */
 const contextChips = ref<ContextChip[]>([]);
@@ -3349,39 +2535,8 @@ async function sendDialogToServer(session: Session): Promise<void> {
 
 /* ── Очередь в IndexedDB: закрыл вкладку — реплики не пропали ──────────── */
 
-const QUEUE_SAVE_DELAY = 150;
-let queueSaveTimer: ReturnType<typeof setTimeout> | null = null;
-/** Очередь прочитана из базы; до этого сохранённое не перезаписываем. */
-let queueLoaded = false;
 /** Сессии прочитаны — можно проверять, живы ли диалоги из очереди. */
 let sessionsReady = false;
-
-function scheduleQueueSave(): void {
-  if (!queueLoaded) return;
-  if (queueSaveTimer) clearTimeout(queueSaveTimer);
-  queueSaveTimer = setTimeout(() => {
-    queueSaveTimer = null;
-    void saveQueue();
-  }, QUEUE_SAVE_DELAY);
-}
-
-async function saveQueue(): Promise<void> {
-  const now = Date.now();
-  try {
-    await replaceQueued(queue.value.map((item) => toPersisted(item, now)));
-  } catch {
-    // Хранилище недоступно или переполнено — очередь продолжает жить в памяти.
-  }
-}
-
-/** Записать очередь немедленно — перед закрытием вкладки. */
-function flushQueue(): void {
-  if (queueSaveTimer) {
-    clearTimeout(queueSaveTimer);
-    queueSaveTimer = null;
-  }
-  void saveQueue();
-}
 
 function toQueuedMessage(item: RestoredQueue): QueuedMessage {
   return {
@@ -3400,27 +2555,35 @@ function toQueuedMessage(item: RestoredQueue): QueuedMessage {
  * Отправить первую реплику восстановленной очереди — но только когда
  * известно, что её диалог ещё существует.
  */
+/** Сохранение очереди: пауза, «записать сейчас», подъём при старте. */
+const queueStore = createQueueStore<QueuedMessage>({
+  load: () => listQueued(),
+  save: (items) => replaceQueued(items),
+  adapt: toQueuedMessage,
+  items: () => queue.value,
+  delayMs: 150,
+});
+
+/** Записать очередь немедленно — перед закрытием вкладки. */
+function flushQueue(): void {
+  queueStore.flush();
+}
+
 function drainRestored(): void {
-  if (!queueLoaded || !sessionsReady) return;
+  if (!queueStore.loaded.value || !sessionsReady) return;
   if (queue.value.length > 0) void pumpQueue();
 }
 
 /** Поднять очередь из IndexedDB: текст, документы и порядок реплик. */
 async function restoreQueue(): Promise<void> {
-  let raw: unknown = [];
-  try {
-    raw = await listQueued();
-  } catch {
-    raw = [];
-  }
-  const { items, lostImages, skipped } = readQueued(raw);
-  queueLoaded = true;
+  const { items, lostImages, skipped } = await queueStore.restore();
   if (items.length > 0) {
-    queue.value = [...items.map(toQueuedMessage), ...queue.value];
+    queue.value = [...items, ...queue.value];
     if (lostImages > 0) notice.value = t("chat.queue.imagesLost");
   }
-  // Битые записи или потерянные картинки — привести стор в порядок.
-  if (skipped > 0 || lostImages > 0) void saveQueue();
+  // Битые записи или потерянные картинки — привести стор в порядок
+  // (после того как восстановленное легло в очередь, иначе запись его сотрёт).
+  if (skipped > 0 || lostImages > 0) queueStore.scheduleSave();
   drainRestored();
 }
 
@@ -3432,7 +2595,7 @@ function pruneQueue(): void {
   if (kept.length !== queue.value.length) queue.value = kept;
 }
 
-watch(queue, scheduleQueueSave, { deep: true });
+watch(queue, () => queueStore.scheduleSave(), { deep: true });
 watch(() => sessions.value.length, pruneQueue);
 watch(
   sessionsLoaded,
@@ -3450,71 +2613,21 @@ watch(
  */
 const immediate = ref<Record<string, QueuedMessage>>({});
 
-/** Сколько ходов одновременно: больше — очередь ждёт, чтобы не забить сеть. */
-const MAX_LIVE_TURNS = 3;
-/** Диалоги, где отправка уже началась, но ход ещё не открыт. */
-const dispatching = ref<string[]>([]);
-
 /** Ход в диалоге идёт или вот-вот начнётся. */
-function isBusySession(sessionId: string | null | undefined): boolean {
-  return isSessionBusy(turns.value, dispatching.value, sessionId);
-}
+const isBusySession = runner.isBusy;
 
 /** Сколько диалогов работает прямо сейчас. */
-function liveTurnCount(): number {
-  return liveSessionCount(turns.value, dispatching.value);
-}
-
-function markDispatching(sessionId: string, on: boolean): void {
-  const has = dispatching.value.includes(sessionId);
-  if (on && !has) dispatching.value = [...dispatching.value, sessionId];
-  if (!on && has) dispatching.value = dispatching.value.filter((id) => id !== sessionId);
-}
+const liveTurnCount = runner.live;
 
 /** Отправить реплику из очереди в её диалог, не дожидаясь чужих ходов. */
-function startQueued(item: QueuedMessage): void {
-  const key = item.sessionId ?? activeSessionId.value ?? "";
-  if (key) markDispatching(key, true);
-  let sent = false;
-  void dispatch(item, item.persist, item.sessionId)
-    .then((ok) => {
-      sent = ok;
-      // Не ушло (нет ключа, лимит) — возвращаем в начало, чтобы не потерять.
-      if (!ok) queue.value = [item, ...queue.value];
-    })
-    .catch((e) => {
-      error.value = describeError(e, t);
-    })
-    .finally(() => {
-      if (key) markDispatching(key, false);
-      // Упавшую реплику сразу не переспрашиваем: иначе бесконечный круг
-      // «взяли из очереди → не ушло → положили обратно».
-      void pumpQueue(sent ? undefined : key);
-    });
-}
+const startQueued = runner.start;
 
 /**
  * Раздать очередь по диалогам: каждая сессия берёт свою первую реплику,
- * но не больше `MAX_LIVE_TURNS` одновременных ходов.
+ * но не больше потолка одновременных ходов (`runner.limit`).
  */
 async function pumpQueue(skipSessionId?: string): Promise<void> {
-  for (;;) {
-    const item = pickRunnable(queue.value, {
-      isBusy: isBusySession,
-      live: liveTurnCount(),
-      limit: MAX_LIVE_TURNS,
-      skipSessionId,
-    });
-    if (!item) return;
-    // Диалог удалили, пока реплика ждала: в другой её не переносим.
-    if (item.sessionId && !sessions.value.some((s) => s.id === item.sessionId)) {
-      queue.value = queue.value.filter((q) => q.id !== item.id);
-      error.value = t("chat.error.noSession");
-      continue;
-    }
-    queue.value = queue.value.filter((q) => q.id !== item.id);
-    startQueued(item);
-  }
+  await runner.pump(skipSessionId);
 }
 /**
  * Реплика, забранная в поле ввода. Из ленты она убрана, отправка создаст
@@ -3532,10 +2645,6 @@ const lifted = ref<LiftedMessage | null>(null);
  * Единый блок размышлений хода. Ключ — id ответа (`live` — текущий ход),
  * по умолчанию свёрнут; состояние живёт до перезагрузки.
  */
-const thoughtOpen = ref<Record<string, boolean>>({});
-const LIVE_KEY = "live";
-
-/** Лента без облачков «Вызовы инструментов»: показываем мысли и ответы. */
 const feed = computed<Message[]>(() =>
   withoutToolCalls(messages.value).filter((m) => m.id !== lifted.value?.message.id),
 );
@@ -3567,76 +2676,27 @@ watch(activeSessionId, () => {
   feedLimit.value = FEED_WINDOW;
 });
 
-/** Все мысли хода, который заканчивается ответом `index`. */
-function turnThoughts(index: number): Message[] {
-  return collectTurnThoughts(feed.value, index);
-}
-
-/** Склеенный текст всех мыслей этого хода. */
-function turnThoughtText(index: number): string {
-  return thoughtText(turnThoughts(index));
-}
-
-function thoughtExpanded(key: string): boolean {
-  return thoughtOpen.value[key] === true;
-}
-
-/** Раскрыть/свернуть единый блок размышлений хода. */
-function toggleThought(key: string): void {
-  const next = { ...thoughtOpen.value };
-  if (next[key]) delete next[key];
-  else next[key] = true;
-  thoughtOpen.value = next;
-}
-
-/**
- * Тап по самому блоку размышлений.
- *
- * Строка «Размышления · N» слева — основная цель, но на телефоне в неё легко
- * промахнуться, а раскрытый текст мысли закрывает под ней пол-экрана. Поэтому
- * блок целиком работает как переключатель: тап по строке, по левой линии или
- * по пустому месту тела сворачивает раскрытые размышления. Выделение текста
- * (перетаскиванием) не считается тапом — иначе нельзя было бы скопировать мысль.
- */
-function onThoughtTap(event: MouseEvent, key: string): void {
-  if (!thoughtExpanded(key)) return;
-  const target = event.target as HTMLElement | null;
-  // Ссылки и кнопки внутри мысли живут своей жизнью.
-  if (target?.closest("a, button")) return;
-  const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
-  if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-  // Свернули осознанно — не даём тапу дойти до полотна чата и открыть ввод.
-  event.stopPropagation();
-  toggleThought(key);
-}
-
-/** Мысли текущего (ещё не завершённого) хода — тоже одним блоком. */
-const liveThoughts = computed<Message[]>(() => collectTrailingThoughts(feed.value));
-const liveThoughtText = computed(() => thoughtText(liveThoughts.value));
-
-/** Подпись роли: имя агента, а у прямого LLM — «модель (LLM)». */
-function roleLabel(message: Message): string {
-  if (message.role !== "assistant") return t(`chat.role.${message.role}` as never);
-  const agent =
-    agents.value.find((a) => a.id === (message.responderId || activeSession.value?.agentId)) ??
-    activeAgent.value;
-  if (!agent) return t("chat.agent");
-  if ((agent.protocol ?? "http_json") === "openai") {
-    const config = (agent.config ?? {}) as { model?: string };
-    const model =
-      config.model?.trim() ||
-      agent.settings.llmModel?.trim() ||
-      agent.name?.trim() ||
-      t("chat.agent");
-    return `${model} (LLM)`;
-  }
-  return agent.name?.trim() || t("chat.agent");
-}
-
-/** Подпись ассистента для текущего (ещё не записанного) ответа. */
-function agentRoleLabel(): string {
-  return roleLabel({ role: "assistant" } as Message);
-}
+const {
+  LIVE_KEY,
+  messageClock,
+  messageElapsed,
+  turnThoughts,
+  turnThoughtText,
+  thoughtExpanded,
+  toggleThought,
+  onThoughtTap,
+  liveThoughts,
+  liveThoughtText,
+  roleLabel,
+  agentRoleLabel,
+} = useFeedMeta({
+  feed,
+  durationUnits,
+  agents: () => agents.value,
+  activeAgent: () => activeAgent.value,
+  activeSession: () => activeSession.value,
+  t,
+});
 
 /**
  * Все диалоги: по ним строятся вкладки. Фильтр по агенту и поиск живут
@@ -3659,7 +2719,7 @@ const {
 /** Сессии, где агент сейчас отвечает или ждёт своей очереди. */
 const busySessionIds = computed<Set<string>>(() => {
   const ids = new Set<string>(Object.keys(turns.value));
-  for (const id of dispatching.value) ids.add(id);
+  for (const id of runner.dispatching.value) ids.add(id);
   for (const item of queue.value) {
     if (item.sessionId) ids.add(item.sessionId);
   }
@@ -3950,223 +3010,6 @@ watch([messages, liveStreaming, liveTyping], () => settleToBottom(), { flush: "p
  * текст ещё помещается целиком, лишняя строка не нужна. Высоту на время
  * проверки меняем, окончательную ставит autoGrow.
  */
-/**
- * Скрытое зеркало поля ввода.
- *
- * Раньше высоту мерили на самом поле: на миг ставили height: 0, читали
- * scrollHeight и возвращали высоту. При наборе у конца строки это видно как
- * мерцание. Зеркало живёт вне раскладки, поэтому видимое поле не меняется
- * вовсе — высота ставится один раз, уже посчитанной.
- */
-let composerMirror: HTMLTextAreaElement | null = null;
-
-/** Свойства, от которых зависит перенос строк и высота строки. */
-const MIRROR_STYLE_KEYS = [
-  "fontFamily",
-  "fontSize",
-  "fontWeight",
-  "fontStyle",
-  "fontVariant",
-  "letterSpacing",
-  "wordSpacing",
-  "textTransform",
-  "lineHeight",
-  "textIndent",
-  "whiteSpace",
-  "overflowWrap",
-  "wordBreak",
-  "boxSizing",
-  "paddingTop",
-  "paddingRight",
-  "paddingBottom",
-  "paddingLeft",
-  "borderTopWidth",
-  "borderRightWidth",
-  "borderBottomWidth",
-  "borderLeftWidth",
-] as const;
-
-function composerMirrorEl(): HTMLTextAreaElement {
-  if (composerMirror?.isConnected) return composerMirror;
-  const mirror = document.createElement("textarea");
-  mirror.setAttribute("aria-hidden", "true");
-  mirror.tabIndex = -1;
-  mirror.readOnly = true;
-  const box = mirror.style;
-  box.position = "fixed";
-  box.top = "-10000px";
-  box.left = "-10000px";
-  box.zIndex = "-1";
-  box.visibility = "hidden";
-  box.pointerEvents = "none";
-  box.minHeight = "0";
-  box.height = "0";
-  box.overflow = "hidden";
-  box.resize = "none";
-  box.background = "transparent";
-  box.color = "transparent";
-  document.body.appendChild(mirror);
-  composerMirror = mirror;
-  return mirror;
-}
-
-/** Высота текста без padding — замер по зеркалу той же ширины. */
-function measureComposerContent(
-  el: HTMLTextAreaElement,
-  width: number,
-  padding: number,
-): number {
-  const mirror = composerMirrorEl();
-  const live = window.getComputedStyle(el) as unknown as Record<string, string>;
-  const copy = mirror.style as unknown as Record<string, string>;
-  for (const key of MIRROR_STYLE_KEYS) {
-    const value = live[key];
-    if (value !== undefined) copy[key] = value;
-  }
-  mirror.style.height = "0px";
-  mirror.style.width = Math.max(1, width || el.offsetWidth || 1) + "px";
-  mirror.value = el.value;
-  return Math.max(0, mirror.scrollHeight - padding);
-}
-
-/**
- * Ширина боковых групп кнопок для каждой раскладки.
- *
- * Кнопки имеют фиксированный размер в px и не зависят от ширины окна, поэтому
- * замер достаточно сделать один раз. На время замера контейнеру временно
- * присваивается класс каждой раскладки — на ширине контейнера это не отражается
- * (в отличие от поля), и цикл пересчётов не возникает.
- */
-function measureComposerSideWidths(): Record<ComposerLayout, number> | null {
-  const box = composerBoxEl.value;
-  if (!box) return null;
-  const lead = box.querySelector<HTMLElement>(".chat-panel__composer-lead");
-  const actions = box.querySelector<HTMLElement>(".chat-panel__composer-actions");
-  if (!lead || !actions) return null;
-  const classes = ["is-buttons-row", "is-buttons-column"];
-  const widths = {} as Record<ComposerLayout, number>;
-  for (const layout of COMPOSER_LAYOUTS) {
-    box.classList.remove(...classes);
-    box.classList.add(`is-buttons-${layout}`);
-    widths[layout] = lead.offsetWidth + actions.offsetWidth;
-  }
-  box.classList.remove(...classes);
-  box.classList.add(`is-buttons-${composerLayout.value}`);
-  composerSideWidths.value = widths;
-  return widths;
-}
-
-async function autoGrow(): Promise<void> {  await nextTick();
-  const el = composerEl.value;
-  if (!el) return;
-  // Замер на мгновение схлопывает поле. Без флага событие select видело пустое
-  // выделение и тут же закрывало плашку добавления токена.
-  measuringComposer = true;
-  const selectionStart = el.selectionStart;
-  const selectionEnd = el.selectionEnd;
-  const style = window.getComputedStyle(el);
-  const padding =
-    (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-  // "normal" в computed style — считаем от размера шрифта (line-height 1.4 в CSS).
-  const lineHeight =
-    parseFloat(style.lineHeight) || Math.round((parseFloat(style.fontSize) || 14.4) * 1.4);
-  // Ширину поля для замера берём из стабильной ширины контейнера, а не из
-  // текущей ширины самого поля: раскладка (и ширина поля) зависит от числа
-  // строк, поэтому замер по текущей ширине зацикливался (см. resolveComposerLayout).
-  const box = composerBoxEl.value;
-  const boxStyle = box ? window.getComputedStyle(box) : null;
-  const boxContentWidth = box
-    ? box.clientWidth -
-      (parseFloat(boxStyle!.paddingLeft) || 0) -
-      (parseFloat(boxStyle!.paddingRight) || 0)
-    : 0;
-  // Набор кнопок мог измениться (микрофон/молния появились, send↔stop 36↔30 px) —
-  // сбрасываем кеш ширин боковых групп по сигнатуре.
-  const buttonsKey = composerButtonsSignature({
-    dictation: dictationAvailable.value,
-    quick: quickReplies.value.length > 0,
-    sending: busy.value,
-    tall: composerTall.value,
-    collapsible: composerCollapsible.value,
-  });
-  if (buttonsKey !== composerSideWidthsKey.value) {
-    composerSideWidthsKey.value = buttonsKey;
-    composerSideWidths.value = null;
-  }
-  const sideWidth =
-    composerSideWidths.value ??
-    measureComposerSideWidths() ?? { row: 0, pair: 0, column: 0 };
-  // Полоса прокрутки сужает контентную ширину поля — вычитаем её из ширины
-  // замера. При scrollbar-gutter: stable резерв постоянен на любой высоте.
-  if (composerGutter.value === null) {
-    composerGutter.value = Math.max(0, el.offsetWidth - el.clientWidth);
-  }
-
-  let lines: number;
-  if (composerCollapsed.value) {
-    lines = 1;
-  } else if (composerManualHeight.value !== null) {
-    // Ручная высота: строки считаем от самой высоты, как composerShownLines.
-    const content = Math.max(0, composerManualHeight.value - padding);
-    lines = Math.max(1, Math.round(content / (lineHeight > 0 ? lineHeight : 20)));
-  } else {
-    lines = resolveComposerLayout(
-      {
-        boxContentWidth,
-        gaps: COMPOSER_SIDE_GAPS,
-        sideWidth,
-        lineHeight,
-        gutter: composerGutter.value ?? 0,
-      },
-      (fieldWidth) => measureComposerContent(el, fieldWidth, padding),
-    ).lines;
-  }
-
-  // Текст снова в одну строку — свёрнутое состояние больше не нужно.
-  if (composerCollapsed.value && lines <= 1) composerCollapsed.value = false;
-  composerLines.value = lines;
-  composerLineHeight.value = lineHeight;
-  composerPad.value = padding;
-  composerMeasureWidth.value = boxContentWidth;
-  const shown = composerShownLines.value;
-  const height =
-    !composerCollapsed.value && composerManualHeight.value !== null
-      ? composerManualHeight.value
-      : composerFieldHeight(shown, lineHeight, padding);
-  const nextHeight = height + "px";
-  if (el.style.height !== nextHeight) el.style.height = nextHeight;
-  if (import.meta.env.DEV && el.scrollHeight > el.clientHeight + 1) {
-    const now = performance.now();
-    if (now - lastGrowWarn.value > 500) {
-      lastGrowWarn.value = now;
-      console.warn("[composer] height < scrollHeight", {
-        clientHeight: el.clientHeight,
-        scrollHeight: el.scrollHeight,
-        lines,
-        layout: composerLayout.value,
-        gutter: composerGutter.value,
-      });
-    }
-  }
-  if (document.activeElement === el && selectionStart !== null && selectionEnd !== null) {
-    try {
-      el.setSelectionRange(selectionStart, selectionEnd);
-    } catch {
-      // Поле уже не в фокусе — ничего страшного.
-    }
-  }
-  measuringComposer = false;
-  // Поле стало ниже — подложка подсветки едет за текстом. Прокрутка при этом
-  // остаётся прежней, и подсветка «отставала» от текста: пересчитываем её.
-  syncMarksScroll();
-}
-
-/** Прокрутка поля → смещение подложки подсветки (и запас под полосу). */
-function syncMarksScroll(): void {
-  const el = composerEl.value;
-  marksScroll.value = { left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 };
-  measureMarksGutter();
-}
 watch(draft, () => {
   saveDraftSoon();
   if (draftFromField) {
@@ -4198,70 +3041,23 @@ watch([displayValues, composerTall, composerCollapsed], () => {
 }, { flush: "post" });
 
 /** Выставить ручную высоту поля и запомнить её: авто-рост её не перебьёт. */
-function setComposerManualHeight(px: number): void {
-  composerCollapsed.value = false;
-  const value = Math.min(COMPOSER_MANUAL_MAX, Math.max(COMPOSER_MANUAL_MIN, px));
-  composerManualHeight.value = Math.round(value);
-  const el = composerEl.value;
-  if (el) el.style.height = `${composerManualHeight.value}px`;
-  void autoGrow();
-}
-
-/**
- * Тянем за ручку на верхней границе поля: вверх — поле выше, вниз — ниже.
- * Тач и мышь одинаково, через pointer events.
- */
-function onComposerGripDown(event: PointerEvent): void {
-  const el = composerEl.value;
-  if (!el) return;
-  event.preventDefault();
-  const startY = event.clientY;
-  const startHeight = el.getBoundingClientRect().height;
-  const grip = event.currentTarget as HTMLElement | null;
-  try {
-    grip?.setPointerCapture?.(event.pointerId);
-  } catch {
-    // Старый WebView без захвата указателя: хватит слушателей на window.
-  }
-  // Ручка сверху: движение вверх (clientY меньше стартового) увеличивает поле.
-  const move = (e: PointerEvent) => setComposerManualHeight(startHeight + (startY - e.clientY));
-  const stop = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", stop);
-    window.removeEventListener("pointercancel", stop);
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", stop);
-  window.addEventListener("pointercancel", stop);
-}
-
-/** Двойной клик по ручке возвращает авторасчёт по строкам. */
-function resetComposerHeight(): void {
-  composerManualHeight.value = null;
-  composerCollapsed.value = false;
-  void autoGrow();
-}
-
-/**
- * Экранная клавиатура: телефон или планшет (узкий экран либо палец вместо мыши).
- * Нужна, чтобы не возвращать фокус в поле там, где это поднимает клавиатуру.
- */
-function usesOnScreenKeyboard(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return compact.value || window.matchMedia("(hover: none) and (pointer: coarse)").matches;
-}
-
-/** «Свернуть»: поле остаётся, высота становится в одну строку. */
-function collapseComposer(): void {
-  composerManualHeight.value = null;
-  composerCollapsed.value = true;
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  void autoGrow();
-  // «Свернуть» уменьшает поле, а не приглашает печатать: на телефоне фокус
-  // в поле поднял бы клавиатуру поверх только что сжатого поля.
-  if (!usesOnScreenKeyboard()) void nextTick(() => composerEl.value?.focus());
-}
+const {
+  onGripDown: onComposerGripDown,
+  resetHeight: resetComposerHeight,
+  collapse: collapseComposer,
+} = useComposerHeight({
+  el: composerEl,
+  manualHeight: composerManualHeight,
+  collapsed: composerCollapsed,
+  compact,
+  autoGrow,
+  onCollapse: () => {
+    fieldPick.value = null;
+    fieldPickAnchor.value = null;
+  },
+  min: COMPOSER_MANUAL_MIN,
+  max: COMPOSER_MANUAL_MAX,
+});
 
 /** Кнопка «Очистить» сверху левой колонки: только когда поле выросло до трёх строк. */
 function clearComposer(): void {
@@ -4323,6 +3119,9 @@ async function openSession(id: string): Promise<void> {
   // сообщения должны показывать его агента, а не выбранного ранее.
   const target = sessions.value.find((s) => s.id === id);
   if (target && target.agentId !== agentId.value) agentId.value = target.agentId;
+  // Активный проект следует за открытым диалогом: шапка и «+» показывают,
+  // где мы находимся, а диалог без проекта честно переключает на «Без проекта».
+  if (target) setActiveProject(target.projectId ?? null);
   restoreDraft(id);
   rememberTab(id);
   historyOpen.value = false;
@@ -4367,9 +3166,6 @@ async function openLastSession(forAgent = agentId.value): Promise<void> {
   settleToBottom();
   void resumePending(last.id);
 }
-
-/** Диалоги, по которым уже идёт догон, — чтобы не отправить дважды. */
-const resuming = new Set<string>();
 
 /** Окно одного пассивного подключения. */
 const RESUME_LISTEN_MS = 8_000;
@@ -4499,28 +3295,34 @@ async function listenTurn(
  *    но только если ответа после этой реплики в истории ещё нет.
  */
 async function resumePending(sessionId: string): Promise<void> {
-  if (isBusySession(sessionId) || resuming.has(sessionId)) return;
+  // Один догон на диалог: занятость и повторный вход стережёт раннер.
+  await runner.withResume(sessionId, () => runResume(sessionId));
+}
+
+/**
+ * Тело догона. Что делать — решает `planResume` (чистое правило без сети),
+ * здесь только исполнение: слушаем сессию, при необходимости повторяем текст.
+ */
+async function runResume(sessionId: string): Promise<void> {
   const pending = pendingTurnFor(sessionId);
-  if (!pending || !isPendingFresh(pending, Date.now())) return;
   const session = sessions.value.find((s) => s.id === sessionId);
   const agent = session && agents.value.find((a) => a.id === session.agentId);
-  if (!session || !agent?.sealedKey) return;
+  if (!session || !agent?.sealedKey || !pending) return;
   const list = await listMessages(sessionId);
+  const plan = planResume(list, pending, Date.now());
+  if (plan === "skip") return;
   // Ответ уже в истории — догонять нечего.
-  if (hasAnswerSince(list, pending.at)) {
+  if (plan === "answered") {
     forgetPendingTurn(sessionId, pending.text);
     return;
   }
   // Реплику повторять можно только если её текст нашёлся в истории: иначе
   // это дубль в контексте модели. Но послушать сессию можно и без повтора.
-  const canResend = shouldResume(list, pending, Date.now());
-  resuming.add(sessionId);
+  const canResend = plan === "listen_and_resend";
   openTurn(sessionId);
   patchTurn(sessionId, { startedAt: pending.at });
   if (sessionId === activeSessionId.value) notice.value = t("chat.resumeTurn");
-  const history = historyForAgent(
-    list.filter((m) => m.role !== "system" && (m.kind === undefined || m.kind === "text")),
-  );
+  const history = historyFor(list);
   let answered = false;
   let alive = false;
   const deadline = Date.now() + RESUME_LISTEN_MAX_MS;
@@ -4537,7 +3339,6 @@ async function resumePending(sessionId: string): Promise<void> {
   } finally {
     closeTurn(sessionId);
     if (sessionId === activeSessionId.value) notice.value = "";
-    resuming.delete(sessionId);
   }
   if (answered) {
     forgetPendingTurn(sessionId, pending.text);
@@ -4713,7 +3514,7 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSession(agent.id, sessionTitle(text));
+  const created = await createSession(agent.id, sessionTitle(text), activeProjectId.value ?? undefined);
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
   }
@@ -4749,19 +3550,17 @@ async function enqueue(
  * Клавиши композера: Shift+Enter / Ctrl+Enter / Cmd+Enter — отправить,
  * простой Enter — перенос строки (решение Сергея, 20.11.2026).
  */
-function onComposerKey(event: KeyboardEvent): void {
-  if (event.key === "Escape" && tokenTrigger.value) {
-    event.preventDefault();
+const { onComposerKey } = useComposerKeys({
+  onEscape: () => {
+    if (!tokenTrigger.value) return false;
     tokenTrigger.value = null;
-    return;
-  }
+    return true;
+  },
   // Enter — перенос строки. После него выделение в поле сдвигается, и плашка
   // должна пересчитаться на новом месте, а не остаться на прежнем.
-  if (event.key === "Enter" && !isSendKey(event)) onComposerSelectSoon();
-  if (!isSendKey(event)) return;
-  event.preventDefault();
-  void send();
-}
+  onLineBreak: () => onComposerSelectSoon(),
+  onSend: () => void send(),
+});
 
 async function send(): Promise<void> {
   error.value = "";
@@ -4793,7 +3592,7 @@ async function sendNow(): Promise<void> {
   // В этом диалоге уже идёт ход или одновременно работают все слоты —
   // реплика ждёт в очереди своего диалога. Чужой ход ей не помеха.
   const targetId = activeSessionId.value;
-  if ((targetId && isBusySession(targetId)) || liveTurnCount() >= MAX_LIVE_TURNS) {
+  if ((targetId && isBusySession(targetId)) || liveTurnCount() >= runner.limit) {
     await dropLifted();
     await enqueue(payload);
     return;
@@ -4850,7 +3649,7 @@ async function dispatch(
   // M7: всё, что детектор видит в реплике, уходит токенами. Делаем это до
   // создания диалога — иначе сумма попадёт ещё и в заголовок.
   if (isTokenSession(session)) {
-    const fixed = await fixOutgoing(text, session ?? null, privacySendTypes.value);
+    const fixed = await fixOutgoing(text, session?.id ?? null, privacySendTypes.value);
     if (!fixed.ok) return false;
     text = fixed.text;
   }
@@ -4861,7 +3660,7 @@ async function dispatch(
       return false;
     }
     const title = sessionTitle(text);
-    session = await createSession(agent.id, title);
+    session = await createSession(agent.id, title, activeProjectId.value ?? undefined);
     // Намерение защищённого режима переносим в запись до первой записи истории.
     await claimPendingTokens(session.id);
     await applyPendingTokenMode(session.id, agent);
@@ -4937,16 +3736,10 @@ async function dispatch(
     await removeMessage(replace);
   }
   const visible = session.id === activeSessionId.value;
-  const history = (
-    visible ? messages.value : await listMessages(session.id)
-  )
-    .filter(
-      (m) =>
-        m.id !== replace?.id &&
-        m.role !== "system" &&
-        (m.kind === undefined || m.kind === "text"),
-    );
-  const agentHistory = historyForAgent(history);
+  const history = visibleHistory(
+    visible ? messages.value : await listMessages(session.id),
+  ).filter((m) => m.id !== replace?.id);
+  const agentHistory = historyFor(history);
   await exchange(session, agent, outgoing, payload.images.map((img) => img.dataUrl), agentHistory);
   return true;
 }
@@ -5161,6 +3954,16 @@ async function exchange(
     );
     // Ответ уже в ленте — живое облачко убираем, чтобы не было двух одинаковых.
     patchTurn(session.id, { streaming: "" });
+    // Тост: тело — начало ответа, в защищённом режиме — только общая фраза.
+    notifyAnswer(
+      {
+        sessionId: session.id,
+        agentName: agent.name,
+        text: response.reply,
+        generic: isTokenSession(session),
+      },
+      { settings: noticeSettings.value, permission: noticePermission.value },
+    );
     // Успешный запрос: только теперь факт использования уходит в отчёт.
     // Упавший, отменённый или оборванный запрос сюда не доходит.
     reportAgentUse(agent, session, locale.value, response.model);
@@ -5178,24 +3981,21 @@ async function exchange(
     }
   } catch (e) {
     failed = true;
-    // Отмена и смысловые ошибки — не догоняем; сетевые обрывы оставляем до повтора.
-    const code = (e as { code?: string }).code;
-    const retryable = !controller.signal.aborted &&
-      code !== undefined &&
-      ["network", "ws_closed", "ws_timeout", "ws_connect", "turn_lost"].includes(code);
-    if (!retryable) forgetPendingTurn(session.id, pendingText);
-    if (code === "turn_lost" && allowResend && !controller.signal.aborted) {
-      // Сервер ход не начинал (сокет умер сразу после отправки) — повторяем.
+    // Что делать с ошибкой — решает домен; вью только рисует решение.
+    const verdict = classifyFailure(e, {
+      aborted: controller.signal.aborted,
+      stoppedByUser: turnOf(session.id)?.stoppedByUser === true,
+      allowResend,
+    });
+    if (!verdict.keepPending) forgetPendingTurn(session.id, pendingText);
+    if (verdict.action === "resend") {
       resend = true;
       fail("");
       notify(t("chat.link.resend"), 8_000);
-    } else if (turnOf(session.id)?.stoppedByUser) {
-      // «Стоп»: ход прекращён намеренно — это не ошибка, а сообщение-статус.
+    } else if (verdict.action === "stopped") {
       fail("");
       notify(t("chat.stopped"));
-    } else if (retryable && code !== "ws_timeout") {
-      // Обрыв связи — не ошибка пользователя. Строка статуса вместо красной
-      // плашки, ход догоняется сам, как только связь вернётся.
+    } else if (verdict.action === "link_lost") {
       fail("");
       notify(t("chat.link.lost"), 20_000);
       scheduleLinkRetry(session.id);
@@ -5276,11 +4076,7 @@ async function runRegenerate(m: Message): Promise<void> {
   if (!(await withinLimit(agent))) return;
   await deleteMessagesFrom(session.id, m.createdAt);
   const visible = session.id === activeSessionId.value;
-  const history = historyForAgent(
-    (visible ? messages.value : await listMessages(session.id)).filter(
-      (item) => item.role !== "system" && (item.kind === undefined || item.kind === "text"),
-    ),
-  );
+  const history = historyFor(visible ? messages.value : await listMessages(session.id));
   await exchange(session, agent, forAgent(prompt, { agent, sessionId: session.id }), [], history);
 }
 
@@ -5999,7 +4795,16 @@ watch(lightbox, (open) => {
 });
 
 /** Нижняя граница видимой области: ниже неё список значений прячется под клавиатуру. */
-const keyboardBottom = ref(typeof window === "undefined" ? 800 : window.innerHeight);
+const { keyboardBottom } = useViewport({
+  onSync: () => {
+    void scrollToBottom();
+    void nextTick(updateJumpHints);
+    if (fieldPick.value) void placeFieldPick();
+    if (chatPick.value) void placeChatPick();
+    // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
+    if (mdMenuOpen.value) clampMdMenu();
+  },
+});
 
 const chatPickStyle = computed(() => {
   const anchor = chatPickAnchor.value;
@@ -6007,23 +4812,143 @@ const chatPickStyle = computed(() => {
   return { left: `${anchor.left}px`, top: `${anchor.top}px` };
 });
 
-/** Высота видимой области: на мобильном клавиатура ужимает `visualViewport`. */
-function syncViewport(): void {
-  const viewport = window.visualViewport;
-  const height = viewport?.height ?? window.innerHeight;
-  const offset = viewport?.offsetTop ?? 0;
-  keyboardBottom.value = offset + height;
-  document.documentElement.style.setProperty("--app-vvh", `${Math.round(height)}px`);
-  void scrollToBottom();
-  void nextTick(updateJumpHints);
-  if (fieldPick.value) void placeFieldPick();
-  if (chatPick.value) void placeChatPick();
-  // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
-  if (mdMenuOpen.value) clampMdMenu();
+/**
+ * Проекты на старте: миграция старых привязок и проверка активного проекта.
+ * Ошибка не должна блокировать чат — проекты это надстройка над сессиями.
+ */
+/** Проекты для шапки: список и число диалогов в каждом. */
+const headerProjects = ref<Project[]>([]);
+const headerCounts = ref<Record<string, number>>({});
+const headerLoose = ref(0);
+
+async function refreshHeaderProjects(): Promise<void> {
+  const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
+  headerProjects.value = projects;
+  const { counts, loose } = countByProject(allSessions);
+  headerCounts.value = counts;
+  headerLoose.value = loose;
 }
 
+async function prepareProjects(): Promise<void> {
+  try {
+    await migrateProjectLinks();
+    await refreshHeaderProjects();
+    const id = activeProjectId.value;
+    if (id && !headerProjects.value.some((project) => project.id === id)) setActiveProject(null);
+  } catch {
+    // Проекты недоступны — чат работает без них, история покажет свою ошибку.
+  }
+}
+
+/**
+ * Переключение проекта: если открытый диалог из другого проекта — уходим в
+ * «новый диалог», который поднимет черновик выбранного проекта.
+ */
+function selectProject(id: string | null): void {
+  if (id === activeProjectId.value) return;
+  setActiveProject(id);
+  const current = activeSession.value;
+  if (current && (current.projectId ?? null) === id) return;
+  newSession();
+}
+
+function openAllProjects(): void {
+  historyOpen.value = true;
+}
+
+/** Модалка проекта: null — создаём, иначе правим выбранный. */
+const projectModalOpen = ref(false);
+const projectEditing = ref<Project | null>(null);
+/** Проект, удаление которого ждёт подтверждения. */
+const confirmProjectDelete = ref<Project | null>(null);
+
+function openProjectCreate(): void {
+  projectEditing.value = null;
+  projectModalOpen.value = true;
+}
+
+function openProjectEditById(id: string): void {
+  projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? null;
+  projectModalOpen.value = true;
+}
+
+function openProjectEdit(): void {
+  if (activeProjectId.value) openProjectEditById(activeProjectId.value);
+  else openProjectCreate();
+}
+
+type ProjectDraft = { name: string; color: string; description: string; context: string };
+
+async function saveProject(draft: ProjectDraft): Promise<void> {
+  try {
+    if (projectEditing.value) {
+      await updateProject(projectEditing.value.id, draft);
+    } else {
+      const created = await createProject(draft.name);
+      await updateProject(created.id, draft);
+      setActiveProject(created.id);
+      newSession();
+    }
+    projectModalOpen.value = false;
+    projectEditing.value = null;
+    await refreshHeaderProjects();
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
+/**
+ * Перенос диалога в проект из меню строки истории: сначала привязываем к
+ * целевому, потом отпускаем прежний проект. Снятие старой привязки после
+ * добавления — чтобы диалог ни на миг не остался без проекта при сбое.
+ */
+async function moveDialogToProject(payload: { sessionId: string; projectId: string | null }): Promise<void> {
+  const session = sessions.value.find((item) => item.id === payload.sessionId);
+  const from = session?.projectId ?? null;
+  if (from === payload.projectId) return;
+  try {
+    if (payload.projectId) await addSessionToProject(payload.projectId, payload.sessionId);
+    if (from) await removeSessionFromProject(from, payload.sessionId);
+    await loadSessions();
+    await refreshHeaderProjects();
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
+function askProjectDelete(id: string): void {
+  projectModalOpen.value = false;
+  confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
+}
+
+async function confirmProjectRemoval(): Promise<void> {
+  const project = confirmProjectDelete.value;
+  confirmProjectDelete.value = null;
+  if (!project) return;
+  try {
+    await removeProject(project.id);
+    if (activeProjectId.value === project.id) {
+      setActiveProject(null);
+      newSession();
+    }
+    await refreshHeaderProjects();
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
+
+watch(
+  () => sessions.value.map((session) => session.id + ":" + (session.projectId ?? "")).join(","),
+  () => {
+    void refreshHeaderProjects();
+  },
+);
+
 onMounted(() => {
-  syncViewport();
+  // Проекты: старые записи приводим к канону `session.projectId`, активный
+  // проект проверяем — удалённый не должен оставаться в шапке.
+  void prepareProjects();
   // Список серверов нужен кнопке «＋ серверная сессия» до открытия окна.
   void loadGenaServers();
   // Окно чата открылось снова — справочник читаем с диска, не из памяти.
@@ -6036,16 +4961,10 @@ onMounted(() => {
   void scrollToBottom(true);
   settleToBottom();
   void nextTick(updateJumpHints);
-  window.visualViewport?.addEventListener("resize", syncViewport);
-  window.visualViewport?.addEventListener("scroll", syncViewport);
-  window.addEventListener("resize", syncViewport);
   // Телефон: ввод открывается тапом по чату, а не занимает экран постоянно.
   compactQuery = window.matchMedia("(max-width: 720px)");
   syncCompact(compactQuery.matches);
   compactQuery.addEventListener("change", onCompactChange);
-  window.addEventListener("online", onOnline);
-  window.addEventListener("offline", onOffline);
-  window.addEventListener("beforeunload", onBeforeUnload);
   window.addEventListener("pagehide", flushDraft);
   window.addEventListener("pagehide", restoreLiftOnHide);
   window.addEventListener("pagehide", flushQueue);
@@ -6054,7 +4973,6 @@ onMounted(() => {
   // Выделение в поле ввода: плашка «заменить на токен» под полем.
   document.addEventListener("selectionchange", onDocSelectionChange);
   document.addEventListener("pointerdown", onQuickOutside, true);
-  window.addEventListener("keydown", onQuickKey);
   // Постоянное хранилище: IndexedDB не должна вычищаться при нехватке места.
   void navigator.storage?.persist?.();
   // Контент вырос (картинки, раскрытые шаги, стрим) — держим низ, если читатель там.
@@ -6070,10 +4988,11 @@ onMounted(() => {
   }
   syncDockSpace();
   void nextTick(autoGrow);
+  composerBoxEl.value = composerPanelRef.value?.boxEl ?? null;
   if (typeof ResizeObserver !== "undefined" && composerBoxEl.value) {
     composerObserver = new ResizeObserver(() => {
       const box = composerBoxEl.value;
-      if (!box || measuringComposer) return;
+      if (!box || composerMeasuring.value) return;
       const boxWidth = box.clientWidth;
       if (boxWidth === composerWidth) return;
       composerWidth = boxWidth;
@@ -6091,13 +5010,7 @@ function onCompactChange(event: MediaQueryListEvent): void {
 onUnmounted(() => {
   clearSilenceTimer();
   disposeTurns();
-  window.visualViewport?.removeEventListener("resize", syncViewport);
-  window.visualViewport?.removeEventListener("scroll", syncViewport);
-  window.removeEventListener("resize", syncViewport);
   compactQuery?.removeEventListener("change", onCompactChange);
-  window.removeEventListener("online", onOnline);
-  window.removeEventListener("offline", onOffline);
-  window.removeEventListener("beforeunload", onBeforeUnload);
   window.removeEventListener("pagehide", flushDraft);
   window.removeEventListener("pagehide", restoreLiftOnHide);
   window.removeEventListener("pagehide", flushQueue);
@@ -6108,7 +5021,6 @@ onUnmounted(() => {
   window.clearTimeout(selectionTimer);
   window.clearTimeout(feedSelectTimer);
   document.removeEventListener("pointerdown", onQuickOutside, true);
-  window.removeEventListener("keydown", onQuickKey);
   threadObserver?.disconnect();
   threadObserver = null;
   dockObserver?.disconnect();
@@ -6175,6 +5087,16 @@ function onRateChange(event: Event): void {
       >
         {{ activeSession?.title || t("chat.newDialog") }}
       </span>
+      <ProjectSwitcher
+        :projects="headerProjects"
+        :active-id="activeProjectId"
+        :counts="headerCounts"
+        :loose-count="headerLoose"
+        @select="selectProject"
+        @all="openAllProjects"
+        @create="openProjectCreate"
+        @edit="openProjectEdit"
+      />
       <button
         type="button"
         class="chat-panel__tool"
@@ -6377,6 +5299,7 @@ function onRateChange(event: Event): void {
       :tabs="recentTabs"
       :active-id="activeSessionId"
       :busy-ids="busySessionIds"
+      :projects="headerProjects"
       @open="onTabClick"
       @close="closeChatTab"
       @rename="openRename"
@@ -6410,7 +5333,11 @@ function onRateChange(event: Event): void {
         :servers="servers"
         :active-id="activeSessionId"
         :busy-ids="busySessionIds"
+        :projects="headerProjects"
+        :active-project-id="activeProjectId"
         @close="historyOpen = false"
+        @create-project="openProjectCreate"
+        @edit-project="openProjectEditById"
         @pick="onTabClick"
         @pin="togglePin"
         @duplicate="duplicate"
@@ -6419,6 +5346,7 @@ function onRateChange(event: Event): void {
         @summary="summarizeDialog"
         @upload="sendDialogToServer"
         @tags="tagsTarget = $event"
+        @move-project="moveDialogToProject"
       />
 
       <div
@@ -6895,68 +5823,15 @@ function onRateChange(event: Event): void {
             {{ t("chat.cancel") }}
           </button>
         </p>
-        <div
+        <ComposerTokenBar
           v-if="isTokenSession(activeSession)"
-          class="chat-panel__tokenbar"
-          role="toolbar"
-          :aria-label="t('chat.tokens.bar')"
-        >
-          <div class="chat-panel__tokenbar-actions">
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.matches')"
-            :aria-label="t('chat.tokens.matches')"
-            @click="openDictionary"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="4" width="16" height="16" rx="2" />
-              <path d="M4 9h16M9 9v11" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            data-token-trigger
-            v-tip="t('chat.tokens.insert')"
-            :aria-label="t('chat.tokens.insert')"
-            :aria-expanded="tokenPickOpen"
-            @click="toggleTokenPick"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4H5v16h4" />
-              <path d="M15 4h4v16h-4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="viewValues ? t('chat.viewTokens') : t('chat.viewData')"
-            :aria-label="viewValues ? t('chat.viewTokens') : t('chat.viewData')"
-            :aria-pressed="!viewValues"
-            @click="viewValues = !viewValues"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-              <circle cx="12" cy="12" r="2.6" />
-              <path v-if="viewValues" d="M4 4l16 16" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.exit')"
-            :aria-label="t('chat.tokens.exit')"
-            @click="leaveTokenMode"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4H5v16h4" />
-              <path d="M12 12h9" />
-              <path d="m17 8 4 4-4 4" />
-            </svg>
-          </button>
-          </div>
-        </div>
+          :pick-open="tokenPickOpen"
+          :view-values="viewValues"
+          @dictionary="openDictionary"
+          @toggle-pick="toggleTokenPick"
+          @toggle-values="viewValues = !viewValues"
+          @exit="leaveTokenMode"
+        />
         <AttachmentTray
           :images="pendingImages"
           :docs="pendingDocs"
@@ -6989,285 +5864,114 @@ function onRateChange(event: Event): void {
           @undo="onPrivacyUndo"
           @dismiss="onPrivacyDismiss"
         />
-        <div
-          ref="composerBoxEl"
-          class="chat-panel__composer-box"
-          :class="[`is-buttons-${composerLayout}`, { 'is-recording': dictationListening }]"
-        >
-          <div class="chat-panel__composer-side">
-          <div class="chat-panel__composer-lead">
-          <div class="chat-panel__composer-edge chat-panel__composer-edge--top">
-          <button
-            v-if="composerTall"
-            type="button"
-            class="chat-panel__icon-btn chat-panel__clear"
-            v-tip="t('chat.clearInput')"
-            :aria-label="t('chat.clearInput')"
-            @click="guardBlur(); clearComposer()"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-          </div>
-          <div class="chat-panel__composer-edge">
-          <button
-            type="button"
-            class="chat-panel__icon-btn"
-            v-tip="t('chat.attachFile')"
-            :aria-label="t('chat.attachFile')"
+          <ComposerPanel
+            ref="composerPanelRef"
+            :token-mode="isTokenSession(activeSession)"
+            :layout="composerLayout"
+            :recording="dictationListening"
+            :tall="composerTall"
+            :collapsible="composerCollapsible"
             :disabled="composerDisabled"
-            @click="guardBlur(); pickImages()"
+            :context-open="contextPickerOpen"
+            :context-count="contextChips.length"
+            :agent-open="agentMenuOpen"
+            :agents="agents"
+            :active-agent-id="activeSession?.agentId || agentId"
+            :dictation-available="dictationAvailable"
+            :dictation-listening="dictationListening"
+            :quick-count="quickReplies.length"
+            :quick-open="quickOpen"
+            :busy="busy"
+            :can-send="canSend"
+            @clear="guardBlur(); clearComposer()"
+            @attach="guardBlur(); pickImages()"
+            @context="guardBlur(); openContextPicker()"
+            @agent-toggle="guardBlur(); toggleAgentMenu()"
+            @agent-choose="chooseAgent"
+            @collapse="guardBlur(); collapseComposer()"
+            @dictate="guardBlur(); onDictateToggle()"
+            @quick="guardBlur(); toggleQuick()"
+            @stop="stop"
+            @send="send"
+            @grip-down="onComposerGripDown"
+            @grip-reset="resetComposerHeight"
           >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__icon-btn chat-panel__context-btn"
-            :class="{ 'is-on': contextPickerOpen || contextChips.length > 0 }"
-            v-tip="t('chat.ctx.add')"
-            :aria-label="t('chat.ctx.add')"
-            :aria-expanded="contextPickerOpen"
-            :disabled="composerDisabled"
-            @click="guardBlur(); openContextPicker()"
-            @keydown="composerDisabled ? undefined : openContextPicker"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9" />
-            </svg>
-          </button>
-          <div class="chat-panel__agent-pick" data-agent-trigger>
-            <button
-              type="button"
-              class="chat-panel__icon-btn"
-              :class="{ 'is-on': agentMenuOpen }"
-              v-tip="t('chat.agent')"
-              :aria-label="t('chat.agent')"
-              :aria-expanded="agentMenuOpen"
-              :disabled="composerDisabled || agents.length === 0"
-              @click="guardBlur(); toggleAgentMenu()"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="3" />
-                <path d="M5 19a7 7 0 0 1 14 0" />
-              </svg>
-            </button>
-            <div
-              v-if="agentMenuOpen"
-              class="chat-panel__agent-menu"
-              role="listbox"
-              :aria-label="t('chat.agent')"
-            >
-              <button
-                v-for="agent in agents"
-                :key="agent.id"
-                type="button"
-                class="chat-panel__agent-option"
-                :class="{ 'is-on': agent.id === (activeSession?.agentId || agentId) }"
-                role="option"
-                :aria-selected="agent.id === (activeSession?.agentId || agentId)"
-                @click="chooseAgent(agent.id)"
-              >
-                {{ agent.name }}
-              </button>
-            </div>
-          </div>
-          </div>
-          </div>
-          <div class="chat-panel__field">
-          <div
-            v-if="isTokenSession(activeSession)"
-            class="chat-panel__marks"
-            aria-hidden="true"
-          >
-            <div
-              class="chat-panel__marks-inner"
-              :style="{
-                transform: `translate(${-marksScroll.left}px, ${-marksScroll.top}px)`,
-                paddingRight: marksGutter ? `${marksGutter}px` : undefined,
-              }"
-            >
-              <span
-                v-for="(part, i) in highlightParts"
-                :key="i"
-                :class="{
-                  'is-token': part.token,
-                  'is-offer': part.offer,
-                  'is-candidate': part.candidate,
-                  'is-auto': part.auto,
-                }"
-                >{{ part.text }}</span
-              >
-            </div>
-          </div>
-          <textarea
-            ref="composerEl"
-            v-model="composerField"
-            class="chat-panel__input"
-            rows="1"
-            enterkeyhint="enter"
-            :placeholder="composerPlaceholder"
-            :aria-label="composerPlaceholder"
-            :disabled="composerDisabled"
-            @keydown="onComposerKey"
-            @pointerdown="onComposerPointerDown"
-            @input="onComposerInput"
-            @select="onComposerSelect"
-            @pointerup="onComposerPointerUp"
-            @touchend="onComposerPointerUp"
-            @keyup="onComposerRelease"
-            @mouseup="onComposerRelease"
-            @focus="onComposerSelectSoon"
-            @paste="onPaste"
-            @scroll="onComposerScroll"
-          />
-          </div>
-          </div>
-          <div class="chat-panel__composer-actions">
-          <div class="chat-panel__composer-edge chat-panel__composer-edge--top">
-          <button
-            v-if="composerCollapsible"
-            type="button"
-            class="chat-panel__icon-btn chat-panel__collapse"
-            v-tip="t('chat.collapseInput')"
-            :aria-label="t('chat.collapseInput')"
-            @click="guardBlur(); collapseComposer()"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-          </div>
-          <div class="chat-panel__composer-edge">
-          <div class="chat-panel__composer-stack chat-panel__composer-stack--voice">
-            <button
-              v-if="dictationAvailable"
-              type="button"
-              class="chat-panel__icon-btn chat-panel__mic"
-              :class="{ 'is-listening': dictationListening }"
-              v-tip="dictationListening ? t('chat.dictateStop') : t('chat.dictate')"
-              :aria-label="dictationListening ? t('chat.dictateStop') : t('chat.dictate')"
-              :aria-pressed="dictationListening"
+            <ComposerField
+              ref="composerFieldRef"
+              v-model="composerField"
               :disabled="composerDisabled"
-              @click="guardBlur(); onDictateToggle()"
+              :placeholder="composerPlaceholder"
+              :token-mode="isTokenSession(activeSession)"
+              :parts="highlightParts"
+              :scroll="marksScroll"
+              :gutter="marksGutter"
+              @input="onComposerInput"
+              @keydown="onComposerKey"
+              @pointerdown="onComposerPointerDown"
+              @select="onComposerSelect"
+              @pointerup="onComposerPointerUp"
+              @keyup="onComposerRelease"
+              @mouseup="onComposerRelease"
+              @focus="onComposerSelectSoon"
+              @paste="onPaste"
+              @scroll="onComposerScroll"
+            />
+            <template #popover>
+            <div
+              v-if="fieldPick"
+              ref="fieldPickEl"
+              class="chat-panel__pick"
+              :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"
+              :style="
+                fieldPickAnchor
+                  ? { left: `${fieldPickAnchor.left}px`, top: `${fieldPickAnchor.top}px` }
+                  : undefined
+              "
+              role="group"
+              :aria-label="t('chat.tokens.selection')"
             >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" />
-                <path d="M5 11a7 7 0 0 0 14 0" />
-                <path d="M12 18v3" />
-              </svg>
-            </button>
-            <button
-              v-if="quickReplies.length > 0"
-              type="button"
-              class="chat-panel__icon-btn"
-              data-quick-trigger
-              v-tip="t('chat.quickReplies')"
-              :aria-label="t('chat.quickReplies')"
-              :aria-expanded="quickOpen"
-              :disabled="composerDisabled"
-              @click="guardBlur(); toggleQuick()"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13 2 5 13.5h6L10 22l9-12h-6z" />
-              </svg>
-            </button>
-          </div>
-          <div class="chat-panel__composer-stack chat-panel__composer-stack--send">
-            <button
-              v-if="busy"
-              type="button"
-              class="chat-panel__send is-stop"
-              v-tip="t('chat.stop')"
-              :aria-label="t('chat.stop')"
-              @click="stop"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-                <rect x="5" y="5" width="14" height="14" rx="2.5" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              class="chat-panel__send is-primary"
-              v-tip="t('chat.send')"
-              :aria-label="t('chat.send')"
-              :disabled="!canSend"
-              @click="send"
-            >
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 12h15" />
-                <path d="m13 6 6 6-6 6" />
-              </svg>
-            </button>
-          </div>
-          </div>
-          </div>
-          <div
-            v-if="fieldPick"
-            ref="fieldPickEl"
-            class="chat-panel__pick"
-            :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"
-            :style="
-              fieldPickAnchor
-                ? { left: `${fieldPickAnchor.left}px`, top: `${fieldPickAnchor.top}px` }
-                : undefined
-            "
-            role="group"
-            :aria-label="t('chat.tokens.selection')"
-          >
-            <div class="chat-panel__pick-col">
-              <div class="chat-panel__pick-head">
-                <button
-                  v-if="!fieldPick.tokenized"
-                  type="button"
-                  class="chat-panel__pick-bubble is-token"
-                  :title="fieldPick.text"
-                  v-tip="t('chat.tokens.replaceSelection')"
-                  :aria-label="t('chat.tokens.replaceSelection')"
-                  @click="guardBlur(); applyFieldPick('token')"
-                >
-                  ⟦{{ fieldPick.name }}⟧
-                </button>
-                <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
-                <button
-                  v-if="fieldPick.tokenized"
-                  type="button"
-                  class="chat-panel__pick-close"
-                  v-tip="t('chat.tokens.untokenize')"
-                  :aria-label="t('chat.tokens.untokenize')"
-                  @click="guardBlur(); closeFieldPick()"
-                >
-                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
-                </button>
+              <div class="chat-panel__pick-col">
+                <div class="chat-panel__pick-head">
+                  <button
+                    v-if="!fieldPick.tokenized"
+                    type="button"
+                    class="chat-panel__pick-bubble is-token"
+                    :title="fieldPick.text"
+                    v-tip="t('chat.tokens.replaceSelection')"
+                    :aria-label="t('chat.tokens.replaceSelection')"
+                    @click="guardBlur(); applyFieldPick('token')"
+                  >
+                    ⟦{{ fieldPick.name }}⟧
+                  </button>
+                  <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
+                  <button
+                    v-if="fieldPick.tokenized"
+                    type="button"
+                    class="chat-panel__pick-close"
+                    v-tip="t('chat.tokens.untokenize')"
+                    :aria-label="t('chat.tokens.untokenize')"
+                    @click="guardBlur(); closeFieldPick()"
+                  >
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                </div>
+                <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
+                  <button
+                    v-for="spelling in fieldSpellings"
+                    :key="spelling"
+                    type="button"
+                    class="chat-panel__pick-bubble"
+                    @click="guardBlur(); applyFieldSpelling(spelling)"
+                  >
+                    {{ spelling }}
+                  </button>
+                </span>
               </div>
-              <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
-                <button
-                  v-for="spelling in fieldSpellings"
-                  :key="spelling"
-                  type="button"
-                  class="chat-panel__pick-bubble"
-                  @click="guardBlur(); applyFieldSpelling(spelling)"
-                >
-                  {{ spelling }}
-                </button>
-              </span>
             </div>
-          </div>
-          <span
-            class="chat-panel__grip"
-            role="separator"
-            aria-orientation="horizontal"
-            v-tip="t('chat.resizeInput')"
-            :aria-label="t('chat.resizeInput')"
-            @pointerdown="onComposerGripDown"
-            @dblclick="resetComposerHeight"
-          />
-        </div>
+            </template>
+          </ComposerPanel>
         <div v-if="pendingTokenSend" class="chat-panel__token-confirm" role="alert">
           <p class="chat-panel__token-confirm-text">
             {{ offerSpans.length > 0 ? t("chat.tokens.confirmSendOpen") : t("chat.tokens.confirmSend") }}
@@ -7546,6 +6250,24 @@ function onRateChange(event: Event): void {
       :cancel-label="t('chat.cancel')"
       @confirm="confirmSelectionReplace"
       @cancel="selectionConfirm = null"
+    />
+
+    <ProjectModal
+      :open="projectModalOpen"
+      :project="projectEditing"
+      @save="saveProject"
+      @cancel="projectModalOpen = false"
+      @remove="askProjectDelete"
+    />
+
+    <ConfirmModal
+      :open="Boolean(confirmProjectDelete)"
+      :title="t('project.delete')"
+      :message="t('project.deleteMessage', { name: confirmProjectDelete?.name ?? '' })"
+      :confirm-label="t('project.delete')"
+      :cancel-label="t('chat.cancel')"
+      @confirm="confirmProjectRemoval"
+      @cancel="confirmProjectDelete = null"
     />
 
     <ConfirmModal
@@ -7954,405 +6676,6 @@ function onRateChange(event: Event): void {
   flex-direction: column;
   gap: 6px;
   margin: 0;
-}
-
-.chat-panel__composer-box {
-  position: relative;
-  display: flex;
-  /* Колонки кнопок тянутся на высоту поля: кнопки прижимаются к низу,
-     текст занимает всю ширину между ними. */
-  align-items: stretch;
-  gap: 6px;
-  padding: 5px 6px 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel-2);
-}
-
-/* Ручка ручного растяжения поля на его верхней границе: тянем вверх — выше,
-   вниз — ниже, двойной клик — сброс. */
-.chat-panel__grip {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 8px;
-  transform: translate(-50%, -50%);
-  color: var(--muted);
-  opacity: 0.55;
-  cursor: ns-resize;
-  touch-action: none;
-}
-
-.chat-panel__grip::after {
-  content: "";
-  width: 20px;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  box-shadow: 0 -3px 0 currentColor;
-}
-
-.chat-panel__grip:hover {
-  opacity: 1;
-  color: var(--text);
-}
-
-/* Защищённый режим: поле ввода заметно отличается от обычного диалога. */
-.chat-panel__composer.is-token-mode .chat-panel__composer-box {
-  border-color: var(--tokens-edge);
-  background: var(--tokens-bg);
-}
-
-.chat-panel__composer.is-token-mode .chat-panel__composer-box:focus-within {
-  border-color: var(--accent);
-}
-
-/* ── Поле ввода: кнопки слева и справа вокруг текста ────────────────
-   Раскладка идёт от числа видимых строк (правило Сергея 27.11.2026):
-     • одна и две строки — кнопки в ряд с каждой стороны, как в однострочном
-                           поле (is-buttons-row);
-     • три строки и больше — столбец с каждой стороны на любом экране
-                           (is-buttons-column, базовая раскладка): слева три
-                           кнопки, справа три;
-     • четыре строки — сверху колонок добавляются «Очистить» и «Свернуть».
-   Отдельной раскладки для двух строк больше нет: ей требовалось минимум
-   три строки высоты, и поле перескакивало 1 → 3, минуя две. */
-
-/* Левая часть: кнопки и поле. */
-.chat-panel__composer-side {
-  display: flex;
-  flex: 1 1 auto;
-  /* Кнопки тянутся на высоту поля, поле — по тексту (align-self: flex-start). */
-  align-items: stretch;
-  gap: 4px;
-  min-width: 0;
-}
-
-/* Левая колонка: очистить сверху, скрепка и агент снизу. */
-.chat-panel__composer-lead {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-/* Правая колонка: свернуть сверху, микрофон и отправка снизу. */
-.chat-panel__composer-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-/* Четыре строки: «Очистить» и «Свернуть» — верх своей колонки,
-   остальные кнопки остаются внизу. */
-.chat-panel__composer-box.is-buttons-column .chat-panel__composer-edge--top {
-  margin-block-end: auto;
-}
-
-/* В столбце кнопки мельче (26px): очистить + скрепка + агент = 82px,
-   это ровно высота трёх строк поля — колонка не выпирает за рамку. */
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-lead
-  .chat-panel__icon-btn,
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-actions
-  .chat-panel__icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 9px;
-}
-
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-lead
-  .chat-panel__icon-btn
-  svg,
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-actions
-  .chat-panel__icon-btn
-  svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Одна и две строки: весь набор кнопок каждой стороны — в один ряд, по центру
-   по вертикали (в однострочном поле кнопки сидят на середине, а не по нижней
-   кромке). */
-.chat-panel__composer-box.is-buttons-row {
-  align-items: center;
-}
-
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-lead,
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-actions,
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-edge,
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-stack {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-/* Группы внутри колонки тоже вертикальные, без своего ряда. */
-.chat-panel__composer-stack {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.chat-panel__composer-stack .chat-panel__icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 9px;
-}
-
-.chat-panel__composer-stack .chat-panel__icon-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Группа кнопок в колонке — тоже столбец, не ряд. */
-.chat-panel__composer-edge {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-/* Узкие кнопки: набор не съедает ширину текста. */
-.chat-panel__composer-box .chat-panel__icon-btn,
-.chat-panel__composer-box .chat-panel__send,
-.chat-panel__composer-box .chat-panel__send.is-stop {
-  width: 28px;
-  height: 28px;
-}
-
-.chat-panel__composer-box .chat-panel__icon-btn svg,
-.chat-panel__composer-box .chat-panel__send svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* «Очистить» — верх левой колонки. */
-.chat-panel__clear {
-  color: var(--muted);
-  opacity: 0.75;
-}
-
-.chat-panel__clear:hover:not(:disabled) {
-  color: var(--danger);
-  opacity: 1;
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
-
-.chat-panel__composer-box:focus-within {
-  border-color: var(--accent);
-}
-
-.chat-panel__composer-box.is-recording {
-  border-color: var(--danger);
-}
-
-.chat-panel__field {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  /* Высота — по полю, иначе подложка выше текста и подсветка съезжает. */
-  align-self: flex-start;
-  min-width: 0;
-}
-
-/* Подложка поля: тот же шрифт и переносы, что у textarea, но текст прозрачный —
-   видно только фон под ⟦токенами⟧. Лежит под полем, тапы не перехватывает.
-   Переносы задаются здесь, а не наследуются: у .chat-panel__field по умолчанию
-   white-space: normal, и подсветка ломалась бы по словам, а поле — по символам;
-   отсюда и наползание строк друг на друга по высоте. */
-.chat-panel__marks {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  padding: 6px 0;
-  overflow: hidden;
-  color: transparent;
-  font-size: 0.9rem;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  pointer-events: none;
-  user-select: none;
-}
-
-/* Внутренний слой едет за прокруткой поля: он и есть «страница» текста. */
-.chat-panel__marks-inner {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-panel__marks .is-token {
-  border-radius: 3px;
-  background: var(--token-mark);
-}
-
-/* Ещё не заменённая форма справочника: другой цвет, тап решает судьбу. */
-.chat-panel__marks .is-offer {
-  border-radius: 3px;
-  background: var(--token-offer);
-}
-
-/* Токен поставило автоскрытие, а не человек. */
-.chat-panel__marks .is-token.is-auto {
-  background: var(--token-auto);
-}
-
-/* Находка щита ПД: пока не скрыта, стоит в тексте открытым значением. */
-.chat-panel__marks .is-candidate {
-  border-radius: 3px;
-  background: var(--token-candidate);
-}
-
-.chat-panel__input {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  align-self: center;
-  width: 100%;
-  min-width: 0;
-  min-height: 32px;
-  user-select: text;
-  -webkit-user-select: text;
-  /* Высоту считает autoGrow() по замеру строк; field-sizing: content
-     конфликтует с ним и даёт мерцание на границе строк. */
-  padding: 6px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 0.9rem;
-  line-height: 1.4;
-  resize: none;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-panel__input:focus {
-  outline: none;
-}
-
-/* Подсказка мельче текста, но строка та же: иначе глифы сидят выше середины поля. */
-.chat-panel__input::placeholder {
-  font-size: 0.72rem;
-  line-height: calc(0.9rem * 1.4);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 720px) {
-  .chat-panel__marks,
-  .chat-panel__input {
-    font-size: 1rem;
-  }
-  .chat-panel__input::placeholder {
-    font-size: 0.84rem;
-    line-height: 1.4;
-  }
-  /* Кнопки держим узкими на телефоне: в ряду (одна строка) они не должны
-     съедать ширину у текста. Раскладка по строкам от этого не меняется. */
-  .chat-panel__composer-box .chat-panel__icon-btn,
-  .chat-panel__composer-box .chat-panel__send,
-  .chat-panel__composer-box .chat-panel__send.is-stop {
-    width: 28px;
-    height: 28px;
-  }
-}
-
-.chat-panel__icon-btn {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.chat-panel__icon-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-
-.chat-panel__icon-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.chat-panel__mic.is-listening,
-.chat-panel__mic.is-listening:hover:not(:disabled) {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 16%, transparent);
-  animation: gena-mic-pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes gena-mic-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 0%, transparent);
-  }
-}
-
-.chat-panel__send {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.chat-panel__send.is-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.chat-panel__send:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* Стоп рядом с отправкой: маленький, чтобы не спорить с основной кнопкой. */
-.chat-panel__send.is-stop {
-  width: 30px;
-  height: 30px;
-  align-self: center;
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
-  border-radius: 9px;
-  color: var(--danger);
 }
 
 .chat-panel__recording {
@@ -8775,218 +7098,6 @@ function onRateChange(event: Event): void {
 
 .chat-panel.is-tokens .chat-panel__dock.is-overlay > * {
   pointer-events: auto;
-}
-
-.chat-panel__tokenbar {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  /* Над полем, но вне потока: лента идёт под кнопками, полосы фона нет.
-     Прижимаем к правому краю поля ввода: слева уже стоит кнопка-глаз. */
-  position: absolute;
-  z-index: 6;
-  bottom: calc(100% + 6px);
-  inset-inline-end: 6px;
-  max-width: calc(100% - 12px);
-  pointer-events: none;
-}
-
-/* Подпись режима: видно, что диалог защищённый, ещё до нажатия кнопок. */
-/* Строка кнопок под подписью. */
-.chat-panel__tokenbar-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  pointer-events: none;
-}
-
-.chat-panel__tokenbar-actions::-webkit-scrollbar {
-  display: none;
-}
-
-.chat-panel__tokenbar .chat-panel__token-btn {
-  pointer-events: auto;
-}
-
-.chat-panel__tokenbar::-webkit-scrollbar {
-  display: none;
-}
-
-.chat-panel__tokenbar-lock {
-  display: inline-flex;
-  flex: 0 0 auto;
-  padding: 0 2px;
-  color: var(--danger);
-}
-
-/* Подложки у панели нет и при выключенном режиме: остаются только кнопки. */
-.chat-panel__tokenbar.is-off {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.chat-panel__token-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.chat-panel__token-toggle:hover,
-.chat-panel__token-toggle:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.chat-panel__token-btn {
-  padding: 5px 9px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.78rem;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-/* Иконочная кнопка панели: компактный квадрат, смысл — в тултипе. */
-.chat-panel__token-btn.is-icon {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 24px;
-  padding: 0;
-  border-radius: 8px;
-  color: var(--muted);
-}
-
-.chat-panel__token-btn.is-icon:hover,
-.chat-panel__token-btn.is-icon:focus-visible {
-  color: var(--text);
-  border-color: var(--tokens-edge);
-}
-
-/* Кнопки панели токенов — того же размера, что кнопки шапки чата
-   (.chat-panel__tool: 32×32, на телефоне 40×40). */
-.chat-panel__tokenbar .chat-panel__token-btn {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 0.82rem;
-}
-
-.chat-panel__tokenbar .chat-panel__token-btn.is-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-}
-
-.chat-panel__tokenbar .chat-panel__token-toggle {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 0.82rem;
-}
-
-/* Кнопки шапки и панели токенов — крупнее на компьютере. Композер сюда
-   НЕ входит: у него свои размеры (32px в строку, 26px в столбце), и общее
-   правило 40×40 раньше перебивало столбец — кнопки не сжимались. */
-@media (min-width: 721px) {
-  .chat-panel__token-btn.is-icon,
-  .chat-panel__tokenbar .chat-panel__token-btn.is-icon,
-  .chat-panel__selection-close,
-  .chat-panel__pick-close,
-  .chat-panel__selection-arrow {
-    width: 40px;
-    height: 40px;
-  }
-
-  .chat-panel__token-btn.is-icon svg,
-  .chat-panel__tokenbar .chat-panel__token-btn.is-icon svg,
-  .chat-panel__selection-close svg,
-  .chat-panel__pick-close svg,
-  .chat-panel__selection-arrow svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .chat-panel__composer-box .chat-panel__icon-btn,
-  .chat-panel__composer-box .chat-panel__send,
-  .chat-panel__composer-box .chat-panel__send.is-stop {
-    width: 28px;
-    height: 28px;
-  }
-
-  .chat-panel__composer-box .chat-panel__icon-btn svg,
-  .chat-panel__composer-box .chat-panel__send svg {
-    width: 16px;
-    height: 16px;
-  }
-}
-
-@media (max-width: 720px) {
-  .chat-panel__tokenbar .chat-panel__token-btn {
-    min-height: 40px;
-    padding: 0 12px;
-    font-size: 0.88rem;
-  }
-
-  .chat-panel__tokenbar .chat-panel__token-btn.is-icon {
-    width: 40px;
-    height: 40px;
-  }
-
-  .chat-panel__tokenbar .chat-panel__token-toggle {
-    min-height: 40px;
-    padding: 0 12px;
-    font-size: 0.88rem;
-  }
-}
-
-.chat-panel__token-btn:hover,
-.chat-panel__token-btn:focus-visible {
-  border-color: var(--accent);
-}
-
-.chat-panel__token-btn[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.chat-panel__token-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.chat-panel__token-btn.is-exit {
-  margin-inline-start: auto;
-  color: var(--muted);
-}
-
-.chat-panel__token-btn.is-primary {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 /* Подтверждение первой отправки в токеновом диалоге. */
@@ -9415,12 +7526,6 @@ function onRateChange(event: Event): void {
   text-align: center;
 }
 
-.chat-panel__agent-pick {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-}
-
 /* Мини-меню «Сохранить в md»: галочка «вместе с размышлениями» + кнопка.
    Панель вниз от кнопки, прижата к правому краю: кнопка стоит у края тулбара. */
 .chat-panel__md-pick {
@@ -9491,56 +7596,6 @@ function onRateChange(event: Event): void {
   border-color: var(--accent);
 }
 
-.chat-panel__agent-menu {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 180px;
-  max-width: min(280px, 70vw);
-  max-height: min(40vh, 280px);
-  overflow-y: auto;
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.2);
-}
-
-.chat-panel__agent-option {
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.88rem;
-  text-align: start;
-  cursor: pointer;
-}
-
-.chat-panel__agent-tag {
-  margin-inline-start: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  font-size: 0.72rem;
-  vertical-align: 1px;
-}
-
-.chat-panel__agent-option:hover,
-.chat-panel__agent-option.is-on {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.chat-panel__icon-btn.is-on {
-  color: var(--accent);
-}
-
 .chat-panel__dock.is-overlay {
   position: absolute;
   inset-inline: 0;
@@ -9599,6 +7654,206 @@ function onRateChange(event: Event): void {
 </style>
 
 <style>
+.chat-panel__tokenbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  /* Над полем, но вне потока: лента идёт под кнопками, полосы фона нет.
+     Прижимаем к правому краю поля ввода: слева уже стоит кнопка-глаз. */
+  position: absolute;
+  z-index: 6;
+  bottom: calc(100% + 6px);
+  inset-inline-end: 6px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+}
+
+/* Подпись режима: видно, что диалог защищённый, ещё до нажатия кнопок. */
+/* Строка кнопок под подписью. */
+.chat-panel__tokenbar-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+
+.chat-panel__tokenbar-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-panel__tokenbar .chat-panel__token-btn {
+  pointer-events: auto;
+}
+
+.chat-panel__tokenbar::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-panel__tokenbar-lock {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 0 2px;
+  color: var(--danger);
+}
+
+/* Подложки у панели нет и при выключенном режиме: остаются только кнопки. */
+.chat-panel__tokenbar.is-off {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chat-panel__token-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat-panel__token-toggle:hover,
+.chat-panel__token-toggle:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-panel__token-btn {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* Иконочная кнопка панели: компактный квадрат, смысл — в тултипе. */
+.chat-panel__token-btn.is-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.chat-panel__token-btn.is-icon:hover,
+.chat-panel__token-btn.is-icon:focus-visible {
+  color: var(--text);
+  border-color: var(--tokens-edge);
+}
+
+/* Кнопки панели токенов — того же размера, что кнопки шапки чата
+   (.chat-panel__tool: 32×32, на телефоне 40×40). */
+.chat-panel__tokenbar .chat-panel__token-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.chat-panel__tokenbar .chat-panel__token-btn.is-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.chat-panel__tokenbar .chat-panel__token-toggle {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+/* Кнопки шапки и панели токенов — крупнее на компьютере. Композер сюда
+   НЕ входит: у него свои размеры (32px в строку, 26px в столбце), и общее
+   правило 40×40 раньше перебивало столбец — кнопки не сжимались. */
+@media (min-width: 721px) {
+  .chat-panel__token-btn.is-icon,
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon,
+  .chat-panel__selection-close,
+  .chat-panel__pick-close,
+  .chat-panel__selection-arrow {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat-panel__token-btn.is-icon svg,
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon svg,
+  .chat-panel__selection-close svg,
+  .chat-panel__pick-close svg,
+  .chat-panel__selection-arrow svg {
+    width: 22px;
+    height: 22px;
+  }
+
+}
+
+@media (max-width: 720px) {
+  .chat-panel__tokenbar .chat-panel__token-btn {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.88rem;
+  }
+
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat-panel__tokenbar .chat-panel__token-toggle {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.88rem;
+  }
+}
+
+.chat-panel__token-btn:hover,
+.chat-panel__token-btn:focus-visible {
+  border-color: var(--accent);
+}
+
+.chat-panel__token-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-panel__token-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.chat-panel__token-btn.is-exit {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+.chat-panel__token-btn.is-primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* ---------- Кнопки-иконки и приглушённый текст ----------
    Общие для ChatView и HistorySheet, поэтому глобально (по-прежнему
    под префиксом chat-panel__, в другие экраны не течёт). */

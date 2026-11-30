@@ -18,13 +18,13 @@
  *   projects (keyPath id, index by-updated)     — проекты: группы сессий + саммари
  *
  * Все функции тонкие; бизнес-логика (шифрование, бэкап, очистка) — выше.
- * Миграции идемпотентны: существующие данные не трогаются, добавляются
- * только новые сторы (v2 — `usage`, v3 — `queue`, v4 — `tokens`, v5 — `morph`,
- * v6 — индексы типа и канонизации в `tokens`, v8 — `servers`, v9 — `projects`,
- * v10 — `occurrences`).
+ * Схема описана ступенями в `migrations/vN.ts`: каждая добавляет сторы и
+ * индексы, которых ещё нет, и не трогает существующие данные. Версия базы —
+ * длина этого списка (`migrations/index.ts`), отдельного числа здесь нет.
  */
 
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { DB_VERSION, runMigrations } from "./migrations";
 import {
   normalizeAgent,
   type Agent,
@@ -41,9 +41,8 @@ import {
 import type { QueuedRecord } from "./queue";
 
 const DB_NAME = "gena";
-const DB_VERSION = 10;
 
-interface GenaDB extends DBSchema {
+export interface GenaDB extends DBSchema {
   agents: {
     key: string;
     value: Agent;
@@ -161,64 +160,7 @@ function openDatabase(): Promise<IDBPDatabase<GenaDB>> {
 
     openDB<GenaDB>(DB_NAME, DB_VERSION, {
       upgrade(db, oldVersion, _newVersion, tx) {
-        if (!db.objectStoreNames.contains("agents")) {
-          db.createObjectStore("agents", { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains("sessions")) {
-          const store = db.createObjectStore("sessions", { keyPath: "id" });
-          store.createIndex("by-agent", "agentId");
-          store.createIndex("by-updated", "updatedAt");
-        }
-        if (!db.objectStoreNames.contains("messages")) {
-          const store = db.createObjectStore("messages", { keyPath: "id" });
-          store.createIndex("by-session", "sessionId");
-          store.createIndex("by-session-created", ["sessionId", "createdAt"]);
-        }
-        if (!db.objectStoreNames.contains("usage")) {
-          db.createObjectStore("usage", { keyPath: "agentId" });
-        }
-        if (!db.objectStoreNames.contains("queue")) {
-          db.createObjectStore("queue", { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains("tokens")) {
-          const store = db.createObjectStore("tokens", { keyPath: "id" });
-          store.createIndex("by-name-key", "nameKey", { unique: true });
-          store.createIndex("by-updated", "updatedAt");
-        }
-        if (!db.objectStoreNames.contains("morph")) {
-          db.createObjectStore("morph", { keyPath: "id" });
-        }
-        // v7: журнал отправок (только метаданные).
-        if (!db.objectStoreNames.contains("audit")) {
-          const audit = db.createObjectStore("audit", { keyPath: "id" });
-          audit.createIndex("by-created-at", "createdAt");
-        }
-        // v8: серверная часть Gena — адрес и токен.
-        if (!db.objectStoreNames.contains("servers")) {
-          db.createObjectStore("servers", { keyPath: "id" });
-        }
-        // v9: проекты — группы сессий с общим саммари.
-        if (!db.objectStoreNames.contains("projects")) {
-          const store = db.createObjectStore("projects", { keyPath: "id" });
-          store.createIndex("by-updated", "updatedAt");
-        }
-        // v10: вхождения токенов — где стоял токен и что было на этом месте.
-        if (!db.objectStoreNames.contains("occurrences")) {
-          const store = db.createObjectStore("occurrences", { keyPath: "id" });
-          store.createIndex("by-session", "sessionId");
-          store.createIndex("by-entity", "entityId");
-          store.createIndex("by-message", "messageId");
-        }
-        // v6: типы и канонизация в справочнике (полуавтоматика).
-        if (oldVersion < 6 && db.objectStoreNames.contains("tokens")) {
-          const store = tx.objectStore("tokens");
-          if (!store.indexNames.contains("by-type")) {
-            store.createIndex("by-type", "type");
-          }
-          if (!store.indexNames.contains("by-canonical-key")) {
-            store.createIndex("by-canonical-key", "canonicalKey");
-          }
-        }
+        runMigrations({ db, tx, oldVersion });
       },
       /** Наша вкладка мешает обновлению в другой — отпускаем базу сами. */
       blocking() {

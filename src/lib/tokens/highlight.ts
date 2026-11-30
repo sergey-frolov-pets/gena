@@ -11,7 +11,7 @@
  */
 
 import { tokenSpans } from "./occurrences";
-import { normalizeTokenName } from "./format";
+import { normalizeTokenName } from "@/domain/token/format";
 
 export interface HighlightSegment {
   text: string;

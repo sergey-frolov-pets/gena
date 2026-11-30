@@ -9,7 +9,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useLocale } from "@/i18n";
-import { formatToken } from "@/lib/tokens/format";
+import { formatToken } from "@/domain/token/format";
 import {
   loadTokens,
   removeToken,

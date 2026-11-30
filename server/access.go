@@ -130,6 +130,18 @@ func (s *AccessStore) List() []AccessView {
 	return out
 }
 
+// ByID отдаёт код без хеша. Нужен push-триггерам: чьи устройства подписаны
+// и жив ли ещё код доступа.
+func (s *AccessStore) ByID(id string) (AccessView, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	item, ok := s.items[id]
+	if !ok {
+		return AccessView{}, false
+	}
+	return item.view(time.Now()), true
+}
+
 // Create выпускает новый код. Возвращает запись и сам код — единственный раз.
 func (s *AccessStore) Create(label string, expiresAt int64, projects []string) (AccessView, string, error) {
 	buf := make([]byte, accessCodeBytes)

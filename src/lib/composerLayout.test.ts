@@ -162,3 +162,61 @@ describe("composerLayout: сигнатура кнопок", () => {
     expect(composerButtonsSignature(base)).toBe(composerButtonsSignature(base));
   });
 });
+
+describe("composerLayout: устойчивость раскладки (характеризация перед рефакторингом)", () => {
+  it("два вызова подряд дают одинаковый результат", () => {
+    for (const text of [50, 140, 200, 400, 900]) {
+      expect(resolve(text)).toEqual(resolve(text));
+    }
+  });
+
+  it("замер делается не больше двух раз (ряд, затем столбец) — нет цикла пересчётов", () => {
+    const widths: number[] = [];
+    const result = resolveComposerLayout(metrics(), (w) => {
+      widths.push(w);
+      return 400;
+    });
+    expect(result.layout).toBe("column");
+    expect(widths.length).toBeLessThanOrEqual(2);
+    expect(widths[0]).toBe(rowWidth);
+  });
+
+  it("замер идёт по будущей ширине поля, а не по текущей", () => {
+    const widths: number[] = [];
+    resolveComposerLayout(metrics(), (w) => {
+      widths.push(w);
+      return 10;
+    });
+    expect(widths).toEqual([rowWidth]);
+  });
+
+  it("gutter уменьшает ширину замера, но не ширину поля", () => {
+    const widths: number[] = [];
+    const r = resolveComposerLayout(metrics(12), (w) => {
+      widths.push(w);
+      return 10;
+    });
+    expect(widths[0]).toBe(rowWidth - 12);
+    expect(r.fieldWidth).toBe(rowWidth);
+  });
+
+  it("огромный текст — столбец и потолок 4 строки", () => {
+    const r = resolve(100000);
+    expect(r.layout).toBe("column");
+    expect(r.lines).toBe(COMPOSER_MAX_LINES);
+  });
+
+  it("maxLines ограничивает высоту сверху", () => {
+    const r = resolveComposerLayout({ ...metrics(), maxLines: 2 }, measureFor(100000));
+    expect(r.lines).toBe(2);
+  });
+
+  it("нулевая ширина контейнера не даёт отрицательного замера", () => {
+    const widths: number[] = [];
+    resolveComposerLayout({ ...metrics(), boxContentWidth: 0 }, (w) => {
+      widths.push(w);
+      return 20;
+    });
+    expect(widths.every((w) => w >= 0)).toBe(true);
+  });
+});

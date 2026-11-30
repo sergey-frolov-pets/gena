@@ -8,9 +8,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { planAutoTokens } from "./autotoken";
-import { keepDeclinedAway, valueHash } from "./declined";
-import { detectFindings } from "./detect";
+import { planAutoTokens } from "@/domain/privacy/autotoken";
+import { keepDeclinedAway, valueHash } from "@/domain/privacy/declined";
+import { detectFindings } from "@/domain/privacy/detect";
 
 describe("фиксация при отправке", () => {
   it("сумма и номер карты уходят токенами", async () => {

@@ -6,7 +6,7 @@ import {
   morphReady,
   withDeclensions,
 } from "./service";
-import { SAMPLE } from "./sample";
+import { SAMPLE } from "@/domain/token/morph/sample";
 
 beforeEach(() => {
   attachMorphDictionary(SAMPLE, { bytes: 1024, downloadedAt: 1_700_000_000_000 });

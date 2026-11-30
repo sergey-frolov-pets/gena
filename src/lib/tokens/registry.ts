@@ -25,8 +25,8 @@ import {
   type TokenPayload,
 } from "@/crypto/token-cipher";
 import { CryptoUnavailableError } from "@/crypto/subtle";
-import { isValidTokenName, normalizeTokenName, tokenNameKey, tokensToValues } from "./format";
-import { valuesToTokens, type SubstitutionResult } from "./substitute";
+import { isValidTokenName, normalizeTokenName, tokenNameKey, tokensToValues } from "@/domain/token/format";
+import { valuesToTokens, type SubstitutionResult } from "@/domain/token/substitute";
 import { withDeclensions } from "./morph/service";
 import type { TransferEntry } from "./transfer";
 import { planMerge, type MergeConflict, type MergePolicy } from "./merge";
