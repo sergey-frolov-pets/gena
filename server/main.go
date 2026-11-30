@@ -244,7 +244,7 @@ func withCORS(next http.Handler, origins string) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Gena-Device")
 			w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
@@ -285,6 +285,23 @@ func withLogging(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		next.ServeHTTP(sw, r)
 		// В лог — только путь без query: там может быть что угодно.
-		log.Printf("%s %s %d %s", r.Method, r.URL.Path, sw.code, time.Since(start).Round(time.Millisecond))
+		// Устройство-источник приходит заголовком X-Gena-Device; без него
+		// (curl, старый клиент) пишем прочерк, формат строки не меняется.
+		device := shortDevice(r.Header.Get("X-Gena-Device"))
+		log.Printf("%s %s %d %s dev=%s", r.Method, r.URL.Path, sw.code,
+			time.Since(start).Round(time.Millisecond), device)
 	})
+}
+
+// shortDevice — хвост id устройства для лога: полный uuid в каждой строке
+// шумит. Пустой заголовок — «-».
+func shortDevice(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "-"
+	}
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }

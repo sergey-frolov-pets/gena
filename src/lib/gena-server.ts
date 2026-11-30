@@ -7,6 +7,7 @@
 
 import type { GenaServer } from "@/storage/types";
 import { openAgentKey } from "@/crypto/agent-key-cipher";
+import { withDeviceHeader } from "@/lib/device-id";
 
 export interface ServerInfo {
   name: string;
@@ -143,7 +144,7 @@ async function request<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const headers = new Headers(init.headers);
+  const headers = withDeviceHeader(new Headers(init.headers));
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
 
@@ -444,7 +445,7 @@ export class GenaServerClient {
   }
 
   async exportMarkdown(id: string): Promise<string> {
-    const headers = new Headers();
+    const headers = withDeviceHeader(new Headers());
     if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
     const response = await fetch(this.exportUrl(id), { headers });
     if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
