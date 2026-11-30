@@ -182,11 +182,16 @@ onBeforeUnmount(() => {
           <span
             v-if="tabProject(s)"
             class="chat-panel__tab-project"
-            :style="{ background: tabProject(s)!.color }"
+            :class="{ 'is-busy': busyIds.has(s.id) }"
+            :style="{ background: tabProject(s)!.color, '--dot-color': tabProject(s)!.color }"
             :title="t('project.title') + ': ' + tabProject(s)!.name"
             aria-hidden="true"
           />
-          <span v-if="busyIds.has(s.id)" class="chat-panel__busy-dot" aria-hidden="true" />
+          <span
+            v-if="busyIds.has(s.id) && !tabProject(s)"
+            class="chat-panel__busy-dot"
+            aria-hidden="true"
+          />
           <span
             v-if="s.tokenMode"
             class="chat-panel__tab-lock"

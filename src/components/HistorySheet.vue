@@ -368,12 +368,13 @@ function serverNameOf(session: Session): string {
               <span
                 v-if="rowProject(s)"
                 class="chat-panel__row-project"
-                :style="{ background: rowProject(s)!.color }"
+                :class="{ 'is-busy': busyIds.has(s.id) }"
+                :style="{ background: rowProject(s)!.color, '--dot-color': rowProject(s)!.color }"
                 :title="t('project.title') + ': ' + rowProject(s)!.name"
                 aria-hidden="true"
               />
               <span
-                v-if="busyIds.has(s.id)"
+                v-if="busyIds.has(s.id) && !rowProject(s)"
                 class="chat-panel__busy-dot"
                 aria-hidden="true"
               />{{ s.title }}
