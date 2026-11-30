@@ -143,4 +143,32 @@ describe("scanWithModel", () => {
     });
     expect(result).toMatchObject({ ok: false, code: "network" });
   });
+
+  it("403 с телом показывает причину от сервера", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: "этот ключ открывает только модель поиска персональных данных" }),
+          { status: 403, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const result = await scanWithModel(TEXT, {
+      settings: SETTINGS,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toMatchObject({ ok: false, code: "network" });
+    if (!result.ok) {
+      expect(result.message).toContain("403");
+      expect(result.message).toContain("этот ключ открывает только модель");
+    }
+  });
+
+  it("403 без читаемого тела подсказывает про /api/pii", async () => {
+    const fetchImpl = vi.fn(async () => new Response("", { status: 403 }));
+    const result = await scanWithModel(TEXT, {
+      settings: SETTINGS,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    if (!result.ok) expect(result.message).toContain("/api/pii");
+  });
 });

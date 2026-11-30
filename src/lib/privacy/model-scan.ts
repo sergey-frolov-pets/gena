@@ -176,6 +176,37 @@ export function parseModelFindings(text: string, raw: string): Finding[] {
 }
 
 /**
+ * Достаёт причину отказа из тела ответа: `{"error":"..."}`, `{"error":{"message":"..."}}`
+ * или `{"message":"..."}`. Нечитаемое тело — пустая строка (останется код статуса).
+ */
+export function errorDetail(body: unknown): string {
+  if (!body || typeof body !== "object") return "";
+  const raw = (body as { error?: unknown; message?: unknown }).error ??
+    (body as { message?: unknown }).message;
+  if (typeof raw === "string") return raw.trim();
+  if (raw && typeof raw === "object") {
+    const message = (raw as { message?: unknown }).message;
+    if (typeof message === "string") return message.trim();
+  }
+  return "";
+}
+
+/** Читает тело неуспешного ответа и вытаскивает из него текст ошибки (до 300 символов). */
+export async function readErrorDetail(response: Response): Promise<string> {
+  try {
+    const text = await response.text();
+    if (!text) return "";
+    try {
+      return errorDetail(JSON.parse(text)).slice(0, 300);
+    } catch {
+      return "";
+    }
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Запрос к модели. Любая проблема — `ok: false` и причина; вызывающий код
  * обязан молча откатиться на локальный детектор, а не падать.
  */
@@ -241,7 +272,20 @@ export async function scanWithModel(
           message: "сервер ждёт ключ доступа, а он не задан — введи ключ в поле и сохрани",
         };
       }
-      return { ok: false, code: "network", message: "http " + response.status };
+      // Голое «http 403» ничего не объясняет: сервер обычно присылает причину
+      // в теле (`{"error":"..."}`). Показываем её, если она читается.
+      const detail = await readErrorDetail(response);
+      const hint =
+        response.status === 403
+          ? " — проверь адрес (он должен оканчиваться на /api/pii) и что ключ выпущен для этой модели"
+          : "";
+      return {
+        ok: false,
+        code: "network",
+        message: detail
+          ? `сервер ответил ${response.status}: ${detail}`
+          : "http " + response.status + hint,
+      };
     }
 
     const data = (await response.json()) as {
