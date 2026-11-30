@@ -200,6 +200,8 @@ func (s *Store) DeleteProject(id string) error {
 	if err := os.Remove(s.projectFile(id)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	// Артефакты проекта уходят вместе с ним: манифест и блобы без ссылок.
+	s.deleteProjectArtifactsLocked(id)
 	return nil
 }
 

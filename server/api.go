@@ -45,6 +45,7 @@ func (a *API) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions/{id}/import", a.importSession)
 
 	a.projectRoutes(mux)
+	a.artifactRoutes(mux)
 	a.accessRoutes(mux)
 	a.piiRoutes(mux)
 }
@@ -72,6 +73,14 @@ func (a *API) fail(w http.ResponseWriter, err error, action string) {
 		writeError(w, http.StatusConflict, "сессия переполнена: начните новый диалог")
 	case errors.Is(err, ErrServerFull):
 		writeError(w, http.StatusInsufficientStorage, "на сервере закончилось место: удалите старые сессии")
+	case errors.Is(err, ErrArtifactTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("артефакт больше %d МБ — уменьшите файл или измените лимит на сервере", a.store.ArtifactLimits().MaxFileBytes>>20))
+	case errors.Is(err, ErrArtifactLimit):
+		writeError(w, http.StatusConflict,
+			fmt.Sprintf("в проекте достигнут предел %d артефактов", a.store.ArtifactLimits().MaxPerProject))
+	case errors.Is(err, ErrArtifactNoSpace):
+		writeError(w, http.StatusInsufficientStorage, "на сервере закончилось место для артефактов: удалите старые файлы")
 	case errors.Is(err, ErrTooManyCodes):
 		writeError(w, http.StatusConflict,
 			fmt.Sprintf("достигнут предел %d кодов доступа", maxAccessCodes))
