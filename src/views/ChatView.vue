@@ -50,6 +50,7 @@ import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
+import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
@@ -204,7 +205,6 @@ import {
   findOccurrences,
   replaceAllInText,
   replaceSpan,
-  stepIndex,
 } from "@/lib/tokens/occurrences";
 import {
   draftOffsetForVisible,
@@ -826,7 +826,7 @@ function onComposerPointerUp(): void {
 function onComposerSelect(): void {
   // Вхождение выбрано программно стрелкой плашки — серию не сбрасываем.
   // Замер высоты тоже двигает выделение сам и не должен закрывать плашку.
-  if (occurrencePicking || composerMeasuring.value) return;
+  if (occurrencePicking.value || composerMeasuring.value) return;
   if (!isTokenSession(activeSession.value)) {
     clearSelection();
     finishOccurrences();
@@ -1362,38 +1362,48 @@ function pickTokenAt(x: number, y: number): boolean {
 
 /* ── Вхождения значения: стрелки и «Заменить все» ─────────────────────── */
 
-/** Куда указывает текущее вхождение: поле ввода или сообщение ленты. */
-interface OccurrenceTarget {
-  scope: "draft" | "message";
-  messageId?: string;
-  role?: Message["role"];
-  start: number;
-  end: number;
-}
-
-const occurrenceList = ref<OccurrenceTarget[]>([]);
-const occurrenceIndex = ref(0);
-/** Значение, по которому идёт серия замен, и токен, которым заменяем. */
-const occurrenceNeedle = ref("");
-const occurrenceToken = ref("");
-/** Сколько вхождений заменить нельзя: внутри токена, внутри слова, вне режима. */
-const occurrenceBlocked = ref({ token: 0, word: 0, mode: 0 });
-/** Подсвеченное сообщение ленты — чтобы было видно, какое вхождение меняем. */
-const occurrenceMessageId = ref("");
-/**
- * Учитывать регистр при поиске вхождений — свойство самого токена, а не
- * диалога и не серии замен: для одной записи «ВТБ» и «втб» — одно значение,
- * для другой — разные. По умолчанию выключено (регистр не важен).
- */
-const occurrenceCaseSensitive = computed(
-  () => tokenEntryByName(occurrenceToken.value)?.caseSensitive === true,
-);
-/** Выбор вхождения сделан программно: событие `select` не должно сбрасывать серию. */
-let occurrencePicking = false;
-
-const occurrenceTotal = computed(() => occurrenceList.value.length);
-const occurrenceCurrent = computed(() => occurrenceList.value[occurrenceIndex.value] ?? null);
-
+const {
+  occurrenceList,
+  occurrenceIndex,
+  occurrenceNeedle,
+  occurrenceToken,
+  occurrenceMessageId,
+  occurrenceCaseSensitive,
+  occurrencePicking,
+  occurrenceTotal,
+  occurrenceCurrent,
+  occurrenceBlockedHint,
+  plainOccurrenceCount,
+  refreshOccurrences,
+  startOccurrences,
+  finishOccurrences,
+  stepOccurrence,
+  ensureOccurrenceState,
+} = useOccurrences({
+  draft,
+  messages,
+  tokenSession: () => isTokenSession(activeSession.value),
+  visibleOffset: (offset) =>
+    visibleOffsetForDraft(
+      draft.value,
+      offset,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    ),
+  composerEl: () => composerEl.value,
+  tokenEntryByName,
+  selection: () => {
+    const range = selectionRange.value;
+    const name = selectionMatch.value?.name ?? "";
+    return range && name ? { text: range.text, name } : null;
+  },
+  t,
+  onFinish: () => {
+    pendingReplaceAll.value = false;
+    pendingReplaceAllCount.value = 0;
+  },
+});
 /**
  * Плашка под полем: новое слово, выделенный токен или серия замен.
  *
@@ -1419,130 +1429,6 @@ const bannerScope = computed(() => {
   return target.role === "user" ? t("chat.tokens.inMyMessage") : t("chat.tokens.inAgentMessage");
 });
 
-/** Что именно не заменяется и почему. */
-const occurrenceBlockedHint = computed(() => {
-  const blocked = occurrenceBlocked.value;
-  const parts: string[] = [];
-  if (blocked.mode > 0) parts.push(t("chat.tokens.agentNeedsMode"));
-  if (blocked.token > 0) parts.push(t("chat.tokens.blockedToken", { count: blocked.token }));
-  if (blocked.word > 0) parts.push(t("chat.tokens.blockedWord", { count: blocked.word }));
-  return parts.join(" · ");
-});
-
-/** Сколько раз значение встречается в поле и в текстовых сообщениях диалога. */
-function plainOccurrenceCount(needle: string): number {
-  const clean = needle.trim();
-  if (clean.length < 2) return 0;
-  const options = { caseSensitive: false as const };
-  let count = 0;
-  for (const hit of findOccurrences(draft.value, clean, options)) {
-    if (!hit.blocked) count += 1;
-  }
-  if (!isTokenSession(activeSession.value)) return count;
-  for (const message of messages.value) {
-    if ((message.kind && message.kind !== "text") || !message.content) continue;
-    for (const hit of findOccurrences(message.content, clean, options)) {
-      if (!hit.blocked) count += 1;
-    }
-  }
-  return count;
-}
-
-/** Все вхождения значения: поле ввода и текстовые сообщения открытого диалога. */
-function collectOccurrences(needle: string): {
-  items: OccurrenceTarget[];
-  blocked: { token: number; word: number; mode: number };
-} {
-  const items: OccurrenceTarget[] = [];
-  const blocked = { token: 0, word: 0, mode: 0 };
-  const findOptions = { includeBlocked: true, caseSensitive: occurrenceCaseSensitive.value };
-  for (const hit of findOccurrences(draft.value, needle, findOptions)) {
-    if (hit.blocked) blocked[hit.blocked] += 1;
-    else items.push({ scope: "draft", start: hit.start, end: hit.end });
-  }
-  // В ответах агента заменяем только в защищённом режиме: иначе в ленте
-  // появился бы ⟦токен⟧, который диалог не расшифровывает.
-  const tokenSession = isTokenSession(activeSession.value);
-  for (const message of messages.value) {
-    if ((message.kind && message.kind !== "text") || !message.content) continue;
-    for (const hit of findOccurrences(message.content, needle, findOptions)) {
-      if (hit.blocked) blocked[hit.blocked] += 1;
-      else if (!tokenSession) blocked.mode += 1;
-      else
-        items.push({
-          scope: "message",
-          messageId: message.id,
-          role: message.role,
-          start: hit.start,
-          end: hit.end,
-        });
-    }
-  }
-  return { items, blocked };
-}
-
-/** Показать текущее вхождение в поле ввода или прокрутить к сообщению. */
-async function highlightOccurrence(): Promise<void> {
-  const target = occurrenceCurrent.value;
-  if (!target) return;
-  if (target.scope === "draft") {
-    occurrenceMessageId.value = "";
-    const area = composerEl.value;
-    if (!area) return;
-    occurrencePicking = true;
-    area.focus();
-    area.setSelectionRange(
-      visibleOffsetForDraft(draft.value, target.start, displayValues.value, formLookup(tokenForms), dialogTokenLookup),
-      visibleOffsetForDraft(draft.value, target.end, displayValues.value, formLookup(tokenForms), dialogTokenLookup),
-    );
-    window.setTimeout(() => {
-      occurrencePicking = false;
-    }, 260);
-    return;
-  }
-  occurrenceMessageId.value = target.messageId ?? "";
-  await nextTick();
-  const host = document.querySelector(
-    `.chat-panel__message[data-message-id="${target.messageId}"]`,
-  );
-  host?.scrollIntoView({ block: "center", behavior: "smooth" });
-}
-
-/** Пересчитать вхождения. `highlight` — показать текущее (после замены). */
-function refreshOccurrences(index = 0, highlight = true): number {
-  const needle = occurrenceNeedle.value;
-  if (!needle) return 0;
-  const { items, blocked } = collectOccurrences(needle);
-  occurrenceList.value = items;
-  occurrenceBlocked.value = blocked;
-  occurrenceIndex.value = items.length === 0 ? 0 : Math.min(Math.max(index, 0), items.length - 1);
-  if (items.length === 0) {
-    occurrenceMessageId.value = "";
-    return 0;
-  }
-  if (highlight) void highlightOccurrence();
-  return items.length;
-}
-
-/** Серия началась: первое вхождение уже заменено токеном. */
-function startOccurrences(needle: string, name: string): void {
-  occurrenceNeedle.value = needle;
-  occurrenceToken.value = name;
-  refreshOccurrences(0);
-}
-
-/** Закрыть серию: плашка остаётся только у выделения. */
-function finishOccurrences(): void {
-  occurrenceList.value = [];
-  occurrenceIndex.value = 0;
-  occurrenceNeedle.value = "";
-  occurrenceToken.value = "";
-  occurrenceBlocked.value = { token: 0, word: 0, mode: 0 };
-  occurrenceMessageId.value = "";
-  pendingReplaceAll.value = false;
-  pendingReplaceAllCount.value = 0;
-}
-
 function dismissSelection(): void {
   clearSelection();
   clearFeedSelection();
@@ -1556,26 +1442,6 @@ watch(activeSessionId, () => {
 });
 
 /** Стрелки: по кругу от второго вхождения до последнего. */
-function stepOccurrence(delta: number): void {
-  if (occurrenceTotal.value === 0) return;
-  occurrenceIndex.value = stepIndex(occurrenceIndex.value, occurrenceTotal.value, delta);
-  void highlightOccurrence();
-}
-
-/** Серия начата кнопкой «Заменить все» — берём значение из выделения. */
-function ensureOccurrenceState(): boolean {
-  if (occurrenceNeedle.value && occurrenceToken.value) return true;
-  const range = selectionRange.value;
-  // Только существующая запись: подставлять ⟦имя⟧, которого нет в справочнике,
-  // нельзя — агент получил бы токен без значения.
-  const name = selectionMatch.value?.name ?? "";
-  if (!range || !name) return false;
-  occurrenceNeedle.value = range.text;
-  occurrenceToken.value = name;
-  if (occurrenceList.value.length === 0) refreshOccurrences(0, false);
-  return true;
-}
-
 /** Заменить текущее вхождение и перейти к следующему. */
 async function replaceCurrentOccurrence(): Promise<void> {
   if (!ensureOccurrenceState()) return;
