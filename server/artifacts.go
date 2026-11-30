@@ -195,10 +195,26 @@ func (s *Store) loadArtifacts() error {
 				item.Version = 1
 			}
 			clean = append(clean, item)
-			s.artifactTotalCount++
-			s.artifactTotalBytes += item.Bytes
 		}
 		s.artifacts[projectID] = clean
+	}
+	// Блобы общие: считаем занятое по уникальным файлам на диске, а не по
+	// сумме артефактов — иначе после рестарта лимит «съедался» бы дважды.
+	s.artifactTotalCount = 0
+	s.artifactTotalBytes = 0
+	referenced := map[string]bool{}
+	for _, items := range s.artifacts {
+		for _, item := range items {
+			s.artifactTotalCount++
+			if item.SHA256 != "" {
+				referenced[item.SHA256] = true
+			}
+		}
+	}
+	for sha := range referenced {
+		if info, err := os.Stat(s.blobPath(sha)); err == nil {
+			s.artifactTotalBytes += info.Size()
+		}
 	}
 	return nil
 }
