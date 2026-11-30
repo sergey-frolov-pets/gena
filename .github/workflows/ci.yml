@@ -32,3 +32,17 @@ jobs:
         run: npm run layers
       - name: Build
         run: npm run build
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Vet
+        working-directory: server
+        run: go vet ./...
+      - name: Tests (race)
+        working-directory: server
+        run: go test -race ./...
