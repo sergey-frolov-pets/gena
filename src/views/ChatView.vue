@@ -50,6 +50,8 @@ import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { describeFieldPick, replaceFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
+import ComposerPanel from "@/ui/components/ComposerPanel.vue";
+import ComposerTokenBar from "@/ui/components/ComposerTokenBar.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -2689,6 +2691,15 @@ const {
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
 const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
+/** Панель кнопок живёт в ComposerPanel: её корень нужен замеру ширины. */
+const composerPanelRef = ref<{ boxEl: HTMLElement | null } | null>(null);
+watch(
+  () => composerPanelRef.value?.boxEl ?? null,
+  (value) => {
+    composerBoxEl.value = value;
+  },
+  { flush: "post" },
+);
 watch(
   () => composerFieldRef.value?.el ?? null,
   (value) => {
@@ -5884,6 +5895,7 @@ onMounted(() => {
   }
   syncDockSpace();
   void nextTick(autoGrow);
+  composerBoxEl.value = composerPanelRef.value?.boxEl ?? null;
   if (typeof ResizeObserver !== "undefined" && composerBoxEl.value) {
     composerObserver = new ResizeObserver(() => {
       const box = composerBoxEl.value;
@@ -6725,68 +6737,15 @@ function onRateChange(event: Event): void {
             {{ t("chat.cancel") }}
           </button>
         </p>
-        <div
+        <ComposerTokenBar
           v-if="isTokenSession(activeSession)"
-          class="chat-panel__tokenbar"
-          role="toolbar"
-          :aria-label="t('chat.tokens.bar')"
-        >
-          <div class="chat-panel__tokenbar-actions">
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.matches')"
-            :aria-label="t('chat.tokens.matches')"
-            @click="openDictionary"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="4" width="16" height="16" rx="2" />
-              <path d="M4 9h16M9 9v11" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            data-token-trigger
-            v-tip="t('chat.tokens.insert')"
-            :aria-label="t('chat.tokens.insert')"
-            :aria-expanded="tokenPickOpen"
-            @click="toggleTokenPick"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4H5v16h4" />
-              <path d="M15 4h4v16h-4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="viewValues ? t('chat.viewTokens') : t('chat.viewData')"
-            :aria-label="viewValues ? t('chat.viewTokens') : t('chat.viewData')"
-            :aria-pressed="!viewValues"
-            @click="viewValues = !viewValues"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-              <circle cx="12" cy="12" r="2.6" />
-              <path v-if="viewValues" d="M4 4l16 16" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.exit')"
-            :aria-label="t('chat.tokens.exit')"
-            @click="leaveTokenMode"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9 4H5v16h4" />
-              <path d="M12 12h9" />
-              <path d="m17 8 4 4-4 4" />
-            </svg>
-          </button>
-          </div>
-        </div>
+          :pick-open="tokenPickOpen"
+          :view-values="viewValues"
+          @dictionary="openDictionary"
+          @toggle-pick="toggleTokenPick"
+          @toggle-values="viewValues = !viewValues"
+          @exit="leaveTokenMode"
+        />
         <AttachmentTray
           :images="pendingImages"
           :docs="pendingDocs"
@@ -6819,257 +6778,114 @@ function onRateChange(event: Event): void {
           @undo="onPrivacyUndo"
           @dismiss="onPrivacyDismiss"
         />
-        <div
-          ref="composerBoxEl"
-          class="chat-panel__composer-box"
-          :class="[`is-buttons-${composerLayout}`, { 'is-recording': dictationListening }]"
-        >
-          <div class="chat-panel__composer-side">
-          <div class="chat-panel__composer-lead">
-          <div class="chat-panel__composer-edge chat-panel__composer-edge--top">
-          <button
-            v-if="composerTall"
-            type="button"
-            class="chat-panel__icon-btn chat-panel__clear"
-            v-tip="t('chat.clearInput')"
-            :aria-label="t('chat.clearInput')"
-            @click="guardBlur(); clearComposer()"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-          </div>
-          <div class="chat-panel__composer-edge">
-          <button
-            type="button"
-            class="chat-panel__icon-btn"
-            v-tip="t('chat.attachFile')"
-            :aria-label="t('chat.attachFile')"
-            :disabled="composerDisabled"
-            @click="guardBlur(); pickImages()"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__icon-btn chat-panel__context-btn"
-            :class="{ 'is-on': contextPickerOpen || contextChips.length > 0 }"
-            v-tip="t('chat.ctx.add')"
-            :aria-label="t('chat.ctx.add')"
-            :aria-expanded="contextPickerOpen"
-            :disabled="composerDisabled"
-            @click="guardBlur(); openContextPicker()"
-            @keydown="composerDisabled ? undefined : openContextPicker"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9" />
-            </svg>
-          </button>
-          <div class="chat-panel__agent-pick" data-agent-trigger>
-            <button
-              type="button"
-              class="chat-panel__icon-btn"
-              :class="{ 'is-on': agentMenuOpen }"
-              v-tip="t('chat.agent')"
-              :aria-label="t('chat.agent')"
-              :aria-expanded="agentMenuOpen"
-              :disabled="composerDisabled || agents.length === 0"
-              @click="guardBlur(); toggleAgentMenu()"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="3" />
-                <path d="M5 19a7 7 0 0 1 14 0" />
-              </svg>
-            </button>
-            <div
-              v-if="agentMenuOpen"
-              class="chat-panel__agent-menu"
-              role="listbox"
-              :aria-label="t('chat.agent')"
-            >
-              <button
-                v-for="agent in agents"
-                :key="agent.id"
-                type="button"
-                class="chat-panel__agent-option"
-                :class="{ 'is-on': agent.id === (activeSession?.agentId || agentId) }"
-                role="option"
-                :aria-selected="agent.id === (activeSession?.agentId || agentId)"
-                @click="chooseAgent(agent.id)"
-              >
-                {{ agent.name }}
-              </button>
-            </div>
-          </div>
-          </div>
-          </div>
-          <ComposerField
-            ref="composerFieldRef"
-            v-model="composerField"
-            :disabled="composerDisabled"
-            :placeholder="composerPlaceholder"
+          <ComposerPanel
+            ref="composerPanelRef"
             :token-mode="isTokenSession(activeSession)"
-            :parts="highlightParts"
-            :scroll="marksScroll"
-            :gutter="marksGutter"
-            @input="onComposerInput"
-            @keydown="onComposerKey"
-            @pointerdown="onComposerPointerDown"
-            @select="onComposerSelect"
-            @pointerup="onComposerPointerUp"
-            @keyup="onComposerRelease"
-            @mouseup="onComposerRelease"
-            @focus="onComposerSelectSoon"
-            @paste="onPaste"
-            @scroll="onComposerScroll"
-          />
-          </div>
-          <div class="chat-panel__composer-actions">
-          <div class="chat-panel__composer-edge chat-panel__composer-edge--top">
-          <button
-            v-if="composerCollapsible"
-            type="button"
-            class="chat-panel__icon-btn chat-panel__collapse"
-            v-tip="t('chat.collapseInput')"
-            :aria-label="t('chat.collapseInput')"
-            @click="guardBlur(); collapseComposer()"
+            :layout="composerLayout"
+            :recording="dictationListening"
+            :tall="composerTall"
+            :collapsible="composerCollapsible"
+            :disabled="composerDisabled"
+            :context-open="contextPickerOpen"
+            :context-count="contextChips.length"
+            :agent-open="agentMenuOpen"
+            :agents="agents"
+            :active-agent-id="activeSession?.agentId || agentId"
+            :dictation-available="dictationAvailable"
+            :dictation-listening="dictationListening"
+            :quick-count="quickReplies.length"
+            :quick-open="quickOpen"
+            :busy="busy"
+            :can-send="canSend"
+            @clear="guardBlur(); clearComposer()"
+            @attach="guardBlur(); pickImages()"
+            @context="guardBlur(); openContextPicker()"
+            @agent-toggle="guardBlur(); toggleAgentMenu()"
+            @agent-choose="chooseAgent"
+            @collapse="guardBlur(); collapseComposer()"
+            @dictate="guardBlur(); onDictateToggle()"
+            @quick="guardBlur(); toggleQuick()"
+            @stop="stop"
+            @send="send"
+            @grip-down="onComposerGripDown"
+            @grip-reset="resetComposerHeight"
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-          </div>
-          <div class="chat-panel__composer-edge">
-          <div class="chat-panel__composer-stack chat-panel__composer-stack--voice">
-            <button
-              v-if="dictationAvailable"
-              type="button"
-              class="chat-panel__icon-btn chat-panel__mic"
-              :class="{ 'is-listening': dictationListening }"
-              v-tip="dictationListening ? t('chat.dictateStop') : t('chat.dictate')"
-              :aria-label="dictationListening ? t('chat.dictateStop') : t('chat.dictate')"
-              :aria-pressed="dictationListening"
+            <ComposerField
+              ref="composerFieldRef"
+              v-model="composerField"
               :disabled="composerDisabled"
-              @click="guardBlur(); onDictateToggle()"
+              :placeholder="composerPlaceholder"
+              :token-mode="isTokenSession(activeSession)"
+              :parts="highlightParts"
+              :scroll="marksScroll"
+              :gutter="marksGutter"
+              @input="onComposerInput"
+              @keydown="onComposerKey"
+              @pointerdown="onComposerPointerDown"
+              @select="onComposerSelect"
+              @pointerup="onComposerPointerUp"
+              @keyup="onComposerRelease"
+              @mouseup="onComposerRelease"
+              @focus="onComposerSelectSoon"
+              @paste="onPaste"
+              @scroll="onComposerScroll"
+            />
+            <template #popover>
+            <div
+              v-if="fieldPick"
+              ref="fieldPickEl"
+              class="chat-panel__pick"
+              :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"
+              :style="
+                fieldPickAnchor
+                  ? { left: `${fieldPickAnchor.left}px`, top: `${fieldPickAnchor.top}px` }
+                  : undefined
+              "
+              role="group"
+              :aria-label="t('chat.tokens.selection')"
             >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" />
-                <path d="M5 11a7 7 0 0 0 14 0" />
-                <path d="M12 18v3" />
-              </svg>
-            </button>
-            <button
-              v-if="quickReplies.length > 0"
-              type="button"
-              class="chat-panel__icon-btn"
-              data-quick-trigger
-              v-tip="t('chat.quickReplies')"
-              :aria-label="t('chat.quickReplies')"
-              :aria-expanded="quickOpen"
-              :disabled="composerDisabled"
-              @click="guardBlur(); toggleQuick()"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13 2 5 13.5h6L10 22l9-12h-6z" />
-              </svg>
-            </button>
-          </div>
-          <div class="chat-panel__composer-stack chat-panel__composer-stack--send">
-            <button
-              v-if="busy"
-              type="button"
-              class="chat-panel__send is-stop"
-              v-tip="t('chat.stop')"
-              :aria-label="t('chat.stop')"
-              @click="stop"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-                <rect x="5" y="5" width="14" height="14" rx="2.5" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              class="chat-panel__send is-primary"
-              v-tip="t('chat.send')"
-              :aria-label="t('chat.send')"
-              :disabled="!canSend"
-              @click="send"
-            >
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 12h15" />
-                <path d="m13 6 6 6-6 6" />
-              </svg>
-            </button>
-          </div>
-          </div>
-          </div>
-          <div
-            v-if="fieldPick"
-            ref="fieldPickEl"
-            class="chat-panel__pick"
-            :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"
-            :style="
-              fieldPickAnchor
-                ? { left: `${fieldPickAnchor.left}px`, top: `${fieldPickAnchor.top}px` }
-                : undefined
-            "
-            role="group"
-            :aria-label="t('chat.tokens.selection')"
-          >
-            <div class="chat-panel__pick-col">
-              <div class="chat-panel__pick-head">
-                <button
-                  v-if="!fieldPick.tokenized"
-                  type="button"
-                  class="chat-panel__pick-bubble is-token"
-                  :title="fieldPick.text"
-                  v-tip="t('chat.tokens.replaceSelection')"
-                  :aria-label="t('chat.tokens.replaceSelection')"
-                  @click="guardBlur(); applyFieldPick('token')"
-                >
-                  ⟦{{ fieldPick.name }}⟧
-                </button>
-                <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
-                <button
-                  v-if="fieldPick.tokenized"
-                  type="button"
-                  class="chat-panel__pick-close"
-                  v-tip="t('chat.tokens.untokenize')"
-                  :aria-label="t('chat.tokens.untokenize')"
-                  @click="guardBlur(); closeFieldPick()"
-                >
-                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
-                </button>
+              <div class="chat-panel__pick-col">
+                <div class="chat-panel__pick-head">
+                  <button
+                    v-if="!fieldPick.tokenized"
+                    type="button"
+                    class="chat-panel__pick-bubble is-token"
+                    :title="fieldPick.text"
+                    v-tip="t('chat.tokens.replaceSelection')"
+                    :aria-label="t('chat.tokens.replaceSelection')"
+                    @click="guardBlur(); applyFieldPick('token')"
+                  >
+                    ⟦{{ fieldPick.name }}⟧
+                  </button>
+                  <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
+                  <button
+                    v-if="fieldPick.tokenized"
+                    type="button"
+                    class="chat-panel__pick-close"
+                    v-tip="t('chat.tokens.untokenize')"
+                    :aria-label="t('chat.tokens.untokenize')"
+                    @click="guardBlur(); closeFieldPick()"
+                  >
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                </div>
+                <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
+                  <button
+                    v-for="spelling in fieldSpellings"
+                    :key="spelling"
+                    type="button"
+                    class="chat-panel__pick-bubble"
+                    @click="guardBlur(); applyFieldSpelling(spelling)"
+                  >
+                    {{ spelling }}
+                  </button>
+                </span>
               </div>
-              <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
-                <button
-                  v-for="spelling in fieldSpellings"
-                  :key="spelling"
-                  type="button"
-                  class="chat-panel__pick-bubble"
-                  @click="guardBlur(); applyFieldSpelling(spelling)"
-                >
-                  {{ spelling }}
-                </button>
-              </span>
             </div>
-          </div>
-          <span
-            class="chat-panel__grip"
-            role="separator"
-            aria-orientation="horizontal"
-            v-tip="t('chat.resizeInput')"
-            :aria-label="t('chat.resizeInput')"
-            @pointerdown="onComposerGripDown"
-            @dblclick="resetComposerHeight"
-          />
-        </div>
+            </template>
+          </ComposerPanel>
         <div v-if="pendingTokenSend" class="chat-panel__token-confirm" role="alert">
           <p class="chat-panel__token-confirm-text">
             {{ offerSpans.length > 0 ? t("chat.tokens.confirmSendOpen") : t("chat.tokens.confirmSend") }}
@@ -7776,300 +7592,6 @@ function onRateChange(event: Event): void {
   margin: 0;
 }
 
-.chat-panel__composer-box {
-  position: relative;
-  display: flex;
-  /* Колонки кнопок тянутся на высоту поля: кнопки прижимаются к низу,
-     текст занимает всю ширину между ними. */
-  align-items: stretch;
-  gap: 6px;
-  padding: 5px 6px 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel-2);
-}
-
-/* Ручка ручного растяжения поля на его верхней границе: тянем вверх — выше,
-   вниз — ниже, двойной клик — сброс. */
-.chat-panel__grip {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 8px;
-  transform: translate(-50%, -50%);
-  color: var(--muted);
-  opacity: 0.55;
-  cursor: ns-resize;
-  touch-action: none;
-}
-
-.chat-panel__grip::after {
-  content: "";
-  width: 20px;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  box-shadow: 0 -3px 0 currentColor;
-}
-
-.chat-panel__grip:hover {
-  opacity: 1;
-  color: var(--text);
-}
-
-/* Защищённый режим: поле ввода заметно отличается от обычного диалога. */
-.chat-panel__composer.is-token-mode .chat-panel__composer-box {
-  border-color: var(--tokens-edge);
-  background: var(--tokens-bg);
-}
-
-.chat-panel__composer.is-token-mode .chat-panel__composer-box:focus-within {
-  border-color: var(--accent);
-}
-
-/* ── Поле ввода: кнопки слева и справа вокруг текста ────────────────
-   Раскладка идёт от числа видимых строк (правило Сергея 27.11.2026):
-     • одна и две строки — кнопки в ряд с каждой стороны, как в однострочном
-                           поле (is-buttons-row);
-     • три строки и больше — столбец с каждой стороны на любом экране
-                           (is-buttons-column, базовая раскладка): слева три
-                           кнопки, справа три;
-     • четыре строки — сверху колонок добавляются «Очистить» и «Свернуть».
-   Отдельной раскладки для двух строк больше нет: ей требовалось минимум
-   три строки высоты, и поле перескакивало 1 → 3, минуя две. */
-
-/* Левая часть: кнопки и поле. */
-.chat-panel__composer-side {
-  display: flex;
-  flex: 1 1 auto;
-  /* Кнопки тянутся на высоту поля, поле — по тексту (align-self: flex-start). */
-  align-items: stretch;
-  gap: 4px;
-  min-width: 0;
-}
-
-/* Левая колонка: очистить сверху, скрепка и агент снизу. */
-.chat-panel__composer-lead {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-/* Правая колонка: свернуть сверху, микрофон и отправка снизу. */
-.chat-panel__composer-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-/* Четыре строки: «Очистить» и «Свернуть» — верх своей колонки,
-   остальные кнопки остаются внизу. */
-.chat-panel__composer-box.is-buttons-column .chat-panel__composer-edge--top {
-  margin-block-end: auto;
-}
-
-/* В столбце кнопки мельче (26px): очистить + скрепка + агент = 82px,
-   это ровно высота трёх строк поля — колонка не выпирает за рамку. */
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-lead
-  .chat-panel__icon-btn,
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-actions
-  .chat-panel__icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 9px;
-}
-
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-lead
-  .chat-panel__icon-btn
-  svg,
-.chat-panel__composer-box.is-buttons-column
-  .chat-panel__composer-actions
-  .chat-panel__icon-btn
-  svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Одна и две строки: весь набор кнопок каждой стороны — в один ряд, по центру
-   по вертикали (в однострочном поле кнопки сидят на середине, а не по нижней
-   кромке). */
-.chat-panel__composer-box.is-buttons-row {
-  align-items: center;
-}
-
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-lead,
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-actions,
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-edge,
-.chat-panel__composer-box.is-buttons-row .chat-panel__composer-stack {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-/* Группы внутри колонки тоже вертикальные, без своего ряда. */
-.chat-panel__composer-stack {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.chat-panel__composer-stack .chat-panel__icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 9px;
-}
-
-.chat-panel__composer-stack .chat-panel__icon-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Группа кнопок в колонке — тоже столбец, не ряд. */
-.chat-panel__composer-edge {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-/* Узкие кнопки: набор не съедает ширину текста. */
-.chat-panel__composer-box .chat-panel__icon-btn,
-.chat-panel__composer-box .chat-panel__send,
-.chat-panel__composer-box .chat-panel__send.is-stop {
-  width: 28px;
-  height: 28px;
-}
-
-.chat-panel__composer-box .chat-panel__icon-btn svg,
-.chat-panel__composer-box .chat-panel__send svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* «Очистить» — верх левой колонки. */
-.chat-panel__clear {
-  color: var(--muted);
-  opacity: 0.75;
-}
-
-.chat-panel__clear:hover:not(:disabled) {
-  color: var(--danger);
-  opacity: 1;
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
-
-.chat-panel__composer-box:focus-within {
-  border-color: var(--accent);
-}
-
-.chat-panel__composer-box.is-recording {
-  border-color: var(--danger);
-}
-
-@media (max-width: 720px) {
-  /* Кнопки держим узкими на телефоне: в ряду (одна строка) они не должны
-     съедать ширину у текста. Раскладка по строкам от этого не меняется. */
-  .chat-panel__composer-box .chat-panel__icon-btn,
-  .chat-panel__composer-box .chat-panel__send,
-  .chat-panel__composer-box .chat-panel__send.is-stop {
-    width: 28px;
-    height: 28px;
-  }
-}
-
-.chat-panel__icon-btn {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.chat-panel__icon-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-
-.chat-panel__icon-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.chat-panel__mic.is-listening,
-.chat-panel__mic.is-listening:hover:not(:disabled) {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 16%, transparent);
-  animation: gena-mic-pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes gena-mic-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 0%, transparent);
-  }
-}
-
-.chat-panel__send {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.chat-panel__send.is-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.chat-panel__send:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* Стоп рядом с отправкой: маленький, чтобы не спорить с основной кнопкой. */
-.chat-panel__send.is-stop {
-  width: 30px;
-  height: 30px;
-  align-self: center;
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
-  border-radius: 9px;
-  color: var(--danger);
-}
-
 .chat-panel__recording {
   display: flex;
   align-items: center;
@@ -8490,218 +8012,6 @@ function onRateChange(event: Event): void {
 
 .chat-panel.is-tokens .chat-panel__dock.is-overlay > * {
   pointer-events: auto;
-}
-
-.chat-panel__tokenbar {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  /* Над полем, но вне потока: лента идёт под кнопками, полосы фона нет.
-     Прижимаем к правому краю поля ввода: слева уже стоит кнопка-глаз. */
-  position: absolute;
-  z-index: 6;
-  bottom: calc(100% + 6px);
-  inset-inline-end: 6px;
-  max-width: calc(100% - 12px);
-  pointer-events: none;
-}
-
-/* Подпись режима: видно, что диалог защищённый, ещё до нажатия кнопок. */
-/* Строка кнопок под подписью. */
-.chat-panel__tokenbar-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  pointer-events: none;
-}
-
-.chat-panel__tokenbar-actions::-webkit-scrollbar {
-  display: none;
-}
-
-.chat-panel__tokenbar .chat-panel__token-btn {
-  pointer-events: auto;
-}
-
-.chat-panel__tokenbar::-webkit-scrollbar {
-  display: none;
-}
-
-.chat-panel__tokenbar-lock {
-  display: inline-flex;
-  flex: 0 0 auto;
-  padding: 0 2px;
-  color: var(--danger);
-}
-
-/* Подложки у панели нет и при выключенном режиме: остаются только кнопки. */
-.chat-panel__tokenbar.is-off {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.chat-panel__token-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.chat-panel__token-toggle:hover,
-.chat-panel__token-toggle:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.chat-panel__token-btn {
-  padding: 5px 9px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.78rem;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-/* Иконочная кнопка панели: компактный квадрат, смысл — в тултипе. */
-.chat-panel__token-btn.is-icon {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 24px;
-  padding: 0;
-  border-radius: 8px;
-  color: var(--muted);
-}
-
-.chat-panel__token-btn.is-icon:hover,
-.chat-panel__token-btn.is-icon:focus-visible {
-  color: var(--text);
-  border-color: var(--tokens-edge);
-}
-
-/* Кнопки панели токенов — того же размера, что кнопки шапки чата
-   (.chat-panel__tool: 32×32, на телефоне 40×40). */
-.chat-panel__tokenbar .chat-panel__token-btn {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 0.82rem;
-}
-
-.chat-panel__tokenbar .chat-panel__token-btn.is-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-}
-
-.chat-panel__tokenbar .chat-panel__token-toggle {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 0.82rem;
-}
-
-/* Кнопки шапки и панели токенов — крупнее на компьютере. Композер сюда
-   НЕ входит: у него свои размеры (32px в строку, 26px в столбце), и общее
-   правило 40×40 раньше перебивало столбец — кнопки не сжимались. */
-@media (min-width: 721px) {
-  .chat-panel__token-btn.is-icon,
-  .chat-panel__tokenbar .chat-panel__token-btn.is-icon,
-  .chat-panel__selection-close,
-  .chat-panel__pick-close,
-  .chat-panel__selection-arrow {
-    width: 40px;
-    height: 40px;
-  }
-
-  .chat-panel__token-btn.is-icon svg,
-  .chat-panel__tokenbar .chat-panel__token-btn.is-icon svg,
-  .chat-panel__selection-close svg,
-  .chat-panel__pick-close svg,
-  .chat-panel__selection-arrow svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .chat-panel__composer-box .chat-panel__icon-btn,
-  .chat-panel__composer-box .chat-panel__send,
-  .chat-panel__composer-box .chat-panel__send.is-stop {
-    width: 28px;
-    height: 28px;
-  }
-
-  .chat-panel__composer-box .chat-panel__icon-btn svg,
-  .chat-panel__composer-box .chat-panel__send svg {
-    width: 16px;
-    height: 16px;
-  }
-}
-
-@media (max-width: 720px) {
-  .chat-panel__tokenbar .chat-panel__token-btn {
-    min-height: 40px;
-    padding: 0 12px;
-    font-size: 0.88rem;
-  }
-
-  .chat-panel__tokenbar .chat-panel__token-btn.is-icon {
-    width: 40px;
-    height: 40px;
-  }
-
-  .chat-panel__tokenbar .chat-panel__token-toggle {
-    min-height: 40px;
-    padding: 0 12px;
-    font-size: 0.88rem;
-  }
-}
-
-.chat-panel__token-btn:hover,
-.chat-panel__token-btn:focus-visible {
-  border-color: var(--accent);
-}
-
-.chat-panel__token-btn[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.chat-panel__token-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.chat-panel__token-btn.is-exit {
-  margin-inline-start: auto;
-  color: var(--muted);
-}
-
-.chat-panel__token-btn.is-primary {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 /* Подтверждение первой отправки в токеновом диалоге. */
@@ -9130,12 +8440,6 @@ function onRateChange(event: Event): void {
   text-align: center;
 }
 
-.chat-panel__agent-pick {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-}
-
 /* Мини-меню «Сохранить в md»: галочка «вместе с размышлениями» + кнопка.
    Панель вниз от кнопки, прижата к правому краю: кнопка стоит у края тулбара. */
 .chat-panel__md-pick {
@@ -9206,56 +8510,6 @@ function onRateChange(event: Event): void {
   border-color: var(--accent);
 }
 
-.chat-panel__agent-menu {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 180px;
-  max-width: min(280px, 70vw);
-  max-height: min(40vh, 280px);
-  overflow-y: auto;
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.2);
-}
-
-.chat-panel__agent-option {
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.88rem;
-  text-align: start;
-  cursor: pointer;
-}
-
-.chat-panel__agent-tag {
-  margin-inline-start: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  font-size: 0.72rem;
-  vertical-align: 1px;
-}
-
-.chat-panel__agent-option:hover,
-.chat-panel__agent-option.is-on {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.chat-panel__icon-btn.is-on {
-  color: var(--accent);
-}
-
 .chat-panel__dock.is-overlay {
   position: absolute;
   inset-inline: 0;
@@ -9314,6 +8568,206 @@ function onRateChange(event: Event): void {
 </style>
 
 <style>
+.chat-panel__tokenbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  /* Над полем, но вне потока: лента идёт под кнопками, полосы фона нет.
+     Прижимаем к правому краю поля ввода: слева уже стоит кнопка-глаз. */
+  position: absolute;
+  z-index: 6;
+  bottom: calc(100% + 6px);
+  inset-inline-end: 6px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+}
+
+/* Подпись режима: видно, что диалог защищённый, ещё до нажатия кнопок. */
+/* Строка кнопок под подписью. */
+.chat-panel__tokenbar-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+
+.chat-panel__tokenbar-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-panel__tokenbar .chat-panel__token-btn {
+  pointer-events: auto;
+}
+
+.chat-panel__tokenbar::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-panel__tokenbar-lock {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 0 2px;
+  color: var(--danger);
+}
+
+/* Подложки у панели нет и при выключенном режиме: остаются только кнопки. */
+.chat-panel__tokenbar.is-off {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chat-panel__token-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat-panel__token-toggle:hover,
+.chat-panel__token-toggle:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-panel__token-btn {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* Иконочная кнопка панели: компактный квадрат, смысл — в тултипе. */
+.chat-panel__token-btn.is-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.chat-panel__token-btn.is-icon:hover,
+.chat-panel__token-btn.is-icon:focus-visible {
+  color: var(--text);
+  border-color: var(--tokens-edge);
+}
+
+/* Кнопки панели токенов — того же размера, что кнопки шапки чата
+   (.chat-panel__tool: 32×32, на телефоне 40×40). */
+.chat-panel__tokenbar .chat-panel__token-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.chat-panel__tokenbar .chat-panel__token-btn.is-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.chat-panel__tokenbar .chat-panel__token-toggle {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+/* Кнопки шапки и панели токенов — крупнее на компьютере. Композер сюда
+   НЕ входит: у него свои размеры (32px в строку, 26px в столбце), и общее
+   правило 40×40 раньше перебивало столбец — кнопки не сжимались. */
+@media (min-width: 721px) {
+  .chat-panel__token-btn.is-icon,
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon,
+  .chat-panel__selection-close,
+  .chat-panel__pick-close,
+  .chat-panel__selection-arrow {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat-panel__token-btn.is-icon svg,
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon svg,
+  .chat-panel__selection-close svg,
+  .chat-panel__pick-close svg,
+  .chat-panel__selection-arrow svg {
+    width: 22px;
+    height: 22px;
+  }
+
+}
+
+@media (max-width: 720px) {
+  .chat-panel__tokenbar .chat-panel__token-btn {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.88rem;
+  }
+
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat-panel__tokenbar .chat-panel__token-toggle {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.88rem;
+  }
+}
+
+.chat-panel__token-btn:hover,
+.chat-panel__token-btn:focus-visible {
+  border-color: var(--accent);
+}
+
+.chat-panel__token-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-panel__token-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.chat-panel__token-btn.is-exit {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+.chat-panel__token-btn.is-primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* ---------- Кнопки-иконки и приглушённый текст ----------
    Общие для ChatView и HistorySheet, поэтому глобально (по-прежнему
    под префиксом chat-panel__, в другие экраны не течёт). */
