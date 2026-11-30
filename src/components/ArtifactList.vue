@@ -10,12 +10,14 @@
 import { computed, onMounted, ref } from "vue";
 import { useLocale } from "@/i18n";
 import {
+  canEditProjectLimits,
   deleteArtifact,
   downloadArtifact,
   downloadArtifactsZip,
   listProjectArtifacts,
   readArtifact,
   saveArtifact,
+  saveProjectLimits,
   updateArtifactMeta,
 } from "@/lib/artifacts";
 import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactStats } from "@/domain/artifact";
@@ -25,6 +27,11 @@ const props = defineProps<{
   project: Project;
   /** Есть право записи в проект: владелец или гость с полным доступом. */
   canManage?: boolean;
+}>();
+
+const emit = defineEmits<{
+  /** Открыть диалог-источник артефакта (и подсветить сообщение). */
+  (e: "open-source", target: { sessionId?: string; messageId?: string }): void;
 }>();
 
 const { t } = useLocale();
@@ -39,8 +46,13 @@ const search = ref("");
 const kindFilter = ref<"all" | ArtifactKind>("all");
 const selected = ref<string[]>([]);
 const busyId = ref("");
-const preview = ref<{ id: string; kind: "text" | "image"; text?: string; url?: string } | null>(null);
+const preview = ref<{ id: string; kind: "text" | "image" | "pdf"; text?: string; url?: string } | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
+const canEditLimits = ref(false);
+const limitsOpen = ref(false);
+const limitsBusy = ref(false);
+const limitsNotice = ref("");
+const limitForm = ref({ fileMb: 20, perProject: 500, totalMb: 512 });
 
 const KINDS: ("all" | ArtifactKind)[] = ["all", "text", "document", "image", "archive", "other"];
 
@@ -90,7 +102,44 @@ async function reload(): Promise<void> {
   }
 }
 
-onMounted(reload);
+async function detectLimitRights(): Promise<void> {
+  canEditLimits.value = await canEditProjectLimits(props.project);
+}
+
+onMounted(async () => {
+  await reload();
+  void detectLimitRights();
+});
+
+function openLimits(): void {
+  const current = limits.value;
+  limitForm.value = {
+    fileMb: Math.round((current?.maxFileBytes ?? 20 << 20) / (1 << 20)),
+    perProject: current?.maxPerProject ?? 500,
+    totalMb: Math.round((current?.maxTotalBytes ?? 512 << 20) / (1 << 20)),
+  };
+  limitsNotice.value = "";
+  limitsOpen.value = true;
+}
+
+async function saveLimits(): Promise<void> {
+  limitsBusy.value = true;
+  limitsNotice.value = "";
+  try {
+    const next = await saveProjectLimits(props.project, {
+      maxFileBytes: Math.max(1, Math.round(limitForm.value.fileMb)) * (1 << 20),
+      maxPerProject: Math.max(1, Math.round(limitForm.value.perProject)),
+      maxTotalBytes: Math.max(1, Math.round(limitForm.value.totalMb)) * (1 << 20),
+    });
+    limits.value = next;
+    limitsNotice.value = t("artifact.limitsSaved");
+    limitsOpen.value = false;
+  } catch (e) {
+    limitsNotice.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    limitsBusy.value = false;
+  }
+}
 
 function toggleSelect(id: string): void {
   selected.value = selected.value.includes(id)
@@ -204,8 +253,11 @@ async function showPreview(item: Artifact): Promise<void> {
     const blob = await readArtifact(props.project, item);
     const kind = artifactKind(item.kind, item.mime ?? blob.type, item.name);
     closePreview();
+    const isPdf = (item.mime ?? blob.type).toLowerCase() === "application/pdf" || /\.pdf$/i.test(item.name);
     if (kind === "image") {
       preview.value = { id: item.id, kind: "image", url: URL.createObjectURL(blob) };
+    } else if (isPdf) {
+      preview.value = { id: item.id, kind: "pdf", url: URL.createObjectURL(blob) };
     } else if (kind === "text") {
       preview.value = { id: item.id, kind: "text", text: await blob.text() };
     } else {
@@ -281,6 +333,9 @@ function icon(kind: string): string {
       </label>
       <span class="art__spacer"></span>
       <span v-if="limitsText" class="art__limits">{{ t("artifact.limits", { text: limitsText }) }}</span>
+      <button v-if="canEditLimits" type="button" class="art__btn" @click="openLimits">
+        {{ t("artifact.editLimits") }}
+      </button>
       <button
         type="button"
         class="art__btn"
@@ -291,6 +346,29 @@ function icon(kind: string): string {
       </button>
     </div>
 
+    <form v-if="limitsOpen" class="art__limits-form" @submit.prevent="saveLimits">
+      <label class="art__limit">
+        <span>{{ t("artifact.limitFile") }}</span>
+        <input v-model.number="limitForm.fileMb" type="number" min="1" max="1024" />
+      </label>
+      <label class="art__limit">
+        <span>{{ t("artifact.limitPerProject") }}</span>
+        <input v-model.number="limitForm.perProject" type="number" min="1" max="10000" />
+      </label>
+      <label class="art__limit">
+        <span>{{ t("artifact.limitTotal") }}</span>
+        <input v-model.number="limitForm.totalMb" type="number" min="1" max="102400" />
+      </label>
+      <div class="art__limit-actions">
+        <button type="submit" class="art__btn is-primary" :disabled="limitsBusy">
+          {{ t("artifact.saveLimits") }}
+        </button>
+        <button type="button" class="art__btn" @click="limitsOpen = false">
+          {{ t("artifact.cancel") }}
+        </button>
+      </div>
+    </form>
+    <p v-if="limitsNotice" class="art__muted">{{ limitsNotice }}</p>
     <p v-if="error" class="art__error">{{ error }}</p>
     <p v-if="uploadError" class="art__error">{{ uploadError }}</p>
     <p v-if="loading" class="art__muted">{{ t("artifact.loading") }}</p>
@@ -321,6 +399,15 @@ function icon(kind: string): string {
           <span v-if="item.note" class="art__note">{{ item.note }}</span>
         </button>
         <div class="art__actions">
+          <button
+            v-if="item.sessionId"
+            type="button"
+            class="art__icon-btn"
+            :title="t('artifact.toSource')"
+            @click="emit('open-source', { sessionId: item.sessionId, messageId: item.messageId })"
+          >
+            ↗
+          </button>
           <button type="button" class="art__icon-btn" :title="t('artifact.download')" :disabled="busyId === item.id" @click="download(item)">
             ↓
           </button>
@@ -354,6 +441,12 @@ function icon(kind: string): string {
         <button type="button" class="art__icon-btn" :aria-label="t('artifact.close')" @click="closePreview">×</button>
       </div>
       <img v-if="preview.kind === 'image' && preview.url" :src="preview.url" alt="" class="art__image" />
+      <iframe
+        v-else-if="preview.kind === 'pdf' && preview.url"
+        :src="preview.url"
+        class="art__pdf"
+        :title="t('artifact.preview')"
+      ></iframe>
       <pre v-else-if="preview.text !== undefined" class="art__text">{{ preview.text }}</pre>
     </div>
 
@@ -590,6 +683,49 @@ function icon(kind: string): string {
 .art__icon-btn.is-danger:hover {
   color: var(--danger);
   border-color: var(--danger);
+}
+
+.art__limits-form {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.art__limit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.art__limit input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.art__limit-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.art__pdf {
+  display: block;
+  width: 100%;
+  height: 40vh;
+  border: 0;
 }
 
 .art__error {

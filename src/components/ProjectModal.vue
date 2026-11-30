@@ -22,6 +22,8 @@ const emit = defineEmits<{
   save: [{ name: string; color: string; description: string; context: string }];
   cancel: [];
   remove: [id: string];
+  /** Перейти к диалогу-источнику артефакта. */
+  openSource: [{ sessionId?: string; messageId?: string }];
 }>();
 
 const { t } = useLocale();
@@ -185,7 +187,11 @@ function remove(): void {
       </div>
 
       <div v-if="tab === 'artifacts' && project" class="pmodal__pane">
-        <ArtifactList :project="project" :can-manage="true" />
+        <ArtifactList
+          :project="project"
+          :can-manage="true"
+          @open-source="emit('openSource', $event)"
+        />
       </div>
 
       <div class="pmodal__actions">

@@ -3945,6 +3945,31 @@ function downloadReply(message: Message, kind: "md" | "txt", event: MouseEvent):
   downloadBlob(`reply.${kind}`, new Blob([text], { type: `${type};charset=utf-8` }));
 }
 
+/** Из артефакта — к диалогу-источнику и подсветке сообщения. */
+async function openArtifactSource(target: { sessionId?: string; messageId?: string }): Promise<void> {
+  projectModalOpen.value = false;
+  if (!target.sessionId) return;
+  const local = sessions.value.find((item) => item.id === target.sessionId);
+  if (!local) {
+    showNotice(t("artifact.sourceMissing"));
+    return;
+  }
+  await openSession(local.id);
+  if (!target.messageId) return;
+  await nextTick();
+  const selector = "[data-message-id=" + JSON.stringify(target.messageId) + "]";
+  const element = document.querySelector(selector) as HTMLElement | null;
+  if (!element) return;
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  // Подсветка живёт в inline-стилях: элемент принадлежит дочернему компоненту,
+  // и scoped-класс из ChatView до него не достанет.
+  element.style.transition = "box-shadow 0.4s ease";
+  element.style.boxShadow = "0 0 0 2px var(--accent)";
+  setTimeout(() => {
+    element.style.boxShadow = "";
+  }, 2200);
+}
+
 /** Ответ из ленты — в артефакты проекта: файл остаётся у проекта, не в загрузках. */
 async function saveReplyArtifact(message: Message): Promise<void> {
   const session = activeSession.value;
@@ -5929,6 +5954,7 @@ function onRateChange(event: Event): void {
       @save="saveProject"
       @cancel="projectModalOpen = false"
       @remove="askProjectDelete"
+      @open-source="openArtifactSource"
     />
 
     <ConfirmModal

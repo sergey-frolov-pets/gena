@@ -395,3 +395,20 @@ export function limitsLabel(limits?: ArtifactLimits): string {
   if (!limits) return "";
   return `до ${formatBytes(limits.maxFileBytes)} на файл · ${limits.maxPerProject} файлов`;
 }
+
+/** Владелец сервера может менять лимиты артефактов; гость — нет. */
+export async function canEditProjectLimits(project: Project): Promise<boolean> {
+  if (!project.serverId) return false;
+  const server = await getServer(project.serverId);
+  return server?.lastCheck?.role === "owner";
+}
+
+/** Сохранить новые лимиты на сервере проекта. */
+export async function saveProjectLimits(
+  project: Project,
+  limits: ArtifactLimits,
+): Promise<ArtifactLimits> {
+  const client = await serverClient(project);
+  if (!client) throw new Error("сервер проекта не найден");
+  return client.setArtifactLimits(limits);
+}

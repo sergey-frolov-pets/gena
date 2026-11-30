@@ -250,4 +250,13 @@ export const chatMessages = {
   "chat.saveArtifactDone": "Сохранено в артефакты проекта",
   "chat.saveArtifactNoProject": "Сначала добавьте диалог в проект",
   "project.tabSettings": "Настройки",
+  "artifact.toSource": "К источнику",
+  "artifact.sourceMissing": "Диалог-источник не найден",
+  "artifact.editLimits": "Изменить лимиты",
+  "artifact.saveLimits": "Сохранить",
+  "artifact.cancel": "Отмена",
+  "artifact.limitFile": "Файл, МБ",
+  "artifact.limitPerProject": "Файлов в проекте",
+  "artifact.limitTotal": "Всего, МБ",
+  "artifact.limitsSaved": "Лимиты сохранены",
 } as const satisfies LocaleMessages;
