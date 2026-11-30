@@ -66,7 +66,7 @@ func (h *reminderHarness) reminder() *AccessReminder {
 // code создаёт код доступа со сроком через d от «сейчас».
 func (h *reminderHarness) code(t *testing.T, label string, d time.Duration) AccessView {
 	t.Helper()
-	view, _, err := h.access.Create(label, h.now.Add(d).UnixMilli(), nil)
+	view, _, err := h.access.Create(label, h.now.Add(d).UnixMilli(), nil, scopeFull)
 	if err != nil {
 		t.Fatalf("код «%s»: %v", label, err)
 	}
@@ -106,7 +106,7 @@ func TestReminderSkipsFarAndBlocked(t *testing.T) {
 	h.code(t, "Далёкий", 30*time.Hour)
 	blocked := h.code(t, "Закрытый", 2*time.Hour)
 	yes := true
-	if _, err := h.access.Update(blocked.ID, nil, &yes, nil, nil); err != nil {
+	if _, err := h.access.Update(blocked.ID, nil, &yes, nil, nil, nil); err != nil {
 		t.Fatalf("блокировка: %v", err)
 	}
 	r := h.reminder()
@@ -130,7 +130,7 @@ func TestReminderNewExpirySendsAgain(t *testing.T) {
 	}
 
 	later := h.now.Add(48 * time.Hour).UnixMilli()
-	if _, err := h.access.Update(view.ID, nil, nil, &later, nil); err != nil {
+	if _, err := h.access.Update(view.ID, nil, nil, &later, nil, nil); err != nil {
 		t.Fatalf("продление: %v", err)
 	}
 	if got := r.Check(); got != 0 {

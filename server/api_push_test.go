@@ -229,7 +229,7 @@ func TestPushSubscriptionsRemovedWithAccessCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("коды: %v", err)
 	}
-	view, _, err := access.Create("гость", 0, nil)
+	view, _, err := access.Create("гость", 0, nil, scopeFull)
 	if err != nil {
 		t.Fatalf("выпуск кода: %v", err)
 	}

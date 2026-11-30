@@ -225,7 +225,7 @@ func (a *API) principalFrom(r *http.Request) (Principal, bool) {
 	if err != nil {
 		return Principal{}, false
 	}
-	return Principal{AccessID: item.ID, Label: item.Label, Projects: item.Projects}, true
+	return Principal{AccessID: item.ID, Label: item.Label, Projects: item.Projects, Scope: item.Scope}, true
 }
 
 func (a *API) serverInfo(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +244,8 @@ func (a *API) serverInfo(w http.ResponseWriter, r *http.Request) {
 		"accessId":        p.AccessID,
 		"label":           p.Label,
 		"scopeAll":        p.SeesAllProjects(),
+		// Код «только ПД»: клиент показывает не «гость», а «ключ модели ПД».
+		"piiOnly": p.Scope == scopePII,
 	}
 	// Область ограниченного гостя: клиент прячет управление чужими проектами.
 	if !p.SeesAllProjects() {

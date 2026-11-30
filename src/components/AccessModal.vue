@@ -6,7 +6,13 @@
  * Код показывается один раз: сервер хранит только хеш, восстановить нельзя.
  */
 import { computed, ref, watch } from "vue";
-import { clientFor, type ServerAccess, type ServerProject } from "@/lib/gena-server";
+import {
+  clientFor,
+  type PiiProbe,
+  type ServerAccess,
+  type ServerProject,
+} from "@/lib/gena-server";
+import { savePrivacyModel } from "@/lib/privacy/model-settings";
 import type { GenaServer } from "@/storage/types";
 import { useLocale } from "@/i18n";
 
@@ -30,6 +36,15 @@ const projects = ref<ServerProject[]>([]);
 /** Область нового кода: весь сервер или выбранные проекты. */
 const draftScopeAll = ref(true);
 const draftProjects = ref<string[]>([]);
+/** Модель поиска ПД на сервере: null — её нет или прокси не ответил. */
+const pii = ref<PiiProbe | null>(null);
+const piiModel = ref("");
+const piiBusy = ref(false);
+const piiError = ref("");
+/** Ключ для модели ПД — показывается один раз, как и обычный код. */
+const piiCode = ref("");
+const piiCopied = ref(false);
+const piiApplied = ref(false);
 
 const canManage = computed(() => role.value === "owner");
 const dayOptions = computed(() => [7, 30, 90, 0]);
@@ -41,6 +56,34 @@ const limitReached = computed(() => max.value > 0 && items.value.length >= max.v
 
 function describe(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** Подключение одной строкой: адрес, модель и ключ — для другого приложения. */
+const piiConnection = computed(() =>
+  JSON.stringify({
+    address: pii.value?.address ?? "",
+    model: piiModel.value,
+    key: piiCode.value,
+  }),
+);
+
+/** Спрашиваем сервер, развёрнута ли на нём модель ПД. Ошибка — молча «нет». */
+async function probePii(): Promise<void> {
+  pii.value = null;
+  piiModel.value = "";
+  piiCode.value = "";
+  piiCopied.value = false;
+  piiApplied.value = false;
+  piiError.value = "";
+  if (!props.server || !canManage.value) return;
+  try {
+    const client = await clientFor(props.server);
+    const probe = await client.piiProbe();
+    pii.value = probe;
+    piiModel.value = probe?.defaultModel ?? "";
+  } catch {
+    pii.value = null;
+  }
 }
 
 async function load(): Promise<void> {
@@ -70,6 +113,7 @@ async function load(): Promise<void> {
   } finally {
     busy.value = false;
   }
+  await probePii();
 }
 
 watch(
@@ -113,6 +157,58 @@ async function createCode(): Promise<void> {
     error.value = describe(e);
   } finally {
     busy.value = false;
+  }
+}
+
+/** Ключ только для модели ПД: чаты и проекты по нему закрыты. */
+async function createPiiKey(): Promise<void> {
+  if (!props.server || !pii.value || piiBusy.value) return;
+  const model = piiModel.value.trim();
+  if (!model) return;
+  piiBusy.value = true;
+  piiError.value = "";
+  try {
+    const client = await clientFor(props.server);
+    const days = Number(draftDays.value) || 0;
+    const expiresAt = days > 0 ? Date.now() + days * 24 * 60 * 60 * 1000 : 0;
+    const label = draftLabel.value.trim() || `ПД · ${model}`;
+    const created = await client.createAccess(label, expiresAt, [], "pii");
+    piiCode.value = created.code;
+    piiCopied.value = false;
+    piiApplied.value = false;
+    draftLabel.value = "";
+    await load();
+  } catch (e) {
+    piiError.value = describe(e);
+  } finally {
+    piiBusy.value = false;
+  }
+}
+
+async function copyPiiConnection(): Promise<void> {
+  if (!piiCode.value) return;
+  try {
+    await navigator.clipboard.writeText(piiConnection.value);
+    piiCopied.value = true;
+  } catch {
+    piiCopied.value = false;
+  }
+}
+
+/** Заполняет настройку «поиск ПД моделью» в этом браузере. */
+async function applyPiiHere(): Promise<void> {
+  if (!pii.value || !piiCode.value) return;
+  piiError.value = "";
+  try {
+    await savePrivacyModel({
+      enabled: true,
+      address: pii.value.address,
+      model: piiModel.value,
+      key: piiCode.value,
+    });
+    piiApplied.value = true;
+  } catch (e) {
+    piiError.value = describe(e);
   }
 }
 
@@ -246,6 +342,56 @@ function metaOf(item: ServerAccess): string {
       <template v-else>
         <p class="muted small">{{ t("access.subtitle") }}</p>
 
+        <section v-if="pii" class="access-modal__pii">
+          <div class="access-modal__row">
+            <h4 class="access-modal__pii-title">{{ t("access.piiTitle") }}</h4>
+            <span class="badge">{{ t("access.piiBadge") }}</span>
+          </div>
+          <p class="muted small">{{ t("access.piiFound") }}</p>
+          <div class="access-modal__pii-line">
+            <span class="muted small">{{ t("access.piiAddress") }}</span>
+            <code class="access-modal__pii-value">{{ pii.address }}</code>
+          </div>
+          <div v-if="pii.models.length" class="access-modal__pii-line">
+            <span class="muted small">{{ t("access.piiModels") }}</span>
+            <div class="access-modal__chips">
+              <button
+                v-for="model in pii.models"
+                :key="model"
+                type="button"
+                class="access-modal__chip"
+                :class="{ 'is-on': piiModel === model }"
+                :aria-pressed="piiModel === model"
+                @click="piiModel = model"
+              >
+                {{ model }}
+              </button>
+            </div>
+          </div>
+          <p class="muted small">{{ t("access.piiNote") }}</p>
+          <button
+            type="button"
+            class="access-modal__btn is-primary"
+            :disabled="piiBusy || limitReached"
+            @click="createPiiKey"
+          >
+            {{ t("access.piiCreate") }}
+          </button>
+          <div v-if="piiCode" class="access-modal__fresh">
+            <span>{{ t("access.piiReady") }}</span>
+            <code class="access-modal__pii-value">{{ piiConnection }}</code>
+            <div class="access-modal__row">
+              <button type="button" class="access-modal__btn" @click="copyPiiConnection">
+                {{ piiCopied ? t("access.copied") : t("access.piiCopy") }}
+              </button>
+              <button type="button" class="access-modal__btn" :disabled="piiApplied" @click="applyPiiHere">
+                {{ piiApplied ? t("access.piiApplied") : t("access.piiApply") }}
+              </button>
+            </div>
+          </div>
+          <p v-if="piiError" class="error small">{{ piiError }}</p>
+        </section>
+
         <div class="access-modal__form">
           <label class="access-modal__field">
             <span>{{ t("access.label") }}</span>
@@ -306,10 +452,11 @@ function metaOf(item: ServerAccess): string {
           <li v-for="item in items" :key="item.id" class="access-modal__item">
             <div class="access-modal__row">
               <strong>{{ item.label || "—" }}</strong>
+              <span v-if="item.scope === 'pii'" class="badge">{{ t("access.piiBadge") }}</span>
               <span v-if="stateOf(item)" class="badge">{{ stateOf(item) }}</span>
             </div>
             <div class="muted small">{{ metaOf(item) }}</div>
-            <div class="access-modal__scope">
+            <div v-if="item.scope !== 'pii'" class="access-modal__scope">
               <span class="access-modal__scope-title">{{ t("access.scope") }}: {{ scopeLabel(item) }}</span>
               <div class="access-modal__chips">
                 <button
@@ -395,6 +542,37 @@ function metaOf(item: ServerAccess): string {
   border-radius: 14px;
   background: var(--panel);
   box-shadow: 0 18px 48px rgb(0 0 0 / 32%);
+}
+
+.access-modal__pii {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+}
+
+.access-modal__pii-title {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.access-modal__pii-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.access-modal__pii-value {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg, transparent);
+  font-size: 0.78rem;
+  word-break: break-all;
 }
 
 .access-modal__head {

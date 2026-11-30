@@ -31,6 +31,11 @@ const (
 	accessCodeBytes = 24
 	// accessTouch — как часто обновлять «последний визит» на диске.
 	accessTouch = 5 * time.Minute
+	// scopeFull — код пускает на весь сервер (поведение по умолчанию).
+	scopeFull = ""
+	// scopePII — код только для модели поиска ПД: /api/pii/... и ничего
+	// больше. Нужен, чтобы внешний клиент ПД не получал доступ к диалогам.
+	scopePII = "pii"
 )
 
 var (
@@ -51,6 +56,8 @@ type Access struct {
 	LastSeenAt int64  `json:"lastSeenAt,omitempty"`
 	// Projects — проекты, к которым ограничен гость. Пусто — весь сервер.
 	Projects []string `json:"projects,omitempty"`
+	// Scope — область кода: "" (весь сервер) или "pii" (только модель ПД).
+	Scope string `json:"scope,omitempty"`
 }
 
 // AccessView — запись для владельца: без хеша и с признаком просрочки.
@@ -64,6 +71,8 @@ type AccessView struct {
 	Expired    bool   `json:"expired,omitempty"`
 	// Projects — проекты, к которым ограничен гость. Пусто — весь сервер.
 	Projects []string `json:"projects,omitempty"`
+	// Scope — область кода: "" (весь сервер) или "pii" (только модель ПД).
+	Scope string `json:"scope,omitempty"`
 }
 
 func (a *Access) view(now time.Time) AccessView {
@@ -76,6 +85,7 @@ func (a *Access) view(now time.Time) AccessView {
 		LastSeenAt: a.LastSeenAt,
 		Expired:    a.ExpiresAt > 0 && now.UnixMilli() > a.ExpiresAt,
 		Projects:   append([]string(nil), a.Projects...),
+		Scope:      a.Scope,
 	}
 }
 
@@ -143,7 +153,8 @@ func (s *AccessStore) ByID(id string) (AccessView, bool) {
 }
 
 // Create выпускает новый код. Возвращает запись и сам код — единственный раз.
-func (s *AccessStore) Create(label string, expiresAt int64, projects []string) (AccessView, string, error) {
+// scope — "" (весь сервер) или "pii": у кода «только ПД» проекты не имеют смысла.
+func (s *AccessStore) Create(label string, expiresAt int64, projects []string, scope string) (AccessView, string, error) {
 	buf := make([]byte, accessCodeBytes)
 	if _, err := rand.Read(buf); err != nil {
 		return AccessView{}, "", fmt.Errorf("код доступа: %w", err)
@@ -162,7 +173,10 @@ func (s *AccessStore) Create(label string, expiresAt int64, projects []string) (
 		Hash:      hashAccessCode(code),
 		CreatedAt: now.UnixMilli(),
 		ExpiresAt: expiresAt,
-		Projects:  normalizeAccessProjects(projects),
+		Scope:     scope,
+	}
+	if scope != scopePII {
+		item.Projects = normalizeAccessProjects(projects)
 	}
 	s.items[item.ID] = item
 	if err := s.save(); err != nil {
@@ -172,9 +186,10 @@ func (s *AccessStore) Create(label string, expiresAt int64, projects []string) (
 	return item.view(now), code, nil
 }
 
-// Update меняет метку, блокировку, срок и область проектов.
+// Update меняет метку, блокировку, срок, область проектов и область доступа.
 // nil-поля не трогаются; пустой список проектов снимает ограничение.
-func (s *AccessStore) Update(id string, label *string, blocked *bool, expiresAt *int64, projects *[]string) (AccessView, error) {
+// Перевод в «только ПД» стирает проекты: у такого кода их нет.
+func (s *AccessStore) Update(id string, label *string, blocked *bool, expiresAt *int64, projects *[]string, scope *string) (AccessView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, ok := s.items[id]
@@ -193,6 +208,12 @@ func (s *AccessStore) Update(id string, label *string, blocked *bool, expiresAt 
 	}
 	if projects != nil {
 		item.Projects = normalizeAccessProjects(*projects)
+	}
+	if scope != nil {
+		item.Scope = *scope
+		if item.Scope == scopePII {
+			item.Projects = nil
+		}
 	}
 	if err := s.save(); err != nil {
 		*item = previous
@@ -305,6 +326,19 @@ func cleanAccessLabel(label string) string {
 	return label
 }
 
+// normalizeAccessScope приводит область кода к известному виду: "" (весь
+// сервер) или "pii" (только модель ПД). Неизвестное значение — ошибка: иначе
+// опечатка молча означала бы не то, что задумал владелец.
+func normalizeAccessScope(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "full":
+		return scopeFull, nil
+	case scopePII:
+		return scopePII, nil
+	}
+	return "", fmt.Errorf("неизвестная область кода: %q", raw)
+}
+
 // normalizeAccessProjects чистит список проектов кода доступа: пробелы,
 // дубли и слишком длинные id отбрасываем. Пустой результат — «весь сервер».
 func normalizeAccessProjects(ids []string) []string {
@@ -334,13 +368,23 @@ type Principal struct {
 	Label    string
 	// Projects — проекты, к которым ограничен гость. Пусто — весь сервер.
 	Projects []string
+	// Scope — область кода: "" (весь сервер) или "pii" (только модель ПД).
+	// Код «только ПД» не видит ни диалогов, ни проектов, и withAuth не пускает
+	// его никуда, кроме /api/pii/….
+	Scope string
 }
 
 // IsOwner — мастер-токен (или сервер без авторизации).
 func (p Principal) IsOwner() bool { return p.Owner }
 
 // SeesAllProjects — владелец или гость без ограничения по проектам.
-func (p Principal) SeesAllProjects() bool { return p.IsOwner() || len(p.Projects) == 0 }
+// Код «только ПД» не видит проектов никогда.
+func (p Principal) SeesAllProjects() bool {
+	if p.Scope == scopePII {
+		return false
+	}
+	return p.IsOwner() || len(p.Projects) == 0
+}
 
 // CanSeeProject — виден ли проект в области доступа. Сессии без проекта
 // ограниченному гостю не видны: иначе ограничение обходится новым чатом

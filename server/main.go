@@ -229,7 +229,19 @@ func withAuth(next http.Handler, token string, stores ...*AccessStore) http.Hand
 			item, err := access.Lookup(given)
 			switch {
 			case err == nil:
-				next.ServeHTTP(w, withPrincipal(r, Principal{AccessID: item.ID, Label: item.Label, Projects: item.Projects}))
+				// Код «только ПД» не пускаем ни в диалоги, ни в проекты,
+				// ни в управление доступами: только прокси сервиса ПД.
+				if item.Scope == scopePII && !piiOnlyPath(r.URL.Path) {
+					writeError(w, http.StatusForbidden,
+						"этот ключ открывает только модель поиска персональных данных")
+					return
+				}
+				next.ServeHTTP(w, withPrincipal(r, Principal{
+					AccessID: item.ID,
+					Label:    item.Label,
+					Projects: item.Projects,
+					Scope:    item.Scope,
+				}))
 				return
 			case errors.Is(err, ErrAccessBlocked), errors.Is(err, ErrAccessExpired):
 				// Код верный, но доступ закрыт: 403, а не 401 — токен
@@ -241,6 +253,12 @@ func withAuth(next http.Handler, token string, stores ...*AccessStore) http.Hand
 		logAuthReject(r, "токен не подошёл")
 		unauthorized(w, "нужен токен доступа")
 	})
+}
+
+// piiOnlyPath — что доступно коду «только ПД»: прокси сервиса ПД и ничего
+// больше. /api/health и preflight проходят раньше, в начале withAuth.
+func piiOnlyPath(path string) bool {
+	return path == "/api/pii" || strings.HasPrefix(path, "/api/pii/")
 }
 
 // logAuthReject: в журнал уходит только форма ключа (префикс и длина),
