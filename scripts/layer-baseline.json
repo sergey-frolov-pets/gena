@@ -1,0 +1,27 @@
+{
+  "note": "Нарушения слоёв, существовавшие до введения проверки. Новые запрещены; список можно сокращать.",
+  "violations": [
+    "lib->infrastructure:src/lib/agent-client.ts=>src/infrastructure/transports/history.ts",
+    "lib->infrastructure:src/lib/agent-client.ts=>src/infrastructure/transports/index.ts",
+    "lib->infrastructure:src/lib/agent-form.ts=>src/storage/types.ts",
+    "lib->infrastructure:src/lib/agent-settings-file.ts=>src/storage/backup.ts",
+    "lib->infrastructure:src/lib/connection-check.ts=>src/infrastructure/transports/client-error.ts",
+    "lib->infrastructure:src/lib/connection-check.ts=>src/infrastructure/transports/pico-connection.ts",
+    "lib->infrastructure:src/lib/connection-check.ts=>src/infrastructure/transports/pico-ws.ts",
+    "lib->infrastructure:src/lib/context-resolve.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/model-fallback.ts=>src/infrastructure/transports/client-error.ts",
+    "lib->infrastructure:src/lib/model-fallback.ts=>src/infrastructure/transports/openai.ts",
+    "lib->infrastructure:src/lib/model-fallback.ts=>src/storage/types.ts",
+    "lib->infrastructure:src/lib/model-fallback.ts=>src/storage/usage.ts",
+    "lib->infrastructure:src/lib/project-scope.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/projects.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/server-sessions.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/storage-state.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/store.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/store.ts=>src/storage/snapshot.ts",
+    "lib->infrastructure:src/lib/store.ts=>src/storage/types.ts",
+    "lib->infrastructure:src/lib/tokens/morph/service.ts=>src/storage/morph.ts",
+    "lib->infrastructure:src/lib/tokens/outgoing.ts=>src/storage/audit.ts",
+    "lib->infrastructure:src/lib/tokens/registry.ts=>src/storage/tokens.ts"
+  ]
+}

@@ -26,5 +26,9 @@ jobs:
         run: npm run typecheck
       - name: Tests
         run: npm test
+      - name: Translations
+        run: npm run i18n:report -- --strict
+      - name: Layers
+        run: npm run layers
       - name: Build
         run: npm run build

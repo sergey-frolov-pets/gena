@@ -12,7 +12,9 @@
     "test": "vitest run",
     "version:bump": "node scripts/bump-version.mjs",
     "build:release": "npm run version:bump && npm run build",
-    "i18n:report": "node scripts/i18n-report.mjs"
+    "i18n:report": "node scripts/i18n-report.mjs",
+    "layers": "node scripts/check-layers.mjs",
+    "check": "npm run typecheck && npm test && npm run i18n:report -- --strict && npm run layers"
   },
   "dependencies": {
     "idb": "^8.0.0",
