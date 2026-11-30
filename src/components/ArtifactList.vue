@@ -20,7 +20,7 @@ import {
   saveProjectLimits,
   updateArtifactMeta,
 } from "@/lib/artifacts";
-import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactStats } from "@/domain/artifact";
+import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactSource, type ArtifactStats } from "@/domain/artifact";
 import type { Project } from "@/storage/types";
 
 const props = defineProps<{
@@ -31,7 +31,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   /** Открыть диалог-источник артефакта (и подсветить сообщение). */
-  (e: "open-source", target: { sessionId?: string; messageId?: string }): void;
+  (e: "open-source", target: ArtifactSource): void;
 }>();
 
 const { t } = useLocale();
@@ -404,7 +404,7 @@ function icon(kind: string): string {
             type="button"
             class="art__icon-btn"
             :title="t('artifact.toSource')"
-            @click="emit('open-source', { sessionId: item.sessionId, messageId: item.messageId })"
+            @click="emit('open-source', { sessionId: item.sessionId, messageId: item.messageId, serverId: project.serverId })"
           >
             ↗
           </button>

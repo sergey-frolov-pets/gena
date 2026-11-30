@@ -10,6 +10,24 @@ export type ArtifactKind = "text" | "image" | "document" | "archive" | "other";
 
 export type ArtifactStorage = "local" | "server";
 
+/** Куда ведёт «к источнику»: диалог и сообщение; сервер — если локальной копии нет. */
+export interface ArtifactSource {
+  sessionId?: string;
+  messageId?: string;
+  /** id записи сервера (`servers`): по нему читается история, когда копии нет. */
+  serverId?: string;
+}
+
+/** Сообщение серверной сессии в окне «к источнику». */
+export interface SourceMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  createdAt: number;
+  /** Размышления модели — окно рисует их курсивом. */
+  thought?: boolean;
+}
+
 export interface Artifact {
   id: string;
   projectId: string;

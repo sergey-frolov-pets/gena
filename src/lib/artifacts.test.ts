@@ -12,6 +12,7 @@ import {
   saveArtifact,
   deleteArtifact,
   updateArtifactMeta,
+  sourceMessagesFor,
 } from "./artifacts";
 
 describe("artifacts: локальный проект", () => {
@@ -88,5 +89,40 @@ describe("artifacts: локальный проект", () => {
     const text = new TextDecoder().decode(bytes);
     expect(text).toContain("первый.md");
     expect(text).toContain("второй.txt");
+  });
+});
+
+describe("artifacts: окно «к источнику» для серверного диалога", () => {
+  const base = { sessionId: "s1", createdAt: 1 };
+  const msg = (id: string, role: "user" | "assistant" | "system", content: string, kind?: "text" | "thought" | "tool_calls") =>
+    ({ ...base, id, role, content, ...(kind ? { kind } : {}) });
+
+  it("убирает вызовы инструментов и пустые сообщения", () => {
+    const list = sourceMessagesFor([
+      msg("m1", "user", "привет"),
+      msg("m2", "assistant", "", "tool_calls"),
+      msg("m3", "assistant", "   "),
+      msg("m4", "assistant", "готово"),
+    ]);
+    expect(list.map((item) => item.id)).toEqual(["m1", "m4"]);
+  });
+
+  it("размышления остаются, но помечены флагом", () => {
+    const list = sourceMessagesFor([
+      msg("m1", "user", "вопрос"),
+      msg("m2", "assistant", "думаю", "thought"),
+      msg("m3", "assistant", "ответ"),
+    ]);
+    expect(list.map((item) => [item.id, item.thought])).toEqual([
+      ["m1", false],
+      ["m2", true],
+      ["m3", false],
+    ]);
+  });
+
+  it("сохраняет порядок и время", () => {
+    const list = sourceMessagesFor([msg("a", "user", "1"), msg("b", "assistant", "2")]);
+    expect(list.map((item) => item.createdAt)).toEqual([1, 1]);
+    expect(list[1].role).toBe("assistant");
   });
 });

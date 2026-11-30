@@ -17,13 +17,14 @@ import {
   putArtifact,
   putArtifactBlob,
 } from "@/storage/db";
-import { clientFor, type GenaServerClient, type ServerArtifact } from "@/lib/gena-server";
+import { clientFor, type GenaServerClient, type ServerArtifact, type ServerMessage } from "@/lib/gena-server";
 import { cleanArtifactName, extensionOf, formatBytes } from "@/domain/artifact";
 import type {
   Artifact,
   ArtifactInput,
   ArtifactLimits,
   ArtifactStats,
+  SourceMessage,
 } from "@/domain/artifact";
 import type { Message, Project, Session } from "@/storage/types";
 
@@ -411,4 +412,28 @@ export async function saveProjectLimits(
   const client = await serverClient(project);
   if (!client) throw new Error("сервер проекта не найден");
   return client.setArtifactLimits(limits);
+}
+
+/**
+ * Сообщения серверной сессии для окна «к источнику».
+ *
+ * Служебные вызовы инструментов не показываем: они занимают экран и ничего
+ * не объясняют. Размышления оставляем, но помечаем флагом — окно рисует их
+ * курсивом. Пустые сообщения (бывает у сорванных ответов) пропускаем.
+ */
+export function sourceMessagesFor(messages: ServerMessage[]): SourceMessage[] {
+  const out: SourceMessage[] = [];
+  for (const message of messages) {
+    if (message.kind === "tool_calls") continue;
+    const content = String(message.content ?? "");
+    if (!content.trim()) continue;
+    out.push({
+      id: message.id,
+      role: message.role,
+      content,
+      createdAt: message.createdAt,
+      thought: message.kind === "thought",
+    });
+  }
+  return out;
 }

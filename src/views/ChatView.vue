@@ -88,7 +88,7 @@ import {
   saveSessionSummary,
 } from "@/lib/projects";
 import { summarizeSession } from "@/lib/summary";
-import { saveMessageAsArtifact } from "@/lib/artifacts";
+import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
 import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
@@ -110,6 +110,7 @@ import {
 } from "@/lib/server-sessions";
 import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session-export";
 import type { ServerSession } from "@/lib/gena-server";
+import type { ArtifactSource, SourceMessage } from "@/domain/artifact";
 import { useLocale } from "@/i18n";
 import {
   dictationAvailable,
@@ -236,6 +237,7 @@ import {
 import ConfirmModal from "@/components/ConfirmModal.vue";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
+const SourceSessionView = defineAsyncComponent(() => import("@/components/SourceSessionView.vue"));
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
@@ -3946,18 +3948,27 @@ function downloadReply(message: Message, kind: "md" | "txt", event: MouseEvent):
 }
 
 /** Из артефакта — к диалогу-источнику и подсветке сообщения. */
-async function openArtifactSource(target: { sessionId?: string; messageId?: string }): Promise<void> {
+async function openArtifactSource(target: ArtifactSource): Promise<void> {
   projectModalOpen.value = false;
   if (!target.sessionId) return;
   const local = sessions.value.find((item) => item.id === target.sessionId);
-  if (!local) {
-    showNotice(t("artifact.sourceMissing"));
+  if (local) {
+    await openSession(local.id);
+    if (target.messageId) await highlightMessage(target.messageId);
     return;
   }
-  await openSession(local.id);
-  if (!target.messageId) return;
+  // Локальной копии нет: у артефакта серверного проекта источник живёт на сервере.
+  if (target.serverId) {
+    await openRemoteSource(target.serverId, target.sessionId, target.messageId);
+    return;
+  }
+  showNotice(t("artifact.sourceMissing"));
+}
+
+/** Скролл к сообщению и короткая подсветка — для «к источнику» и поиска. */
+async function highlightMessage(messageId: string): Promise<void> {
   await nextTick();
-  const selector = "[data-message-id=" + JSON.stringify(target.messageId) + "]";
+  const selector = "[data-message-id=" + JSON.stringify(messageId) + "]";
   const element = document.querySelector(selector) as HTMLElement | null;
   if (!element) return;
   element.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -3968,6 +3979,35 @@ async function openArtifactSource(target: { sessionId?: string; messageId?: stri
   setTimeout(() => {
     element.style.boxShadow = "";
   }, 2200);
+}
+
+/** Диалог с сервера, когда локальной копии нет: только чтение, без отправки. */
+async function openRemoteSource(
+  serverId: string,
+  sessionId: string,
+  messageId?: string,
+): Promise<void> {
+  const server = (await listServers()).find((item) => item.id === serverId);
+  if (!server) {
+    showNotice(t("artifact.sourceMissing"));
+    return;
+  }
+  sourceTargetId.value = messageId ?? "";
+  sourceTitle.value = "";
+  sourceMessages.value = [];
+  sourceError.value = "";
+  sourceLoading.value = true;
+  sourceOpen.value = true;
+  try {
+    const client = await clientFor(server);
+    const payload = await client.get(sessionId);
+    sourceTitle.value = payload.session.title || t("artifact.remoteTitle");
+    sourceMessages.value = sourceMessagesFor(payload.messages);
+  } catch (e) {
+    sourceError.value = t("artifact.remoteError", { error: describeError(e) });
+  } finally {
+    sourceLoading.value = false;
+  }
 }
 
 /** Ответ из ленты — в артефакты проекта: файл остаётся у проекта, не в загрузках. */
@@ -4649,6 +4689,13 @@ function openAllProjects(): void {
 
 /** Модалка проекта: null — создаём, иначе правим выбранный. */
 const projectModalOpen = ref(false);
+/** Окно «к источнику» для серверного диалога без локальной копии. */
+const sourceOpen = ref(false);
+const sourceLoading = ref(false);
+const sourceError = ref("");
+const sourceTitle = ref("");
+const sourceTargetId = ref("");
+const sourceMessages = ref<SourceMessage[]>([]);
 const projectEditing = ref<Project | null>(null);
 /** Проект, удаление которого ждёт подтверждения. */
 const confirmProjectDelete = ref<Project | null>(null);
@@ -5955,6 +6002,20 @@ function onRateChange(event: Event): void {
       @cancel="projectModalOpen = false"
       @remove="askProjectDelete"
       @open-source="openArtifactSource"
+    />
+
+    <SourceSessionView
+      :open="sourceOpen"
+      :title="sourceTitle"
+      :hint="t('artifact.remoteHint')"
+      :messages="sourceMessages"
+      :target-id="sourceTargetId"
+      :loading="sourceLoading"
+      :error="sourceError"
+      :loading-label="t('artifact.remoteLoading')"
+      :empty-label="t('artifact.remoteEmpty')"
+      :close-label="t('artifact.close')"
+      @close="sourceOpen = false"
     />
 
     <ConfirmModal

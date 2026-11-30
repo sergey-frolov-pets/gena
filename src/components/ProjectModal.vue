@@ -11,6 +11,7 @@ import { useLocale } from "@/i18n";
 import { projectColor } from "@/lib/project-color";
 import { PROJECT_NAME_LIMIT } from "@/lib/projects";
 import type { Project } from "@/storage/types";
+import type { ArtifactSource } from "@/domain/artifact";
 
 const props = defineProps<{
   open: boolean;
@@ -23,8 +24,9 @@ const emit = defineEmits<{
   cancel: [];
   remove: [id: string];
   /** Перейти к диалогу-источнику артефакта. */
-  openSource: [{ sessionId?: string; messageId?: string }];
+  openSource: [ArtifactSource];
 }>();
+
 
 const { t } = useLocale();
 
