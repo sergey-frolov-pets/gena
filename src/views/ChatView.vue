@@ -182,9 +182,10 @@ import {
   tokenInSession,
   TokenError,
 } from "@/lib/tokens/registry";
-import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { formatToken, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { tokenErrorKey } from "@/lib/tokens/errors";
-import { aliasByName, upsertAlias } from "@/domain/token/dialog-alias";
+import { useDialogNames } from "@/ui/composables/useDialogNames";
+import { aliasByName } from "@/domain/token/dialog-alias";
 import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { replaceSelectionWithToken, replaceTokenWithValue } from "@/lib/tokens/message-replace";
@@ -630,28 +631,13 @@ function dialogTokenLinks(): string[] {
   return links;
 }
 
-async function saveDialogAlias(name: string, source: string): Promise<void> {
-  if (tokenNameKey(name) === tokenNameKey(source)) return;
-  const id = activeSessionId.value;
-  if (!id) {
-    pendingAliases.value = upsertAlias(pendingAliases.value, name, source);
-    return;
-  }
-  await setSessionTokenAlias(id, name, source);
-}
-
-/** Имя из плашки: чужая запись справочника не переписывается. */
-async function commitDialogName(name: string, source: string): Promise<string | null> {
-  const next = name.trim();
-  if (!isValidTokenName(next)) return null;
-  const other = tokenEntryByName(next);
-  if (other && tokenNameKey(other.name) !== tokenNameKey(source)) {
-    error.value = t("tokens.error.name_duplicate");
-    return null;
-  }
-  await saveDialogAlias(next, source);
-  return next;
-}
+const { commitDialogName } = useDialogNames({
+  t,
+  error,
+  activeSessionId: () => activeSessionId.value,
+  pendingAliases,
+  setSessionTokenAlias,
+});
 
 /**
  * Выделение изменилось: показать плашку под полем.
