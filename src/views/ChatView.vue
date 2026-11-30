@@ -47,6 +47,7 @@ import {
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
+import { useTokensPanel } from "@/ui/composables/useTokensPanel";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
@@ -179,9 +180,7 @@ import {
   tokenEntries,
   tokenEntryByName,
   tokenInSession,
-  tokensLoaded,
   TokenError,
-  type TokenEntry,
 } from "@/lib/tokens/registry";
 import { formatToken, isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { aliasByName, upsertAlias } from "@/domain/token/dialog-alias";
@@ -217,7 +216,7 @@ import {
 } from "@/lib/tokens/display";
 import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
-import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
+import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
 import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
 import { findOfferSpans } from "@/domain/token/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
@@ -228,9 +227,7 @@ import { classifyFailure } from "@/domain/turn/failure";
 import { insertTokenAt } from "@/domain/token/insert";
 import {
   applyTokenPick,
-  filterTokenNames,
   findTokenTrigger,
-  type TokenTrigger,
 } from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
@@ -318,10 +315,43 @@ function isTokenSession(session?: Session | null): boolean {
   return tokenModeActive(session, pendingTokenMode.value);
 }
 
-/** Справочник нужен движку подстановки: читаем его до первого решения. */
-async function ensureTokens(): Promise<void> {
-  if (tokensLoaded.value) return;
-  await loadTokens().catch(() => undefined);
+const {
+  ensureTokens,
+  tokenLockOpen,
+  tokenLockText,
+  toggleTokenMode,
+  tokenSheetOpen,
+  tokenPickOpen,
+  tokenNames,
+  tokenTrigger,
+  tokenPickNames,
+  tokenPickVisible,
+  toggleTokenPick,
+  leaveTokenMode,
+  openDictionary,
+  openTokensTab,
+  pendingSessionTokenIds,
+  noteSessionToken,
+} = useTokensPanel({
+  t,
+  busy: () => busy.value,
+  error,
+  activeSession: () => activeSession.value,
+  activeSessionId: () => activeSessionId.value,
+  isTokenSession,
+  agentTokenOnly: () => agentTokenOnly.value,
+  pendingTokenMode,
+  showNotice,
+  dialogTokenLinks,
+  setSessionTokenMode,
+  loadMessages,
+  emitOpenTokens: () => emit("open-tokens"),
+});
+
+/** Привязка нового токена: к открытому диалогу либо пометка «общий». */
+function scopeForNewToken(shared: boolean): { sessionId?: string; shared: boolean } {
+  const sessionId = activeSessionId.value ?? undefined;
+  return sessionId ? { sessionId, shared } : { shared };
 }
 
 /** Текст для истории: в защищённом режиме значения записываются токенами. */
@@ -376,110 +406,6 @@ function markedContent(text: string, messageId: string): string {
     offers,
     isAutoToken,
   );
-}
-
-/**
- * Перевести диалог в защищённый режим или вернуть к обычному тексту.
- *
- * Работает и на экране «Новый диалог»: записи ещё нет — включаем намерение,
- * оно применится к сессии при первой отправке. Пустой справочник не помеха:
- * первый токен человек как раз и делает из выделения в поле ввода.
- */
-/** Переключение уже идёт: второй клик не должен запускать его заново. */
-const tokenSwitching = ref(false);
-
-/** Объяснение, почему защиту этого диалога снять нельзя. */
-const tokenLockOpen = ref(false);
-/** Причина замка: подключение агента сильнее локальных связей диалога. */
-const tokenLockReason = ref<"agent" | "links" | null>(null);
-const tokenLockText = computed(() =>
-  t(tokenLockReason.value === "agent" ? "chat.tokenModeAgentLocked" : "chat.tokenModeLocked"),
-);
-
-async function toggleTokenMode(): Promise<void> {
-  if (busy.value || tokenSwitching.value) return;
-  error.value = "";
-  tokenSheetOpen.value = false;
-  const session = activeSession.value;
-  const next = !isTokenSession(session);
-  tokenSwitching.value = true;
-  try {
-    // Снятие защиты смотрит только этот диалог: чужой справочник не мешает,
-    // пока здесь нет ни одной связи «значение — токен».
-    if (!next) {
-      await ensureTokens();
-      // Замок подключения сильнее локальных связей: если агент требует
-      // защиту, объясняем именно его, а не пары «значение — токен».
-      const reason = tokenModeLockReason(dialogTokenLinks(), agentTokenOnly.value);
-      if (reason) {
-        tokenLockReason.value = reason;
-        tokenLockOpen.value = true;
-        return;
-      }
-    }
-    const tokensReady = ensureTokens();
-    const noticeFor = () =>
-      showNotice(
-        next
-          ? t(tokenEntries.value.length > 0 ? "chat.tokenModeOn" : "chat.tokenModeNoEntries")
-          : t("chat.tokenModeOff"),
-      );
-    if (!session) {
-      pendingTokenMode.value = next;
-      await tokensReady;
-      noticeFor();
-      return;
-    }
-    const switching = setSessionTokenMode(session.id, next);
-    await tokensReady;
-    const result = await switching;
-    noticeFor();
-    // История переписана — перечитываем, чтобы лента совпала с базой.
-    if (result.rewritten > 0) await loadMessages(session.id);
-  } catch (e) {
-    error.value = describeError(e, t);
-  } finally {
-    tokenSwitching.value = false;
-  }
-}
-
-/** Выезжающая таблица соответствий «токен ↔ значение» — главный экран режима. */
-const tokenSheetOpen = ref(false);
-
-/** Панель «Вставить токен»: имена из справочника. */
-const tokenPickOpen = ref(false);
-const tokenNames = computed(() =>
-  tokenEntries.value.map((item) => item.name).sort((a, b) => a.localeCompare(b, "ru")),
-);
-
-/** Открытый фрагмент `⟦…` перед кареткой: подсказка по мере набора. */
-const tokenTrigger = ref<TokenTrigger | null>(null);
-
-/** Имена в панели подсказки: от триггера — отфильтрованные, от кнопки — все. */
-const tokenPickNames = computed(() => {
-  const trigger = tokenTrigger.value;
-  if (trigger) {
-    return isTokenSession(activeSession.value) ? filterTokenNames(tokenNames.value, trigger.query) : [];
-  }
-  return tokenPickOpen.value ? tokenNames.value : [];
-});
-
-const tokenPickVisible = computed(
-  () => tokenPickNames.value.length > 0 && (tokenTrigger.value !== null || tokenPickOpen.value),
-);
-
-function toggleTokenPick(): void {
-  if (tokenEntries.value.length === 0) {
-    tokenPickOpen.value = false;
-    tokenSheetOpen.value = true;
-    return;
-  }
-  tokenPickOpen.value = !tokenPickOpen.value;
-}
-
-async function leaveTokenMode(): Promise<void> {
-  tokenPickOpen.value = false;
-  await toggleTokenMode();
 }
 
 /** Вставить канон `⟦имя⟧` в позицию курсора и вернуть фокус в поле. */
@@ -549,17 +475,6 @@ function onComposerInput(event: Event): void {
   if (selectionRange.value || hasComposerSelection()) onComposerSelectSoon();
 }
 
-/** Открыть выезжающую таблицу соответствий прямо в чате. */
-function openDictionary(): void {
-  tokenPickOpen.value = false;
-  tokenSheetOpen.value = true;
-}
-
-/** Полный справочник — перенос файлом и морфологический словарь (дополнение). */
-function openTokensTab(): void {
-  emit("open-tokens");
-}
-
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
 
 /** Коды ошибок справочника → ключи текстов. */
@@ -581,24 +496,6 @@ function describeTokenError(code: string): string {
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
-/**
- * Токены, созданные на ещё не сохранённом диалоге. После первой отправки
- * привязываются к новой сессии и больше не светятся в чужих.
- */
-const pendingSessionTokenIds = ref<string[]>([]);
-
-/** Привязка нового токена: к открытому диалогу либо пометка «общий». */
-function scopeForNewToken(shared: boolean): { sessionId?: string; shared: boolean } {
-  const sessionId = activeSessionId.value ?? undefined;
-  return sessionId ? { sessionId, shared } : { shared };
-}
-
-/** Токен с пустого диалога держим, пока диалог не сохранится. */
-function noteSessionToken(entry: TokenEntry): void {
-  if (entry.shared || entry.sessionId || activeSessionId.value) return;
-  if (pendingSessionTokenIds.value.includes(entry.id)) return;
-  pendingSessionTokenIds.value = [...pendingSessionTokenIds.value, entry.id];
-}
 /**
  * В поле реально что-то выделено.
  *
