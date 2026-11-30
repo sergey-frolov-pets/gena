@@ -90,6 +90,7 @@ import {
 import { summarizeSession } from "@/lib/summary";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
+import { emptyProjectLabel } from "@/lib/empty-project";
 import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
 import { cancelAgentTurn } from "@/lib/agent-client";
 import { describeError } from "@/lib/errors";
@@ -4821,6 +4822,9 @@ const headerProjects = ref<Project[]>([]);
 const headerCounts = ref<Record<string, number>>({});
 const headerLoose = ref(0);
 
+/** Подпись пустого диалога: проект и его цвет, если диалог входит в проект. */
+const emptyProject = computed(() => emptyProjectLabel(headerProjects.value, activeSession.value));
+
 async function refreshHeaderProjects(): Promise<void> {
   const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
   headerProjects.value = projects;
@@ -5491,6 +5495,14 @@ function onRateChange(event: Event): void {
           v-if="messages.length === 0 && !liveTyping && !liveStreaming"
           class="chat-panel__empty"
         >
+          <p v-if="emptyProject" class="chat-panel__empty-project">
+            <span
+              class="chat-panel__empty-dot"
+              :style="{ background: emptyProject.color }"
+              aria-hidden="true"
+            ></span>
+            <span>{{ t("project.title") }} «{{ emptyProject.name }}»</span>
+          </p>
           <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
           <p class="chat-panel__empty-title">{{ t("chat.starters.title") }}</p>
           <div class="chat-panel__starters">
@@ -6783,6 +6795,26 @@ function onRateChange(event: Event): void {
   margin: 0;
   color: var(--muted);
   font-size: 0.84rem;
+}
+
+/* Диалог проекта пустой: цветная метка проекта и его имя над «Сообщений пока нет». */
+.chat-panel__empty-project {
+  margin: 0 0 2px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__empty-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 
 .chat-panel__empty-title {
