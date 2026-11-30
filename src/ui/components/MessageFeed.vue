@@ -74,6 +74,7 @@ const emit = defineEmits<{
   (e: "copy", id: string, text: string): void;
   (e: "speak", id: string, text: string): void;
   (e: "download", message: Message, kind: "md" | "txt", event: MouseEvent): void;
+  (e: "artifact", message: Message): void;
   (e: "regenerate", message: Message): void;
   (e: "open-attachment", attachment: MessageAttachment): void;
   (e: "save-attachment", attachment: MessageAttachment): void;
@@ -124,6 +125,7 @@ const emit = defineEmits<{
         @copy="emit('copy', entry.message.id, displayContent(entry.message.content, entry.message.id))"
         @speak="emit('speak', entry.message.id, spokenContent(entry.message.content, entry.message.id))"
         @download="(kind, event) => emit('download', entry.message, kind, event)"
+        @artifact="emit('artifact', entry.message)"
         @regenerate="emit('regenerate', entry.message)"
         @open-attachment="emit('open-attachment', $event)"
         @save-attachment="emit('save-attachment', $event)"

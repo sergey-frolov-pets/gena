@@ -16,6 +16,8 @@
  *                                              — число подстановок (без содержимого)
  *   servers  (keyPath id)                       — серверы Gena: адрес и токен
  *   projects (keyPath id, index by-updated)     — проекты: группы сессий + саммари
+ *   artifacts (keyPath id, index by-project)    — артефакты проекта: описания
+ *   artifactBlobs (keyPath id)                  — содержимое артефактов (Blob)
  *
  * Все функции тонкие; бизнес-логика (шифрование, бэкап, очистка) — выше.
  * Схема описана ступенями в `migrations/vN.ts`: каждая добавляет сторы и
@@ -39,6 +41,7 @@ import {
   type UsageRecord,
 } from "./types";
 import type { QueuedRecord } from "./queue";
+import type { Artifact, ArtifactBlobRecord } from "@/domain/artifact";
 
 const DB_NAME = "gena";
 
@@ -59,6 +62,18 @@ export interface GenaDB extends DBSchema {
     indexes: {
       "by-updated": number;
     };
+  };
+  artifacts: {
+    key: string;
+    value: Artifact;
+    indexes: {
+      "by-project": string;
+    };
+  };
+  /** Содержимое артефакта отдельно: список не тянет мегабайты. */
+  artifactBlobs: {
+    key: string;
+    value: ArtifactBlobRecord;
   };
   sessions: {
     key: string;
@@ -292,6 +307,60 @@ export async function listProjects(): Promise<Project[]> {
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("projects", id);
+}
+
+// ---------- Артефакты проекта ----------
+
+export async function putArtifact(artifact: Artifact): Promise<void> {
+  const db = await getDb();
+  await db.put("artifacts", cloneForDb(artifact));
+}
+
+export async function getArtifactRecord(id: string): Promise<Artifact | undefined> {
+  const db = await getDb();
+  return db.get("artifacts", id);
+}
+
+/** Артефакты проекта, свежие сверху. */
+export async function listArtifactsByProject(projectId: string): Promise<Artifact[]> {
+  const db = await getDb();
+  const all = await db.getAllFromIndex("artifacts", "by-project", projectId);
+  return all.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function deleteArtifactRecord(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("artifacts", id);
+}
+
+/** Blob не проходит через JSON: кладём как есть, IndexedDB клонирует сам. */
+export async function putArtifactBlob(record: ArtifactBlobRecord): Promise<void> {
+  const db = await getDb();
+  await db.put("artifactBlobs", record);
+}
+
+export async function getArtifactBlob(id: string): Promise<Blob | undefined> {
+  const db = await getDb();
+  const record = await db.get("artifactBlobs", id);
+  return record?.blob;
+}
+
+export async function deleteArtifactBlob(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("artifactBlobs", id);
+}
+
+/** Удалить артефакты проекта вместе с содержимым. */
+export async function deleteArtifactsByProject(projectId: string): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(["artifacts", "artifactBlobs"], "readwrite");
+  const store = tx.objectStore("artifacts");
+  const keys = await store.index("by-project").getAllKeys(projectId);
+  for (const key of keys) {
+    await store.delete(key);
+    await tx.objectStore("artifactBlobs").delete(key);
+  }
+  await tx.done;
 }
 
 // ---------- Messages ----------

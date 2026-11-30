@@ -59,6 +59,8 @@ const emit = defineEmits<{
   download: [kind: "md" | "txt", event: MouseEvent];
   /** Запросить повтор ответа. */
   regenerate: [];
+  /** Сохранить сообщение в артефакты проекта. */
+  artifact: [];
   /** Открыть вложение (лайтбокс или документ). */
   openAttachment: [attachment: MessageAttachment];
   /** Скачать вложение (картинку или документ) из ленты. */
@@ -187,6 +189,19 @@ const canExport = computed(
         @click="emit('download', 'txt', $event)"
       >
         TXT
+      </button>
+      <button
+        v-if="text"
+        type="button"
+        class="chat-panel__action"
+        v-tip="t('chat.saveArtifact')"
+        :aria-label="t('chat.saveArtifact')"
+        @click="emit('artifact')"
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 4h10l4 4v12H5z" />
+          <path d="M9 13h6M9 17h6M9 9h3" />
+        </svg>
       </button>
       <button
         v-if="canRegenerate"

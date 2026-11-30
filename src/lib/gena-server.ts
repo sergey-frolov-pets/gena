@@ -97,6 +97,44 @@ export interface ServerProject {
   messageCount?: number;
 }
 
+/** Артефакт проекта на сервере. */
+export interface ServerArtifact {
+  id: string;
+  projectId: string;
+  sessionId?: string;
+  messageId?: string;
+  origin?: "message" | "agent" | "upload";
+  name: string;
+  kind?: "text" | "image" | "document" | "archive" | "other";
+  mime?: string;
+  bytes: number;
+  sha256?: string;
+  version: number;
+  note?: string;
+  pinned?: boolean;
+  author?: string;
+  createdAt: number;
+}
+
+export interface ServerArtifactLimits {
+  maxFileBytes: number;
+  maxPerProject: number;
+  maxTotalBytes: number;
+}
+
+export interface ServerArtifactStats {
+  projectCount: number;
+  projectBytes: number;
+  totalCount: number;
+  totalBytes: number;
+}
+
+export interface ServerArtifactList {
+  items: ServerArtifact[];
+  stats: ServerArtifactStats;
+  limits: ServerArtifactLimits;
+}
+
 export interface ServerMessage {
   id: string;
   sessionId?: string;
@@ -388,6 +426,96 @@ export class GenaServerClient {
     return request<{ ok: boolean }>(this.url, this.token, this.path("/api/projects", id), {
       method: "DELETE",
     });
+  }
+
+  // ---------- Артефакты проекта ----------
+
+  listArtifacts(projectId: string): Promise<ServerArtifactList> {
+    return request<ServerArtifactList>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/artifacts",
+    );
+  }
+
+  putArtifact(
+    projectId: string,
+    body: {
+      name: string;
+      /** Содержимое в base64: JSON, без multipart. */
+      data: string;
+      mime?: string;
+      kind?: string;
+      sessionId?: string;
+      messageId?: string;
+      origin?: string;
+      note?: string;
+      pinned?: boolean;
+    },
+  ): Promise<ServerArtifact> {
+    return request<ServerArtifact>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/artifacts",
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  }
+
+  patchArtifact(
+    projectId: string,
+    id: string,
+    body: { name?: string; note?: string; pinned?: boolean },
+  ): Promise<ServerArtifact> {
+    return request<ServerArtifact>(
+      this.url,
+      this.token,
+      this.artifactPath(projectId, id),
+      { method: "PATCH", body: JSON.stringify(body) },
+    );
+  }
+
+  removeArtifact(projectId: string, id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      this.url,
+      this.token,
+      this.artifactPath(projectId, id),
+      { method: "DELETE" },
+    );
+  }
+
+  /** Содержимое артефакта: бинарный ответ, поэтому мимо JSON-хелпера. */
+  async fetchArtifact(projectId: string, id: string): Promise<Blob> {
+    const headers = new Headers();
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    const response = await fetch(this.url + this.artifactPath(projectId, id), { headers });
+    if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
+    return response.blob();
+  }
+
+  /** Zip выбранных артефактов (пусто — всех). */
+  async fetchArtifactZip(projectId: string, ids: string[] = []): Promise<Blob> {
+    const headers = new Headers();
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    let path = this.path("/api/projects", projectId) + "/artifacts.zip";
+    if (ids.length > 0) path += "?ids=" + encodeURIComponent(ids.join(","));
+    const response = await fetch(this.url + path, { headers });
+    if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
+    return response.blob();
+  }
+
+  getArtifactLimits(): Promise<ServerArtifactLimits> {
+    return request<ServerArtifactLimits>(this.url, this.token, "/api/artifacts/limits");
+  }
+
+  setArtifactLimits(limits: ServerArtifactLimits): Promise<ServerArtifactLimits> {
+    return request<ServerArtifactLimits>(this.url, this.token, "/api/artifacts/limits", {
+      method: "PATCH",
+      body: JSON.stringify(limits),
+    });
+  }
+
+  private artifactPath(projectId: string, id: string): string {
+    return this.path("/api/projects", projectId) + "/artifacts/" + encodeURIComponent(id);
   }
 
   /** Саммари сессии: текст считает клиент, сервер хранит и проверяет ревизию. */

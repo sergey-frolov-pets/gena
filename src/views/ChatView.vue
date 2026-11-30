@@ -88,6 +88,7 @@ import {
   saveSessionSummary,
 } from "@/lib/projects";
 import { summarizeSession } from "@/lib/summary";
+import { saveMessageAsArtifact } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
 import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
@@ -3944,6 +3945,28 @@ function downloadReply(message: Message, kind: "md" | "txt", event: MouseEvent):
   downloadBlob(`reply.${kind}`, new Blob([text], { type: `${type};charset=utf-8` }));
 }
 
+/** Ответ из ленты — в артефакты проекта: файл остаётся у проекта, не в загрузках. */
+async function saveReplyArtifact(message: Message): Promise<void> {
+  const session = activeSession.value;
+  if (!session) return;
+  if (!session.projectId) {
+    showNotice(t("chat.saveArtifactNoProject"));
+    return;
+  }
+  try {
+    const projects = await listProjects();
+    const project = projects.find((item) => item.id === session.projectId);
+    if (!project) {
+      showNotice(t("chat.saveArtifactNoProject"));
+      return;
+    }
+    await saveMessageAsArtifact(project, session, message);
+    showNotice(t("chat.saveArtifactDone"), 4000);
+  } catch (error) {
+    showNotice(describeError(error));
+  }
+}
+
 function copyFallback(text: string): void {
   const area = document.createElement("textarea");
   area.value = text;
@@ -5148,6 +5171,7 @@ function onRateChange(event: Event): void {
           @copy="copyText"
           @speak="toggleSpeech"
           @download="downloadReply"
+          @artifact="saveReplyArtifact"
           @regenerate="regenerate"
           @open-attachment="openAttachment"
           @save-attachment="downloadAttachment"

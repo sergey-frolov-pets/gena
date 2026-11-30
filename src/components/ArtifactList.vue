@@ -1,0 +1,640 @@
+<script setup lang="ts">
+/**
+ * Артефакты проекта: список файлов, поиск, фильтр по типу, загрузка,
+ * скачивание и ZIP, закрепление и удаление.
+ *
+ * Где хранится файл — решает проект: у серверного проекта артефакты общие
+ * (сервер), у локального — в этом браузере. Компонент показывает источник
+ * бейджем и не смешивает правила: всё это делает `lib/artifacts`.
+ */
+import { computed, onMounted, ref } from "vue";
+import { useLocale } from "@/i18n";
+import {
+  deleteArtifact,
+  downloadArtifact,
+  downloadArtifactsZip,
+  listProjectArtifacts,
+  readArtifact,
+  saveArtifact,
+  updateArtifactMeta,
+} from "@/lib/artifacts";
+import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactStats } from "@/domain/artifact";
+import type { Project } from "@/storage/types";
+
+const props = defineProps<{
+  project: Project;
+  /** Есть право записи в проект: владелец или гость с полным доступом. */
+  canManage?: boolean;
+}>();
+
+const { t } = useLocale();
+
+const items = ref<Artifact[]>([]);
+const limits = ref<ArtifactLimits>();
+const stats = ref<ArtifactStats>();
+const loading = ref(false);
+const error = ref("");
+const uploadError = ref("");
+const search = ref("");
+const kindFilter = ref<"all" | ArtifactKind>("all");
+const selected = ref<string[]>([]);
+const busyId = ref("");
+const preview = ref<{ id: string; kind: "text" | "image"; text?: string; url?: string } | null>(null);
+const fileInput = ref<HTMLInputElement | null>(null);
+
+const KINDS: ("all" | ArtifactKind)[] = ["all", "text", "document", "image", "archive", "other"];
+
+const filtered = computed(() => {
+  const query = search.value.trim().toLowerCase();
+  return items.value.filter((item) => {
+    if (kindFilter.value !== "all" && (item.kind ?? artifactKind(undefined, item.mime, item.name)) !== kindFilter.value) {
+      return false;
+    }
+    if (!query) return true;
+    return item.name.toLowerCase().includes(query) || (item.note ?? "").toLowerCase().includes(query);
+  });
+});
+
+const counts = computed(() => {
+  const map: Record<string, number> = {};
+  for (const item of items.value) {
+    const kind = item.kind ?? artifactKind(undefined, item.mime, item.name);
+    map[kind] = (map[kind] ?? 0) + 1;
+  }
+  return map;
+});
+
+const limitsText = computed(() => {
+  if (!limits.value) return "";
+  return `${formatBytes(limits.value.maxFileBytes)} / ${limits.value.maxPerProject} файлов`;
+});
+
+const allSelected = computed(
+  () => filtered.value.length > 0 && filtered.value.every((item) => selected.value.includes(item.id)),
+);
+
+async function reload(): Promise<void> {
+  loading.value = true;
+  error.value = "";
+  try {
+    const answer = await listProjectArtifacts(props.project);
+    items.value = answer.items;
+    limits.value = answer.limits;
+    stats.value = answer.stats;
+    if (answer.error) error.value = t("artifact.error", { error: answer.error });
+    selected.value = selected.value.filter((id) => answer.items.some((item) => item.id === id));
+  } catch (e) {
+    error.value = t("artifact.error", { error: e instanceof Error ? e.message : String(e) });
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(reload);
+
+function toggleSelect(id: string): void {
+  selected.value = selected.value.includes(id)
+    ? selected.value.filter((value) => value !== id)
+    : [...selected.value, id];
+}
+
+function toggleAll(): void {
+  selected.value = allSelected.value ? [] : filtered.value.map((item) => item.id);
+}
+
+function openUpload(): void {
+  uploadError.value = "";
+  fileInput.value?.click();
+}
+
+async function onFiles(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  if (files.length === 0) return;
+  uploadError.value = "";
+  for (const file of files) {
+    if (limits.value && file.size > limits.value.maxFileBytes) {
+      uploadError.value = t("artifact.tooBig", { size: formatBytes(limits.value.maxFileBytes) });
+      continue;
+    }
+    busyId.value = "upload";
+    try {
+      await saveArtifact(props.project, {
+        name: file.name,
+        blob: file,
+        mime: file.type,
+        origin: "upload",
+      });
+    } catch (e) {
+      uploadError.value = e instanceof Error ? e.message : String(e);
+    } finally {
+      busyId.value = "";
+    }
+  }
+  await reload();
+}
+
+async function download(item: Artifact): Promise<void> {
+  busyId.value = item.id;
+  try {
+    await downloadArtifact(props.project, item);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function downloadZip(): Promise<void> {
+  const list = selected.value.length > 0
+    ? items.value.filter((item) => selected.value.includes(item.id))
+    : filtered.value;
+  if (list.length === 0) return;
+  busyId.value = "zip";
+  try {
+    await downloadArtifactsZip(props.project, list);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function remove(item: Artifact): Promise<void> {
+  if (typeof window !== "undefined" && !window.confirm(t("artifact.confirmDelete", { name: item.name }))) {
+    return;
+  }
+  busyId.value = item.id;
+  try {
+    await deleteArtifact(props.project, item);
+    if (preview.value?.id === item.id) closePreview();
+    await reload();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function togglePin(item: Artifact): Promise<void> {
+  busyId.value = item.id;
+  try {
+    const next = await updateArtifactMeta(props.project, item, { pinned: !item.pinned });
+    items.value = items.value.map((value) => (value.id === next.id ? next : value));
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busyId.value = "";
+  }
+}
+
+function closePreview(): void {
+  if (preview.value?.url) URL.revokeObjectURL(preview.value.url);
+  preview.value = null;
+}
+
+async function showPreview(item: Artifact): Promise<void> {
+  if (preview.value?.id === item.id) {
+    closePreview();
+    return;
+  }
+  busyId.value = item.id;
+  try {
+    const blob = await readArtifact(props.project, item);
+    const kind = artifactKind(item.kind, item.mime ?? blob.type, item.name);
+    closePreview();
+    if (kind === "image") {
+      preview.value = { id: item.id, kind: "image", url: URL.createObjectURL(blob) };
+    } else if (kind === "text") {
+      preview.value = { id: item.id, kind: "text", text: await blob.text() };
+    } else {
+      await download(item);
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    busyId.value = "";
+  }
+}
+
+function kindLabel(kind: string): string {
+  return t(("artifact." + kind) as never);
+}
+
+function icon(kind: string): string {
+  switch (kind) {
+    case "image":
+      return "🖼";
+    case "document":
+      return "📄";
+    case "text":
+      return "📝";
+    case "archive":
+      return "📦";
+    default:
+      return "📎";
+  }
+}
+</script>
+
+<template>
+  <section class="art">
+    <div class="art__bar">
+      <input
+        v-model="search"
+        type="search"
+        class="art__search"
+        :placeholder="t('artifact.search')"
+        :aria-label="t('artifact.search')"
+      />
+      <button
+        v-if="canManage"
+        type="button"
+        class="art__btn is-primary"
+        :disabled="busyId === 'upload'"
+        @click="openUpload"
+      >
+        {{ t("artifact.upload") }}
+      </button>
+      <input ref="fileInput" type="file" multiple hidden @change="onFiles" />
+    </div>
+
+    <div class="art__chips" role="group" :aria-label="t('artifact.all')">
+      <button
+        v-for="kind in KINDS"
+        :key="kind"
+        type="button"
+        class="art__chip"
+        :class="{ 'is-on': kindFilter === kind }"
+        @click="kindFilter = kind"
+      >
+        {{ kind === "all" ? t("artifact.all") : kindLabel(kind) }}
+        <span v-if="kind !== 'all' && counts[kind]" class="art__chip-count">{{ counts[kind] }}</span>
+      </button>
+    </div>
+
+    <div class="art__tools">
+      <label v-if="filtered.length" class="art__check">
+        <input type="checkbox" :checked="allSelected" @change="toggleAll" />
+        <span>{{ selected.length ? t("artifact.selected", { n: selected.length }) : t("artifact.all") }}</span>
+      </label>
+      <span class="art__spacer"></span>
+      <span v-if="limitsText" class="art__limits">{{ t("artifact.limits", { text: limitsText }) }}</span>
+      <button
+        type="button"
+        class="art__btn"
+        :disabled="busyId === 'zip' || filtered.length === 0"
+        @click="downloadZip"
+      >
+        {{ t("artifact.zip") }}
+      </button>
+    </div>
+
+    <p v-if="error" class="art__error">{{ error }}</p>
+    <p v-if="uploadError" class="art__error">{{ uploadError }}</p>
+    <p v-if="loading" class="art__muted">{{ t("artifact.loading") }}</p>
+    <p v-else-if="filtered.length === 0" class="art__muted">{{ t("artifact.empty") }}</p>
+
+    <ul v-else class="art__list">
+      <li v-for="item in filtered" :key="item.id" class="art__item">
+        <input
+          type="checkbox"
+          class="art__pick"
+          :checked="selected.includes(item.id)"
+          :aria-label="item.name"
+          @change="toggleSelect(item.id)"
+        />
+        <button type="button" class="art__open" :title="item.name" @click="showPreview(item)">
+          <span class="art__icon" aria-hidden="true">{{ icon(item.kind ?? artifactKind(undefined, item.mime, item.name)) }}</span>
+          <span class="art__name">
+            {{ item.name }}
+            <span v-if="item.version > 1" class="art__version">{{ t("artifact.version", { n: item.version }) }}</span>
+          </span>
+          <span class="art__meta">
+            {{ formatBytes(item.bytes) }}
+            <span v-if="item.storage" class="art__badge" :class="'is-' + item.storage">
+              {{ item.storage === "server" ? t("artifact.server") : t("artifact.local") }}
+            </span>
+            <span v-if="item.pinned" class="art__badge is-pin">★</span>
+          </span>
+          <span v-if="item.note" class="art__note">{{ item.note }}</span>
+        </button>
+        <div class="art__actions">
+          <button type="button" class="art__icon-btn" :title="t('artifact.download')" :disabled="busyId === item.id" @click="download(item)">
+            ↓
+          </button>
+          <button
+            v-if="canManage"
+            type="button"
+            class="art__icon-btn"
+            :title="item.pinned ? t('artifact.unpin') : t('artifact.pin')"
+            :disabled="busyId === item.id"
+            @click="togglePin(item)"
+          >
+            ★
+          </button>
+          <button
+            v-if="canManage"
+            type="button"
+            class="art__icon-btn is-danger"
+            :title="t('artifact.delete')"
+            :disabled="busyId === item.id"
+            @click="remove(item)"
+          >
+            ×
+          </button>
+        </div>
+      </li>
+    </ul>
+
+    <div v-if="preview" class="art__preview">
+      <div class="art__preview-head">
+        <span>{{ t("artifact.preview") }}</span>
+        <button type="button" class="art__icon-btn" :aria-label="t('artifact.close')" @click="closePreview">×</button>
+      </div>
+      <img v-if="preview.kind === 'image' && preview.url" :src="preview.url" alt="" class="art__image" />
+      <pre v-else-if="preview.text !== undefined" class="art__text">{{ preview.text }}</pre>
+    </div>
+
+    <p v-if="stats" class="art__muted">
+      {{ t("artifact.stats", { count: stats.projectCount, size: formatBytes(stats.projectBytes) }) }}
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.art {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+}
+
+.art__bar {
+  display: flex;
+  gap: 8px;
+}
+
+.art__search {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.art__search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.art__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.art__chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.art__chip.is-on {
+  border-color: var(--accent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.art__chip-count {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.art__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.art__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.art__spacer {
+  flex: 1;
+}
+
+.art__limits {
+  font-variant-numeric: tabular-nums;
+}
+
+.art__btn {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.art__btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.art__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.art__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.art__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+
+.art__item:hover {
+  border-color: var(--border);
+  background: var(--panel-2);
+}
+
+.art__pick {
+  flex: none;
+}
+
+.art__open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    "icon name meta"
+    "icon note note";
+  gap: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.art__icon {
+  grid-area: icon;
+  font-size: 1rem;
+}
+
+.art__name {
+  grid-area: name;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
+
+.art__version {
+  margin-left: 6px;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.art__meta {
+  grid-area: meta;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.art__badge {
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  font-size: 0.66rem;
+}
+
+.art__badge.is-server {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+.art__badge.is-pin {
+  color: var(--accent);
+}
+
+.art__note {
+  grid-area: note;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.art__actions {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+}
+
+.art__icon-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.art__icon-btn:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.art__icon-btn.is-danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.art__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.art__muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.art__preview {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.art__preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.art__image {
+  display: block;
+  max-width: 100%;
+  max-height: 40vh;
+  margin: 8px auto;
+}
+
+.art__text {
+  margin: 0;
+  padding: 10px;
+  max-height: 40vh;
+  overflow: auto;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+</style>
