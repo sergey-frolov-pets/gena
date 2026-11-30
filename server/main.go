@@ -116,6 +116,13 @@ func main() {
 	} else {
 		log.Printf("push выключен: нет ключей VAPID (флаг -vapid-file или GENA_VAPID_PUBLIC/GENA_VAPID_PRIVATE)")
 	}
+	// Напоминания о сроке кодов доступа: за сутки и в момент истечения.
+	reminder, reminderErr := NewAccessReminder(access, pushStore, pusher, *dataDir)
+	if reminderErr != nil {
+		log.Printf("напоминания о сроке доступа выключены: %v", reminderErr)
+	} else {
+		reminder.Start()
+	}
 
 	api := &API{
 		store:       store,
