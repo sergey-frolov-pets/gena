@@ -38,7 +38,6 @@ import {
 import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
 import { collectTags } from "@/lib/session-tags";
-import { clampShiftX } from "@/lib/popover-clamp";
 import { composerButtonsSignature } from "@/lib/composerLayout";
 import {
   COMPOSER_MANUAL_MAX,
@@ -53,6 +52,8 @@ import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
 import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
 import { useChatPick } from "@/ui/composables/useChatPick";
+import { useFeedSelection } from "@/ui/composables/useFeedSelection";
+import { useExport } from "@/ui/composables/useExport";
 import { useFieldPick } from "@/ui/composables/useFieldPick";
 import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
@@ -107,7 +108,6 @@ import {
   serverSyncError,
   setSessionContinuation,
 } from "@/lib/server-sessions";
-import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session-export";
 import type { ServerSession } from "@/lib/gena-server";
 import { useLocale } from "@/i18n";
 import {
@@ -189,7 +189,6 @@ import { useMessageContent } from "@/ui/composables/useMessageContent";
 import { aliasByName } from "@/domain/token/dialog-alias";
 import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
-import { replaceSelectionWithToken, replaceTokenWithValue } from "@/lib/tokens/message-replace";
 import {
   applyForms,
   assignForms,
@@ -837,178 +836,6 @@ function onDocSelectionChange(): void {
   onFeedSelectSoon();
 }
 
-/* ── Выделение в ленте: токен из текста сообщения ─────────────────────── */
-
-/**
- * Выделенный фрагмент сообщения ленты.
- *
- * Плашка под полем ввода живёт только в открытом поле, а на телефоне человек
- * часто выделяет значение прямо в ответе агента. Поэтому у ленты своя плашка:
- * известное значение — заменить в этом сообщении, новое — записать в справочник.
- */
-const feedSelection = ref<{ messageId: string; text: string } | null>(null);
-/** Имя нового токена для фрагмента из ленты. */
-const feedName = ref("");
-/** Новый токен из ленты — общий для всех диалогов. */
-const feedShared = ref(false);
-
-/** Запись справочника, совпадающая с выделением в ленте. */
-const feedMatch = computed(() => {
-  const picked = feedSelection.value;
-  if (!picked) return null;
-  return findSelectionEntry(picked.text, declinedEntries.value);
-});
-
-/** Выделен ровно канонический токен — заменять в сообщении нечего. */
-const feedAlreadyToken = computed(() => {
-  const picked = feedSelection.value;
-  const match = feedMatch.value;
-  if (!picked || !match) return false;
-  return picked.text.trim() === formatToken(match.name);
-});
-
-/**
- * Плашка ленты.
- *
- * Жёлтое значение с одним вхождением закрывает облачко — панель «заменить»
- * для него не нужна. Несколько вхождений — панель замены без переименования.
- * Выделенный токен — панель добавления, в ней можно задать имя диалога.
- */
-const feedPanel = computed(() => {
-  const picked = feedSelection.value;
-  if (!picked || !isTokenSession(activeSession.value)) return false;
-  if (feedAlreadyToken.value) return true;
-  if (!feedMatch.value) return true;
-  return plainOccurrenceCount(picked.text) > 1;
-});
-
-async function applyFeedDialogName(): Promise<void> {
-  const match = feedMatch.value;
-  if (!match) return;
-  const name = await commitDialogName(feedName.value, match.name);
-  if (!name) return;
-  await replaceSelectionInMessage(name);
-}
-
-function clearFeedSelection(): void {
-  feedSelection.value = null;
-  feedName.value = "";
-  feedShared.value = false;
-}
-
-/** Что выделено в ленте: текст и сообщение, внутри которого он лежит. */
-function onFeedSelect(): void {
-  if (!isTokenSession(activeSession.value)) {
-    clearFeedSelection();
-    return;
-  }
-  const el = composerEl.value;
-  if (el && document.activeElement === el) return;
-  // Тап по полю самой плашки сбрасывает выделение в ленте, но закрывать её
-  // из-за этого нельзя: поле с набранным именем исчезало из-под пальца.
-  if ((document.activeElement as HTMLElement | null)?.closest?.(".chat-panel__selection")) {
-    return;
-  }
-  const sel = window.getSelection?.();
-  const text = sel?.toString().trim() ?? "";
-  if (!sel || sel.rangeCount === 0 || text.length < 2 || text.length > 300) {
-    // Тап по токену сам открыл плашку — пустое выделение её не закрывает.
-    if (Date.now() >= feedTapUntil) clearFeedSelection();
-    return;
-  }
-  const range = sel.getRangeAt(0);
-  const node = range.commonAncestorContainer;
-  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
-  const host = element?.closest?.("[data-message-id]") as HTMLElement | null;
-  const messageId = host?.dataset?.messageId ?? "";
-  if (!messageId) {
-    clearFeedSelection();
-    return;
-  }
-  const mark = element?.closest?.(".md-token, .md-offer") as HTMLElement | null;
-  // Жёлтое одно значение — облачко с готовым токеном, без поля переименования.
-  // Токен и жёлтое с несколькими вхождениями идут в плашку под полем.
-  if (mark?.classList.contains("md-offer") && plainOccurrenceCount(text) <= 1) {
-    if (openChatMark(mark, messageId)) {
-      clearFeedSelection();
-      return;
-    }
-  } else if (mark) {
-    chatPick.value = null;
-  }
-  void ensureTokens();
-  const changed =
-    feedSelection.value?.messageId !== messageId || feedSelection.value?.text !== text;
-  feedSelection.value = { messageId, text };
-  if (changed) {
-    const known = findSelectionEntry(text, declinedEntries.value);
-    feedName.value = known ? known.name : "";
-  }
-}
-
-let feedSelectTimer = 0;
-
-/** Выделение в ленте с задержкой: на телефоне маркеры двигаются после touchend. */
-function onFeedSelectSoon(): void {
-  window.clearTimeout(feedSelectTimer);
-  feedSelectTimer = window.setTimeout(onFeedSelect, 120);
-}
-
-/** Тап по токену: до этого момента пустое выделение не закрывает плашку. */
-let feedTapUntil = 0;
-
-/**
- * Токен под пальцем или курсором.
- *
- * На телефоне тап не создаёт выделения, поэтому ⟦имя⟧ в сообщении ищем по
- * каретке в точке нажатия: попали внутрь ⟦…⟧ — открываем ту же плашку, что
- * и при выделении.
- */
-function tokenAtPoint(x: number, y: number): { messageId: string; text: string } | null {
-  const doc = document as Document & {
-    caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-  };
-  let node: Node | null = null;
-  let offset = 0;
-  const range = doc.caretRangeFromPoint?.(x, y);
-  if (range) {
-    node = range.startContainer;
-    offset = range.startOffset;
-  } else {
-    const pos = doc.caretPositionFromPoint?.(x, y);
-    if (pos) {
-      node = pos.offsetNode;
-      offset = pos.offset;
-    }
-  }
-  if (!node || node.nodeType !== Node.TEXT_NODE) return null;
-  const text = node.textContent ?? "";
-  if (!text.includes("⟦")) return null;
-  const open = text.lastIndexOf("⟦", Math.max(0, offset - 1));
-  if (open < 0) return null;
-  const close = text.indexOf("⟧", open + 1);
-  if (close < 0 || offset > close + 1) return null;
-  const host = node.parentElement?.closest?.("[data-message-id]") as HTMLElement | null;
-  const messageId = host?.dataset?.messageId ?? "";
-  if (!messageId) return null;
-  return { messageId, text: text.slice(open, close + 1) };
-}
-
-/** Тап по ⟦токену⟧ в ленте открывает плашку с парой «токен ↔ значение». */
-function pickTokenAt(x: number, y: number): boolean {
-  if (!isTokenSession(activeSession.value)) return false;
-  const picked = tokenAtPoint(x, y);
-  if (!picked) return false;
-  const known = findSelectionEntry(picked.text, declinedEntries.value);
-  if (!known) return false;
-  void ensureTokens();
-  feedTapUntil = Date.now() + 500;
-  feedSelection.value = picked;
-  feedName.value = known.name;
-  return true;
-}
-
 /* ── Вхождения значения: стрелки и «Заменить все» ─────────────────────── */
 
 const {
@@ -1301,101 +1128,6 @@ async function createTokenFromSelection(): Promise<void> {
       noteSessionToken(created);
       await applySelectionToken(name);
       settleOccurrences();
-      notice.value = t("chat.tokens.created");
-    }
-  } catch (e) {
-    error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
-  }
-}
-
-/* ── Действия плашки ленты ────────────────────────────────────────────── */
-
-/**
- * Заменить выделенный фрагмент сообщения токеном.
- *
- * В ленте текст показан человеку (значения или токены — как выбрано), поэтому
- * заменяем в отображаемом тексте и пересчитываем хранимый: в защищённом режиме
- * значения на диск не попадают.
- */
-async function replaceSelectionInMessage(name?: string): Promise<void> {
-  const picked = feedSelection.value;
-  const entryName = name ?? feedMatch.value?.name ?? "";
-  if (!picked || !entryName) return;
-  const message = messages.value.find((item) => item.id === picked.messageId);
-  if (!message) {
-    clearFeedSelection();
-    return;
-  }
-  const session = sessions.value.find((item) => item.id === message.sessionId);
-  const shown = displayContent(message.content);
-  const replaced = replaceSelectionWithToken(shown, picked.text, entryName);
-  clearFeedSelection();
-  if (!replaced.replaced) return;
-  const nextStored = isTokenSession(session)
-    ? replaceValues(replaced.text, undefined, entriesForSession(session?.id ?? null)).text
-    : replaced.text;
-  if (await editMessage(message.id, nextStored)) {
-    notice.value = t("chat.tokens.replaced", { count: 1 });
-  }
-}
-
-/**
- * Отменить токенизацию одного вхождения: вернуть значение на место ⟦токена⟧.
- *
- * Меняем только этот токен в этом сообщении — остальные остаются скрытыми.
- * Если сообщение в защищённом режиме, отправка всё равно токенизирует текст
- * заново, поэтому значение в переписке агенту не уходит.
- */
-async function untokenizeSelectionInMessage(): Promise<void> {
-  const picked = feedSelection.value;
-  const match = feedMatch.value;
-  if (!picked || !match) return;
-  const message = messages.value.find((item) => item.id === picked.messageId);
-  if (!message) {
-    clearFeedSelection();
-    return;
-  }
-  const result = replaceTokenWithValue(message.content, match.name, match.value);
-  clearFeedSelection();
-  if (!result.replaced) return;
-  if (await editMessage(message.id, result.text)) {
-    notice.value = t("chat.tokens.untokenized");
-  }
-}
-
-/** Новый токен из выделения в ленте: пишем в справочник, текст не трогаем. */
-async function createTokenFromFeed(): Promise<void> {
-  const picked = feedSelection.value;
-  const name = feedName.value.trim();
-  if (!picked || !name) return;
-  error.value = "";
-  try {
-    const existing = tokenEntryByName(name);
-    if (existing) {
-      const variants = [...(existing.variants ?? [])];
-      const known = [existing.value, ...variants].some(
-        (item) => item.trim().toLocaleLowerCase() === picked.text.trim().toLocaleLowerCase(),
-      );
-      if (!known) variants.push(picked.text.trim());
-      await saveToken({
-        id: existing.id,
-        name: existing.name,
-        value: existing.value,
-        variants,
-        note: existing.note,
-        caseSensitive: existing.caseSensitive,
-        sessionId: existing.sessionId,
-        shared: existing.shared,
-      });
-      await replaceSelectionInMessage(existing.name);
-    } else {
-      const created = await saveToken({
-        name,
-        value: picked.text,
-        ...scopeForNewToken(feedShared.value),
-      });
-      noteSessionToken(created);
-      await replaceSelectionInMessage(name);
       notice.value = t("chat.tokens.created");
     }
   } catch (e) {
@@ -1797,13 +1529,6 @@ const serverDialogError = ref("");
 const serverChoice = ref("");
 const serverSessions = ref<ServerSession[]>([]);
 const serverNotice = ref("");
-const mdSaved = ref(false);
-/** Мини-меню у кнопки «Сохранить в md»: галочка «вместе с размышлениями». */
-const mdMenuOpen = ref(false);
-/** Размышления и вызовы инструментов в файл: каждый раз стартуем с «выкл». */
-const mdWithThoughts = ref(false);
-/** Само меню — нужно, чтобы при открытии подвинуть его внутрь экрана. */
-const mdMenuEl = ref<HTMLElement | null>(null);
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
 /** Изображения, готовые к отправке (полный data-URL живёт только в памяти). */
@@ -1944,6 +1669,27 @@ watch(composerOpen, () => void autoGrow(), { flush: "post" });
 const quickOpen = ref(false);
 /** Меню выбора агента у скрепки. */
 const agentMenuOpen = ref(false);
+
+/** Меню «Сохранить в md» и экспорт ответа: состояние и файлы живут в композабле. */
+const {
+  saved: mdSaved,
+  menuOpen: mdMenuOpen,
+  withThoughts: mdWithThoughts,
+  menuEl: mdMenuEl,
+  toggleMenu: toggleMdMenu,
+  closeMenu: closeMdMenu,
+  clampMenu: clampMdMenu,
+  saveSessionMarkdown,
+  downloadBlob,
+  downloadReply,
+} = useExport({
+  activeSession: () => activeSession.value,
+  listMessages,
+  closeOthers: () => {
+    quickOpen.value = false;
+    agentMenuOpen.value = false;
+  },
+});
 /** Стандартные сообщения выбранного агента — нормализованы при чтении/сохранении. */
 const quickReplies = computed(() => activeAgent.value?.settings.quickReplies ?? []);
 /** «Стоп» в доке виден, только когда работает открытый диалог. */
@@ -1988,7 +1734,7 @@ function onQuickOutside(event: Event): void {
   }
   // Мини-меню «Сохранить в md»: галочка и кнопка живут внутри своей обёртки.
   if (mdMenuOpen.value && !target.closest("[data-md-trigger]")) {
-    mdMenuOpen.value = false;
+    closeMdMenu();
   }
   // Облачко в ленте закрывает только тап мимо него: клик по самому токену
   // приходит со stopPropagation, а клик внутри облачка — по его кнопкам.
@@ -2000,7 +1746,7 @@ function onQuickOutside(event: Event): void {
 useEscapeKey((event) => {
   quickOpen.value = false;
   agentMenuOpen.value = false;
-  mdMenuOpen.value = false;
+  closeMdMenu();
   if (fieldPick.value || chatPick.value) {
     event.preventDefault();
     hideTokenPicks();
@@ -2011,33 +1757,8 @@ function toggleAgentMenu(): void {
   agentMenuOpen.value = !agentMenuOpen.value;
   if (agentMenuOpen.value) {
     quickOpen.value = false;
-    mdMenuOpen.value = false;
+    closeMdMenu();
   }
-}
-
-/** Кнопка «Сохранить в md» открывает мини-меню: галочка + «Сохранить». */
-function toggleMdMenu(): void {
-  mdMenuOpen.value = !mdMenuOpen.value;
-  if (!mdMenuOpen.value) return;
-  quickOpen.value = false;
-  agentMenuOpen.value = false;
-  // Каждый раз без размышлений: выбор не запоминаем.
-  mdWithThoughts.value = false;
-  void nextTick(clampMdMenu);
-}
-
-/**
- * Меню висит на `right: 0` от кнопки. На узком экране кнопка стоит не у правого
- * края — меню (240px) уезжает за границу слева/справа. Сдвигаем внутрь отступом.
- */
-function clampMdMenu(): void {
-  const el = mdMenuEl.value;
-  if (!el) return;
-  el.style.marginLeft = "0px";
-  const r = el.getBoundingClientRect();
-  const vw = window.innerWidth || document.documentElement.clientWidth;
-  const dx = clampShiftX(r, vw, 8);
-  el.style.marginLeft = `${dx}px`;
 }
 
 /** Агент сессии: следующие ответы и стандартные сообщения — от него. */
@@ -2661,6 +2382,48 @@ const deleteConfirmText = computed(() => {
 const activeSession = computed<Session | undefined>(() =>
   sessions.value.find((s) => s.id === activeSessionId.value),
 );
+
+const {
+  feedSelection,
+  feedName,
+  feedShared,
+  feedMatch,
+  feedAlreadyToken,
+  feedPanel,
+  clearFeedSelection,
+  onFeedSelectSoon,
+  pickTokenAt,
+  disposeFeedSelection,
+  replaceSelectionInMessage,
+  untokenizeSelectionInMessage,
+  createTokenFromFeed,
+  applyFeedDialogName,
+} = useFeedSelection({
+  t,
+  error,
+  notice,
+  messages,
+  sessions,
+  activeSession,
+  composerEl,
+  isTokenSession,
+  declinedEntries,
+  entriesForSession,
+  plainOccurrenceCount,
+  displayContent,
+  replaceValues: (text, onHit, entries) =>
+    replaceValues(text, onHit, entries as Parameters<typeof replaceValues>[2]),
+  tokenEntryByName,
+  saveToken,
+  editMessage,
+  noteSessionToken: (entry) => noteSessionToken(entry as Parameters<typeof noteSessionToken>[0]),
+  scopeForNewToken,
+  describeError: (e) =>
+    e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed"),
+  commitDialogName,
+  openChatMark,
+  chatPick,
+});
 
 watch(
   () => isTokenSession(activeSession.value),
@@ -3921,29 +3684,6 @@ async function onMarkdownClick(event: MouseEvent): Promise<void> {
   }
 }
 
-/** Копирование без Clipboard API (http, старые вебвью на телефоне). */
-function downloadBlob(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-/** MD — исходный markdown, TXT — видимый текст без иконок таблицы. */
-function downloadReply(message: Message, kind: "md" | "txt", event: MouseEvent): void {
-  const host = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-  const visible = host?.closest(".chat-panel__message")?.querySelector(".chat-panel__content");
-  const plain =
-    visible instanceof HTMLElement && "innerText" in visible
-      ? visible.innerText.trim()
-      : message.content;
-  const text = kind === "md" ? message.content : plain;
-  const type = kind === "md" ? "text/markdown" : "text/plain";
-  downloadBlob(`reply.${kind}`, new Blob([text], { type: `${type};charset=utf-8` }));
-}
-
 function copyFallback(text: string): void {
   const area = document.createElement("textarea");
   area.value = text;
@@ -4250,19 +3990,6 @@ async function openRemoteSession(remoteId: string): Promise<void> {
   } finally {
     serverDialogBusy.value = false;
   }
-}
-
-/** «Сохранить в md» — локальная история, сервер не нужен. */
-async function saveSessionMarkdown(withThoughts = false): Promise<void> {
-  const session = activeSession.value;
-  if (!session) return;
-  mdMenuOpen.value = false;
-  const list = await listMessages(session.id);
-  downloadText(markdownFileName(session.title), sessionToMarkdown(session, list, { withThoughts }));
-  mdSaved.value = true;
-  window.setTimeout(() => {
-    mdSaved.value = false;
-  }, 1600);
 }
 
 async function togglePin(session: Session): Promise<void> {
@@ -4762,7 +4489,7 @@ onUnmounted(() => {
   window.clearTimeout(tokenReloadTimer);
   document.removeEventListener("selectionchange", onDocSelectionChange);
   window.clearTimeout(selectionTimer);
-  window.clearTimeout(feedSelectTimer);
+  disposeFeedSelection();
   document.removeEventListener("pointerdown", onQuickOutside, true);
   threadObserver?.disconnect();
   threadObserver = null;
