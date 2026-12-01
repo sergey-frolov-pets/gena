@@ -40,6 +40,27 @@ export async function valueHash(value: string): Promise<string> {
   }
 }
 
+/**
+ * Хеш точной формы: «8 999» и «8999» дают разные хеши.
+ *
+ * Игнор автоподсветки — про конкретное написание в конкретном месте, а не про
+ * значение целиком, поэтому нормализация здесь не нужна и вредна.
+ */
+export async function formHash(value: string): Promise<string> {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const subtle = typeof crypto !== "undefined" ? crypto.subtle : undefined;
+  if (!subtle) return "";
+  try {
+    const digest = await subtle.digest("SHA-256", new TextEncoder().encode(raw));
+    return Array.from(new Uint8Array(digest).slice(0, DIGEST_BYTES))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
 /** Разобрать сохранённый набор. Мусор и старый формат — пустой набор. */
 export function parseDeclined(raw: string | null | undefined): Set<string> {
   if (!raw) return new Set();
