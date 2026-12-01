@@ -4657,7 +4657,7 @@ const headerLoose = ref(0);
 
 /** Подпись пустого диалога: проект и его цвет, если диалог входит в проект. */
 const emptyContext = computed(() =>
-  emptyContextLabel(headerProjects.value, servers.value, activeSession.value),
+  emptyContextLabel(headerProjects.value, servers.value, activeSession.value, chatProjectId.value),
 );
 
 async function refreshHeaderProjects(): Promise<void> {
@@ -5424,9 +5424,11 @@ function filesOf(message: Message): MessageAttachment[] {
             <span v-if="emptyContext.project">
               {{ t("project.title") }} «{{ emptyContext.project.name }}»
             </span>
-            <span v-else class="chat-panel__empty-none">{{ t("project.none") }}</span>
+            <span v-else-if="!emptyContext.server" class="chat-panel__empty-none">
+              {{ t("project.none") }}
+            </span>
             <span v-if="emptyContext.server" class="chat-panel__empty-server">
-              · {{ t("chat.serverSessionPick") }} «{{ emptyContext.server }}»
+              <template v-if="emptyContext.project">· </template>{{ t("chat.serverSessionPick") }} «{{ emptyContext.server }}»
             </span>
           </p>
           <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
