@@ -100,7 +100,6 @@ import { cancelAgentTurn } from "@/lib/agent-client";
 import { describeError } from "@/lib/errors";
 import { markdownLabels, mdHtml } from "@/lib/chat-markdown";
 import type { Project } from "@/storage/types";
-import { viewerHtml, viewerKindOf, type ViewerKind, type ViewerLabels } from "@/lib/text-viewer";
 import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
 import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
@@ -134,23 +133,13 @@ import {
   speechRate,
   toggleSpeech,
 } from "@/lib/speech";
-import {
-  DocumentError,
-  documentKindOf,
-  documentsToMessage,
-  prepareDocument,
-  type PreparedDocument,
-} from "@/lib/documents";
+import { documentsToMessage, type PreparedDocument } from "@/lib/documents";
 import type { Agent, GenaServer, Message, MessageAttachment, Session } from "@/storage/types";
-import { ImageError, prepareImage, type PreparedImage } from "@/lib/images";
+import type { PreparedImage } from "@/lib/images";
 import {
   attachmentFromBlobUrl,
-  downloadMediaFile,
   fetchMediaBlob,
-  fetchMediaText,
   fileAttachmentFromIncoming,
-  getCachedMedia,
-  shareMediaFile,
 } from "@/lib/media";
 import {
   withoutToolCalls,
@@ -229,6 +218,7 @@ import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
 import { useTokenMode } from "@/views/chat/useTokenMode";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
+import { useAttachments } from "@/views/chat/useAttachments";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 const SourceSessionView = defineAsyncComponent(() => import("@/components/SourceSessionView.vue"));
@@ -1400,26 +1390,40 @@ const serverSessions = ref<ServerSession[]>([]);
 const serverNotice = ref("");
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
-/** Изображения, готовые к отправке (полный data-URL живёт только в памяти). */
-const pendingImages = ref<PreparedImage[]>([]);
-/** Локализованная ошибка подготовки вложения. */
-const attachError = ref("");
-/** Скрытый input[type=file] для кнопки-скрепки. */
-const fileInput = ref<HTMLInputElement | null>(null);
-/** Просмотр изображения на весь экран. */
-const lightbox = ref("");
-/** Просмотр текстового вложения: markdown, csv/tsv или обычный текст. */
-const docViewer = ref<{ attachment: MessageAttachment; kind: ViewerKind; text: string } | null>(
-  null,
-);
-const docViewerLoading = ref(false);
-const docViewerError = ref("");
-/** Документы, из которых уже извлечён текст (уходят в сообщении). */
-const pendingDocs = ref<PreparedDocument[]>([]);
-/** Ошибка чтения документа — отдельно от ошибок изображений. */
-const fileError = ref("");
-const MAX_IMAGES = 5;
-const MAX_DOCUMENTS = 5;
+
+/* ── Вложения ─────────────────────────────────────────────────────────── */
+
+/** Очередь картинок, документы, лайтбокс и окно документа — в композабле. */
+const {
+  pendingImages,
+  pendingDocs,
+  attachError,
+  fileError,
+  fileInput,
+  lightbox,
+  docViewer,
+  docViewerLoading,
+  docViewerError,
+  supportsImages,
+  docViewerLabels,
+  docViewerHtml,
+  pickImages,
+  onFilesPicked,
+  removeImage,
+  removeDocument,
+  clearPending,
+  onPaste,
+  onDrop,
+  openAttachment,
+  shareAttachment,
+  closeDocViewer,
+  downloadDocViewer,
+  shareDocViewer,
+  downloadAttachment,
+} = useAttachments({
+  activeAgent: () => activeAgent.value,
+  autoGrow,
+});
 
 /* ── Черновик и незавершённый ход ─────────────────────────────────────── */
 
@@ -2418,9 +2422,6 @@ const canSend = computed(
 /** Композер активен, как только есть хотя бы один агент. */
 const composerDisabled = computed(() => agents.value.length === 0);
 
-/** Вложения — только если транспорт объявил `media` (сейчас Pico WS). */
-const supportsImages = computed(() => capabilitiesOf(activeAgent.value).media);
-
 const dictationMessage = computed(() => {
   if (!dictationError.value) return "";
   if (
@@ -2951,14 +2952,11 @@ function takeComposer(): ComposerPayload | null {
   composerManualHeight.value = null;
   composerCollapsed.value = false;
   tokenTrigger.value = null;
-  pendingImages.value = [];
-  pendingDocs.value = [];
+  clearPending();
   // Чипы уходят вместе с репликой: в историю они не пишутся.
   const context = contextChips.value;
   contextChips.value = [];
   contextStates.value = {};
-  attachError.value = "";
-  fileError.value = "";
   // Черновик ушёл в отправку — сохранённую копию убираем, ввод на телефоне прячем.
   writeText(draftKey(activeSessionId.value), "");
   closeComposer();
@@ -4014,232 +4012,6 @@ async function removeDialog(sessionId: string): Promise<void> {
   queue.value = queue.value.filter((q) => q.sessionId !== sessionId);
 }
 
-function attachMessage(code: string): string {
-  if (code === "too_large") return t("chat.attachError.size");
-  return t("chat.attachError.type");
-}
-
-function documentErrorMessage(error: unknown): string {
-  const code = error instanceof DocumentError ? error.code : "read";
-  return t(`chat.fileError.${code}` as never);
-}
-
-function pickImages(): void {
-  fileInput.value?.click();
-}
-
-function removeDocument(index: number): void {
-  pendingDocs.value = pendingDocs.value.filter((_, i) => i !== index);
-  fileError.value = "";
-}
-
-async function addFiles(files: File[]): Promise<void> {
-  if (files.length === 0) return;
-  attachError.value = "";
-  fileError.value = "";
-  for (const file of files) {
-    // Документ превращаем в текст: сервер Pico принимает в media только картинки.
-    if (documentKindOf(file)) {
-      if (pendingDocs.value.length >= MAX_DOCUMENTS) {
-        fileError.value = t("chat.attachError.count");
-        break;
-      }
-      try {
-        const prepared = await prepareDocument(file);
-        pendingDocs.value = [...pendingDocs.value, prepared];
-      } catch (e) {
-        fileError.value = documentErrorMessage(e);
-      }
-      continue;
-    }
-    if (pendingImages.value.length >= MAX_IMAGES) {
-      attachError.value = t("chat.attachError.count");
-      break;
-    }
-    if (!supportsImages.value) {
-      attachError.value = t("chat.attachError.type");
-      continue;
-    }
-    try {
-      const prepared = await prepareImage(file);
-      pendingImages.value = [...pendingImages.value, prepared];
-    } catch (e) {
-      attachError.value =
-        e instanceof ImageError ? attachMessage(e.code) : t("chat.attachError.type");
-    }
-  }
-  await autoGrow();
-}
-
-async function onFilesPicked(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement;
-  await addFiles(Array.from(input.files ?? []));
-  input.value = "";
-}
-
-function removeImage(index: number): void {
-  pendingImages.value = pendingImages.value.filter((_, i) => i !== index);
-  attachError.value = "";
-}
-
-function onPaste(event: ClipboardEvent): void {
-  const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
-    f.type.startsWith("image/"),
-  );
-  if (files.length === 0) return;
-  event.preventDefault();
-  void addFiles(files);
-}
-
-function onDrop(event: DragEvent): void {
-  const files = Array.from(event.dataTransfer?.files ?? []).filter((f) =>
-    f.type.startsWith("image/"),
-  );
-  if (files.length === 0) return;
-  void addFiles(files);
-}
-
-/** Полный размер: из кеша blob-URL либо догружаем с авторизацией. */
-async function openAttachment(attachment: MessageAttachment): Promise<void> {
-  // Документ в лайтбоксе не показать: текстовые открываем на чтение,
-  // остальные (pdf, zip, docx) — на скачивание, как раньше.
-  if (attachment.kind === "file") {
-    const kind = viewerKindOf(attachment.name ?? "", attachment.mime);
-    if (kind) {
-      await openDocViewer(attachment, kind);
-      return;
-    }
-    await downloadAttachment(attachment);
-    return;
-  }
-  if (!attachment.thumb && !attachment.refUrl) return;
-  const agent = activeAgent.value;
-  if (attachment.refUrl && agent?.address) {
-    const cached = getCachedMedia(agent.address, attachment.refUrl);
-    if (cached) {
-      lightbox.value = cached;
-      return;
-    }
-    try {
-      const key = await getAgentKey(agent);
-      lightbox.value = await fetchMediaBlob(agent.address, key, attachment.refUrl);
-      return;
-    } catch {
-      // Сервер недоступен — остаётся миниатюра.
-    }
-  }
-  lightbox.value = attachment.thumb ?? "";
-}
-
-const docViewerLabels = computed<ViewerLabels>(() => ({
-  expand: t("chat.docView.expand"),
-  collapse: t("chat.docView.collapse"),
-  source: t("chat.docView.source"),
-  rendered: t("chat.docView.rendered"),
-  download: t("chat.attachDownload"),
-  share: t("chat.attachShare"),
-  close: t("chat.close"),
-  loading: t("chat.docView.loading"),
-  error: t("chat.docView.error"),
-  empty: t("chat.docView.empty"),
-}));
-
-const docViewerHtml = computed(() =>
-  docViewer.value
-    ? viewerHtml(docViewer.value.kind, docViewer.value.text, uiLabels.value, {
-        name: docViewer.value.attachment.name ?? "",
-      })
-    : "",
-);
-
-/**
- * Открыть текстовое вложение на чтение.
- *
- * Байты тянем по клику и только для тех типов, которые есть чем показать:
- * markdown, csv/tsv и обычный текст. Ошибка сети не закрывает модалку —
- * внутри остаётся кнопка «Скачать», чтобы файл не потерялся.
- */
-async function openDocViewer(
-  attachment: MessageAttachment,
-  kind: ViewerKind,
-): Promise<void> {
-  const agent = activeAgent.value;
-  if (!attachment.refUrl || !agent?.address) {
-    await downloadAttachment(attachment);
-    return;
-  }
-  docViewer.value = { attachment, kind, text: "" };
-  docViewerLoading.value = true;
-  docViewerError.value = "";
-  try {
-    const key = await getAgentKey(agent);
-    const text = await fetchMediaText(agent.address, key, attachment.refUrl);
-    if (docViewer.value?.attachment !== attachment) return;
-    docViewer.value = { attachment, kind, text };
-  } catch {
-    if (docViewer.value?.attachment !== attachment) return;
-    docViewerError.value = t("chat.docView.error");
-  } finally {
-    if (docViewer.value?.attachment === attachment) docViewerLoading.value = false;
-  }
-}
-
-function closeDocViewer(): void {
-  docViewer.value = null;
-  docViewerLoading.value = false;
-  docViewerError.value = "";
-}
-
-function downloadDocViewer(): void {
-  const attachment = docViewer.value?.attachment;
-  if (attachment) void downloadAttachment(attachment);
-}
-
-function shareDocViewer(): void {
-  const attachment = docViewer.value?.attachment;
-  if (attachment) void shareAttachment(attachment);
-}
-
-/** Скачать вложение из ленты (картинку или документ): байты тянутся по клику. */
-async function downloadAttachment(attachment: MessageAttachment): Promise<void> {
-  const agent = activeAgent.value;
-  if (!attachment.refUrl || !agent?.address) return;
-  try {
-    const key = await getAgentKey(agent);
-    await downloadMediaFile(agent.address, key, attachment.refUrl, attachment.name ?? "");
-  } catch {
-    attachError.value = t("chat.attachDownloadError");
-  }
-}
-
-/** Отдать вложение в системное меню «Поделиться»; браузер не умеет — скачиваем. */
-async function shareAttachment(attachment: MessageAttachment): Promise<void> {
-  const agent = activeAgent.value;
-  if (!attachment.refUrl || !agent?.address) return;
-  try {
-    const key = await getAgentKey(agent);
-    const result = await shareMediaFile(
-      agent.address,
-      key,
-      attachment.refUrl,
-      attachment.name ?? "",
-    );
-    if (result === "unsupported") {
-      await downloadMediaFile(agent.address, key, attachment.refUrl, attachment.name ?? "");
-      attachError.value = t("chat.attachShareUnsupported");
-    }
-  } catch {
-    attachError.value = t("chat.attachShareError");
-  }
-}
-
-function onLightboxKey(event: KeyboardEvent): void {
-  if (event.key === "Escape") lightbox.value = "";
-}
-
-watch(lightbox, (open) => {
-  if (open) window.addEventListener("keydown", onLightboxKey, { once: true });
-});
 
 /** Нижняя граница видимой области: ниже неё список значений прячется под клавиатуру. */
 const { keyboardBottom } = useViewport({
