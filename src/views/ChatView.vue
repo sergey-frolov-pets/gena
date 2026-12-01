@@ -134,11 +134,9 @@ import {
 } from "@/lib/media";
 import { planResume, type PendingTurn } from "@/domain/turn/resume";
 import type { RestoredQueue } from "@/lib/queue";
-import { listQueued, replaceQueued } from "@/storage/queue";
 import { formatClock, formatDuration } from "@/lib/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
 import { createTurnRunner } from "@/application/turn-runner";
-import { createQueueStore } from "@/application/queue-store";
 import { createPendingTurns } from "@/application/pending-turns";
 import { useSessionTabs } from "@/composables/useSessionTabs";
 import { tabAfterClose } from "@/domain/turn/tabs";
@@ -199,6 +197,7 @@ import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
+import { useChatQueue } from "@/views/chat/useChatQueue";
 import { useServerSessions } from "@/views/chat/useServerSessions";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
@@ -1784,9 +1783,7 @@ async function sendDialogToServer(session: Session): Promise<void> {
 
 /* ── Очередь в IndexedDB: закрыл вкладку — реплики не пропали ──────────── */
 
-/** Сессии прочитаны — можно проверять, живы ли диалоги из очереди. */
-let sessionsReady = false;
-
+/** Восстановленная запись → реплика в памяти (картинки в IndexedDB не едут). */
 function toQueuedMessage(item: RestoredQueue): QueuedMessage {
   return {
     id: item.id,
@@ -1800,62 +1797,17 @@ function toQueuedMessage(item: RestoredQueue): QueuedMessage {
   };
 }
 
-/**
- * Отправить первую реплику восстановленной очереди — но только когда
- * известно, что её диалог ещё существует.
- */
-/** Сохранение очереди: пауза, «записать сейчас», подъём при старте. */
-const queueStore = createQueueStore<QueuedMessage>({
-  load: () => listQueued(),
-  save: (items) => replaceQueued(items),
+const { restoreQueue, flushQueue } = useChatQueue<QueuedMessage>({
+  queue,
+  sessions,
+  sessionsLoaded,
+  // `pumpQueue` объявлена ниже — вызов идёт уже после старта компонента.
+  pump: (skipSessionId) => pumpQueue(skipSessionId),
   adapt: toQueuedMessage,
-  items: () => queue.value,
-  delayMs: 150,
+  notice,
+  t,
 });
 
-/** Записать очередь немедленно — перед закрытием вкладки. */
-function flushQueue(): void {
-  queueStore.flush();
-}
-
-function drainRestored(): void {
-  if (!queueStore.loaded.value || !sessionsReady) return;
-  if (queue.value.length > 0) void pumpQueue();
-}
-
-/** Поднять очередь из IndexedDB: текст, документы и порядок реплик. */
-async function restoreQueue(): Promise<void> {
-  const { items, lostImages, skipped } = await queueStore.restore();
-  if (items.length > 0) {
-    queue.value = [...items, ...queue.value];
-    if (lostImages > 0) notice.value = t("chat.queue.imagesLost");
-  }
-  // Битые записи или потерянные картинки — привести стор в порядок
-  // (после того как восстановленное легло в очередь, иначе запись его сотрёт).
-  if (skipped > 0 || lostImages > 0) queueStore.scheduleSave();
-  drainRestored();
-}
-
-/** Диалог реплики удалён — в другой её не переносим. */
-function pruneQueue(): void {
-  if (sessions.value.length === 0) return;
-  const alive = new Set(sessions.value.map((s) => s.id));
-  const kept = queue.value.filter((item) => !item.sessionId || alive.has(item.sessionId));
-  if (kept.length !== queue.value.length) queue.value = kept;
-}
-
-watch(queue, () => queueStore.scheduleSave(), { deep: true });
-watch(() => sessions.value.length, pruneQueue);
-watch(
-  sessionsLoaded,
-  (loaded) => {
-    if (!loaded) return;
-    sessionsReady = true;
-    pruneQueue();
-    drainRestored();
-  },
-  { immediate: true },
-);
 /**
  * «Отправить сейчас» по диалогам: прерываем ход этого диалога и шлём реплику.
  * Ключ — id диалога, чтобы заявки из разных диалогов не перепутались.
