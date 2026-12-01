@@ -7923,11 +7923,12 @@ function filesOf(message: Message): MessageAttachment[] {
   box-shadow: none;
 }
 
-/* S-бейдж у щита: сидит внутри кнопки, под иконкой справа, за край не вылезает. */
+/* S-бейдж у щита: держится в правом нижнем углу кнопки, чтобы не касаться
+   обводки щита (при 5px буква садилась прямо на контур). */
 .chat-panel__shield-badge {
   position: absolute;
-  right: 5px;
-  bottom: 5px;
+  right: 1px;
+  bottom: 1px;
   min-width: 11px;
   height: 11px;
   padding: 0 2px;
