@@ -181,7 +181,6 @@ import {
 import { formatToken, tokenNameKey } from "@/domain/token/format";
 import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
 import {
-  applyForms,
   assignForms,
   formLookup,
   formsOf,
@@ -190,8 +189,6 @@ import {
   keptForms,
   preferForms,
   rememberForm,
-  shiftForms,
-  tokenIndexAt,
 } from "@/lib/tokens/forms";
 import {
   findOccurrences,
@@ -200,8 +197,6 @@ import {
 } from "@/lib/tokens/occurrences";
 import {
   draftOffsetForVisible,
-  draftText,
-  toDraftCaret,
   visibleOffsetForDraft,
   visibleText,
 } from "@/lib/tokens/display";
@@ -212,11 +207,10 @@ import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
 import { classifyFailure } from "@/domain/turn/failure";
-import { insertTokenAt } from "@/domain/token/insert";
-import { applyTokenPick, findTokenTrigger } from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
 import { useTokenMode } from "@/views/chat/useTokenMode";
+import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
@@ -347,73 +341,6 @@ function displayContent(text: string, messageId = ""): string {
 }
 
 
-/** Вставить канон `⟦имя⟧` в позицию курсора и вернуть фокус в поле. */
-function insertTokenName(name: string): void {
-  const el = composerEl.value;
-  const caret =
-    el && el.selectionStart !== null
-      ? toDraftOffset(el.value, el.selectionStart)
-      : draft.value.length;
-  const trigger = tokenTrigger.value;
-  const result = trigger
-    ? applyTokenPick(draft.value, caret, name, trigger)
-    : insertTokenAt(draft.value, caret, name);
-  // Ручной ⟦имя⟧ встал в середину текста: одноимённые справа стали на номер
-  // дальше, их запомненные формы тоже переезжают.
-  const tokenLength = formatToken(name).length;
-  shiftForms(
-    tokenForms,
-    name,
-    tokenIndexAt(result.text, name, Math.max(0, result.caret - tokenLength)),
-  );
-  draft.value = result.text;
-  tokenTrigger.value = null;
-  tokenPickOpen.value = false;
-  if (compact.value && !composerOpen.value) composerOpen.value = true;
-  void nextTick(() => {
-    const area = composerEl.value;
-    if (!area) return;
-    const pos = toVisibleOffset(draft.value, result.caret);
-    area.focus();
-    area.setSelectionRange(pos, pos);
-  });
-}
-
-/** Ввод в поле: в токены превращаются только значения этого диалога и общие. */
-function onComposerInput(event: Event): void {
-  const el = event.target as HTMLTextAreaElement | null;
-  const typed = composerField.value || el?.value || "";
-  const visibleCaret = el && el.selectionStart !== null ? el.selectionStart : typed.length;
-  // Черновик = токены. Поле при этом не переписываем: всё, что набрал человек,
-  // остаётся как есть, каретка никуда не прыгает. Исходные формы, которые поле
-  // показало значениями, запоминаем: переключение на токены и обратно не должно
-  // «переодевать» набранное в канон справочника.
-  const typedHits: Array<{ name: string; form: string }> = [];
-  const nextDraft = draftText(
-    typed,
-    displayValues.value,
-    (hit) => typedHits.push(hit),
-    sessionEntries.value,
-  );
-  if (typedHits.length > 0) applyForms(tokenForms, nextDraft, typedHits);
-  if (nextDraft !== draft.value) {
-    draftFromField = true;
-    draft.value = nextDraft;
-    // Страховка: если наблюдатель не сработал, флаг не должен залипнуть.
-    void nextTick(() => {
-      draftFromField = false;
-    });
-  }
-  const caret = toDraftOffset(typed, visibleCaret);
-  tokenTrigger.value = findTokenTrigger(draft.value, caret);
-  if (tokenTrigger.value) void ensureTokens();
-  // Выделение пересчитываем ПОСЛЕ того, как черновик обновился: плашка живёт
-  // на смещениях в черновике, и пересчёт по прежнему тексту сдвигал её.
-  // Раньше здесь стоял clearSelection() — на телефоне ввод и выделение идут
-  // вместе (двойной тап, «выделить всё», правка), и плашка не появлялась.
-  if (selectionRange.value || hasComposerSelection()) onComposerSelectSoon();
-}
-
 /** Открыть выезжающую таблицу соответствий прямо в чате. */
 function openDictionary(): void {
   tokenPickOpen.value = false;
@@ -508,6 +435,7 @@ const {
   t,
 });
 
+
 /**
  * Жест по выделению: палец, таймеры, закрытие плашек.
  *
@@ -536,6 +464,47 @@ const {
   clearFeedSelection: () => clearFeedSelection(),
   finishOccurrences: () => finishOccurrences(),
   holdVoiceSend: () => holdVoiceSend(),
+});
+
+/**
+ * Поле ввода в режиме токенов: черновик, каретка, вставка `⟦имя⟧`.
+ *
+ * Зависимости — геттерами: поле, `composerField` и ширина панели объявлены
+ * ниже по файлу, и прямая ссылка на них поймала бы TDZ.
+ */
+const {
+  toVisibleOffset,
+  insertTokenName,
+  onComposerInput,
+} = useTokenComposer({
+  draft: () => draft.value,
+  composerEl: () => composerEl.value,
+  composerField: () => composerField.value,
+  displayValues: () => displayValues.value,
+  entries: () => sessionEntries.value,
+  tokenForms: () => tokenForms,
+  tokenLookup: dialogTokenLookup,
+  tokenTrigger: () => tokenTrigger.value,
+  tokenPickOpen: () => tokenPickOpen.value,
+  setDraft: (text) => {
+    draft.value = text;
+  },
+  setDraftFromField,
+  setTokenTrigger: (value) => {
+    tokenTrigger.value = value;
+  },
+  setTokenPickOpen: (value) => {
+    tokenPickOpen.value = value;
+  },
+  compact: () => compact.value,
+  composerOpen: () => composerOpen.value,
+  openComposer: () => {
+    composerOpen.value = true;
+  },
+  hasSelection: () => Boolean(selectionRange.value),
+  hasComposerSelection,
+  onComposerSelectSoon,
+  ensureTokens,
 });
 
 /**
@@ -1212,24 +1181,27 @@ const composerField = ref("");
 /** Черновик изменился из самого поля — текст поля переписывать не нужно. */
 let draftFromField = false;
 
+/**
+ * Черновик пришёл из самого поля.
+ *
+ * Флаг нужен наблюдателю `draft`: пока он поднят, поле не переписывается
+ * каноническим написанием значения — иначе набранная буква пропадала бы.
+ */
+function setDraftFromField(text: string): void {
+  draftFromField = true;
+  draft.value = text;
+  // Страховка: если наблюдатель не сработал, флаг не должен залипнуть.
+  void nextTick(() => {
+    draftFromField = false;
+  });
+}
+
 /** Показать в поле актуальное представление черновика (значения или токены). */
 function syncComposerField(): void {
   const next = visibleText(draft.value, displayValues.value, formLookup(tokenForms), dialogTokenLookup);
   if (next !== composerField.value) composerField.value = next;
 }
 
-/** Смещение в видимом тексте поля → смещение в черновике (там всегда токены). */
-function toDraftOffset(visible: string, offset: number): number {
-  return toDraftCaret(visible, offset, displayValues.value, sessionEntries.value);
-}
-
-/** Смещение в черновике → смещение в видимом тексте поля. */
-function toVisibleOffset(tokenText: string, offset: number): number {
-  if (!displayValues.value) return offset;
-  // Каретка по показанной форме, а не по канону справочника: канон длиннее
-  // формы, и каретка уезжает на текст следующей строки.
-  return visibleOffsetForDraft(tokenText, offset, true, formLookup(tokenForms), dialogTokenLookup);
-}
 /* ── Ходы по диалогам: у каждой сессии свой ход и своя очередь ─────────── */
 
 const {
