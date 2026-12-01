@@ -69,6 +69,8 @@ describe("ProjectSwitcher: серверные диалоги", () => {
       .findAll(".psw__row")
       .find((item) => item.text().includes("Серверный"));
     expect(serverRow!.find(".psw__server").exists()).toBe(true);
+    // Не просто стрелка: видно, на каком сервере живёт проект.
+    expect(serverRow!.find(".psw__server").text()).toContain("Gena Cloud");
 
     const localRow = wrapper
       .findAll(".psw__row")

@@ -55,7 +55,19 @@ const shiftX = ref(0);
 const active = computed(() => props.projects.find((project) => project.id === props.activeId) ?? null);
 const label = computed(() => active.value?.name ?? t("project.none"));
 const color = computed(() => (active.value ? colorOfProject(active.value) : "currentColor"));
-const description = computed(() => active.value?.description ?? "");
+const description = computed(() => {
+  const own = active.value?.description ?? "";
+  if (own) return own;
+  // Проект на сервере: в чипе видно, где будет диалог.
+  const server = active.value ? serverNameOf(active.value) : "";
+  return server ? `⇅ ${server}` : "";
+});
+
+/** Имя сервера проекта: в меню понятнее стрелки, на каком сервере живёт диалог. */
+function serverNameOf(project: { serverId?: string }): string {
+  if (!project.serverId) return "";
+  return props.servers?.find((server) => server.id === project.serverId)?.name ?? "";
+}
 
 const sorted = computed(() =>
   [...props.projects].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
@@ -201,8 +213,8 @@ onBeforeUnmount(() => {
       >
         <span class="psw__dot" :style="{ background: colorMap.get(project.id) }" aria-hidden="true"></span>
         <span class="psw__row-name">{{ project.name }}</span>
-        <!-- Серверный проект: диалог уйдёт на сервер, помечаем стрелкой. -->
-        <span v-if="project.serverId" class="psw__server" aria-hidden="true">⇅</span>
+        <!-- Серверный проект: диалог уйдёт на сервер, подписываем сервер. -->
+        <span v-if="project.serverId" class="psw__server">⇅ {{ serverNameOf(project) }}</span>
         <span class="psw__count">{{ counts[project.id] ?? 0 }}</span>
       </button>
       <!-- Серверы: диалог создаётся там же, где и обычный — выбором строки. -->
