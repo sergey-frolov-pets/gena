@@ -316,9 +316,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </div>
-      <!-- Действия чата: сюда ChatView телепортирует свои кнопки. Пусто в
-           других вкладках — строка схлопывается (:empty) и хедер остаётся одной. -->
-      <div id="topbar-tools" class="topbar-tools"></div>
     </header>
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
       <!-- Новая сборка уже управляет вкладкой: показываем плашку, а не ждём перезагрузки. -->
@@ -475,22 +472,6 @@ onBeforeUnmount(() => {
 /* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
 .topbar__project {
   display: contents;
-}
-
-/* Ряд действий чата. Отдельная строка во всю ширину, прокрутка по горизонтали. */
-.topbar-tools {
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  /* Ряд действий не должен «съезжать» под иконку бренда: он идёт своей строкой
-     и повторяет высоту иконочных кнопок хедера. */
-  min-height: var(--icon-btn-size);
-}
-
-.topbar-tools:empty {
-  display: none;
 }
 
 .back-btn {

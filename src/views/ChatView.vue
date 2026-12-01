@@ -5029,7 +5029,6 @@ function filesOf(message: Message): MessageAttachment[] {
           </button>
         </div>
       </Teleport>
-      <Teleport to="#topbar-tools" defer>
       <div class="chat-tools">
       <button
         type="button"
@@ -5192,7 +5191,6 @@ function filesOf(message: Message): MessageAttachment[] {
         @update:auto-speak="setAutoSpeak"
       />
       </div>
-      </Teleport>
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
       <span class="chat-panel__usage">{{ limitLabel }}</span>
@@ -6294,9 +6292,10 @@ function filesOf(message: Message): MessageAttachment[] {
   background: var(--panel-2);
 }
 
-/* Ряд действий в хедере. Прокрутки нет намеренно: overflow обрезал бы
-   выпадающие меню (серверы, скорость озвучки, md). На узком экране ряд
-   переносится на вторую строку — кнопки мелкие, это редко и не мешает. */
+/* Ряд действий: своя полоска в панели чата, над вкладками диалогов.
+   В шапку приложения он больше не телепортируется — слот в шапке пустел,
+   и кнопки пропадали. Прокрутки нет намеренно: overflow обрезал бы
+   выпадающие меню (серверы, скорость озвучки, md). */
 .chat-tools {
   display: flex;
   flex-wrap: wrap;
@@ -6304,6 +6303,8 @@ function filesOf(message: Message): MessageAttachment[] {
   gap: 4px;
   min-width: 0;
   max-width: 100%;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .chat-tools__pick {
