@@ -69,6 +69,7 @@ import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
 import ChatToolbar from "@/ui/components/ChatToolbar.vue";
+import ServerSheet from "@/ui/components/ServerSheet.vue";
 
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
@@ -6103,52 +6104,18 @@ function onRateChange(event: Event): void {
       @cancel="confirmRegenerateId = ''"
     />
 
-    <div v-if="serverDialog" class="server-sheet" role="dialog" :aria-label="t('chat.serverSession')">
-      <button
-        type="button"
-        class="server-sheet__backdrop"
-        :aria-label="t('chat.close')"
-        @click="serverDialog = false"
-      />
-      <div class="server-sheet__panel">
-        <div class="server-sheet__head">
-          <strong>{{ t("chat.serverSession") }}</strong>
-          <button type="button" class="server-sheet__close" @click="serverDialog = false">×</button>
-        </div>
-        <label v-if="servers.length > 1" class="server-sheet__label">
-          <span>{{ t("chat.serverSessionPick") }}</span>
-          <select v-model="serverChoice" @change="onServerChoice">
-            <option v-for="item in servers" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="server-sheet__new"
-          :disabled="serverDialogBusy"
-          @click="newServerSession"
-        >
-          ＋ {{ t("chat.serverSessionNew") }}
-        </button>
-        <p v-if="serverDialogError" class="error small">{{ serverDialogError }}</p>
-        <p class="server-sheet__label">{{ t("chat.serverSessionList") }}</p>
-        <p v-if="serverDialogBusy" class="muted small">{{ t("connections.servers.checking") }}</p>
-        <p v-else-if="serverSessions.length === 0" class="muted small">
-          {{ t("chat.serverSessionEmpty") }}
-        </p>
-        <div v-else class="server-sheet__list">
-          <button
-            v-for="item in serverSessions"
-            :key="item.id"
-            type="button"
-            :disabled="serverDialogBusy"
-            @click="openRemoteSession(item.id)"
-          >
-            <span>{{ item.title }}</span>
-            <small>{{ item.messageCount ?? 0 }} · {{ new Date(item.updatedAt).toLocaleDateString() }}</small>
-          </button>
-        </div>
-      </div>
-    </div>
+    <ServerSheet
+      :open="serverDialog"
+      :servers="servers"
+      :choice="serverChoice"
+      :busy="serverDialogBusy"
+      :error="serverDialogError"
+      :sessions="serverSessions"
+      @close="serverDialog = false"
+      @choice-change="onServerChoice"
+      @new-session="newServerSession"
+      @open-session="openRemoteSession"
+    />
 
     <SessionTagsDialog
       :open="tagsTarget !== null"
