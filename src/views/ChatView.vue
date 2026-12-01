@@ -196,7 +196,6 @@ import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import {
   applyForms,
   assignForms,
-  formAt,
   formLookup,
   formsOf,
   lookupForm,
@@ -206,7 +205,6 @@ import {
   rememberForm,
   shiftForms,
   tokenIndexAt,
-  type FormStore,
 } from "@/lib/tokens/forms";
 import {
   findOccurrences,
@@ -223,9 +221,6 @@ import {
 import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
 import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
-import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
-import { findOfferSpans } from "@/domain/token/substitute";
-import { withDeclensions } from "@/lib/tokens/morph/service";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
@@ -238,6 +233,7 @@ import {
   type TokenTrigger,
 } from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
+import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 const SourceSessionView = defineAsyncComponent(() => import("@/components/SourceSessionView.vue"));
@@ -363,29 +359,6 @@ function displayContent(text: string, messageId = ""): string {
     const chosen = bag[`${name.toLocaleLowerCase()}#${index}`];
     return chosen && chosen.trim() ? chosen : restoreValuesWithCase(`⟦${name}⟧`, dialogTokenLookup);
   }, dialogTokenLookup);
-}
-
-/**
- * Написания, которые человек выбрал для вхождения в сообщении.
- * Ключ — id сообщения, внутри «имя#номер» → строка.
- */
-const messageForms = ref<Record<string, Record<string, string>>>({});
-
-/** Лента с подсветкой: красным — токен, жёлтым — значение, которое можно заменить. */
-function markedContent(text: string, messageId: string): string {
-  if (!isTokenSession(activeSession.value)) return displayContent(text, messageId);
-  const offers = findOfferSpans(text, declinedEntries.value);
-  return markChatHtml(
-    text,
-    viewValues.value,
-    (raw, name, index) => {
-      const chosen = messageForms.value[messageId]?.[`${name.toLocaleLowerCase()}#${index}`];
-      if (chosen && chosen.trim()) return chosen;
-      return restoreValuesWithCase(raw, dialogTokenLookup);
-    },
-    offers,
-    isAutoToken,
-  );
 }
 
 /**
@@ -962,37 +935,33 @@ function onComposerRelease(): void {
   onComposerSelectSoon();
   onComposerSelectLater();
 }
+const {
+  messageForms,
+  markedContent,
+  tokenForms,
+  touchForms,
+  spellingsOf,
+  declinedEntries,
+  refusedOffers,
+  offerKey,
+  offerSpans,
+  highlightParts,
+} = useTokenHighlight({
+  session: () => activeSession.value,
+  draft: () => draft.value,
+  displayValues: () => displayValues.value,
+  entries: () => sessionEntries.value,
+  privacyText: () => privacyFindText.value,
+  privacyFindings: () => privacyFindings.value,
+  isTokenSession,
+  displayContent,
+  tokenEntryByName,
+  dialogTokenLookup,
+  isAutoToken,
+});
 
 
-/**
- * Исходная форма каждого токена: «вклада ВТБ» → ⟦вклад⟧.
- *
- * Снимаем токенизацию — возвращаем ровно то, что человек написал, а не канон
- * справочника. Живёт в памяти экрана: на диск значения не попадают.
- */
-const tokenForms: FormStore = new Map<string, string>();
-/** Map сам по себе не реактивен: без этого подсветка не видит смену написания. */
-const formRevision = ref(0);
-function touchForms(): void {
-  formRevision.value += 1;
-}
 
-
-/** Все написания записи: значение и варианты, без падежей словаря. */
-function spellingsOf(name: string): string[] {
-  const entry = tokenEntryByName(name);
-  if (!entry) return [];
-  const seen = new Set<string>();
-  const list: string[] = [];
-  for (const item of [entry.value, ...(entry.variants ?? [])]) {
-    const text = String(item ?? "").trim();
-    const key = text.toLocaleLowerCase();
-    if (!text || seen.has(key)) continue;
-    seen.add(key);
-    list.push(text);
-  }
-  return list;
-}
 
 const {
   chatPick,
@@ -1439,66 +1408,6 @@ const displayValues = computed(() => isTokenSession(activeSession.value) && view
  * под их расшифровкой). Без этого в поле всё выглядит одинаково, и человек
  * не видит, где кончается текст и начинается защищённое значение.
  */
-/** Записи с падежами: облачко и подсветка видят те же формы, что и отправка. */
-const declinedEntries = computed(() => withDeclensions(sessionEntries.value));
-
-/**
- * Отказ от замены: эту написанную форму больше не подсвечиваем и не предлагаем,
- * пока открыт экран. Другие формы той же записи остаются.
- */
-const refusedOffers = ref<string[]>([]);
-
-function offerKey(text: string): string {
-  return text.trim().toLocaleLowerCase();
-}
-
-const offerSpans = computed(() => {
-  if (!isTokenSession(activeSession.value)) return [];
-  const refused = new Set(refusedOffers.value);
-  return findOfferSpans(draft.value, declinedEntries.value).filter(
-    (span) => !refused.has(offerKey(draft.value.slice(span.start, span.end))),
-  );
-});
-
-/**
- * Находки щита ПД ещё открытым текстом: решение не принято, поэтому подсветка
- * отдельная — человек видит, что именно предлагают скрыть.
- */
-const candidateSpans = computed<MarkSpan[]>(() => {
-  // Находки живут на тексте, который сканировали. Человек продолжил печатать —
-  // позиции сдвинулись, и подсветка попала бы на чужие слова: до свежего
-  // результата кандидатов нет, панель всё равно ждёт новый скан.
-  if (privacyFindText.value !== draft.value) return [];
-  return privacyFindings.value.map((finding) => ({
-    start: finding.start,
-    end: finding.end,
-    kind: "candidate" as const,
-  }));
-});
-
-/** Всё, что подсвечиваем вторым слоем: значения справочника и находки щита. */
-const markSpans = computed<MarkSpan[]>(() => [
-  ...offerSpans.value.map((span) => ({
-    start: span.start,
-    end: span.end,
-    kind: "offer" as const,
-    name: span.name,
-  })),
-  ...candidateSpans.value,
-]);
-
-const highlightParts = computed(() => {
-  formRevision.value;
-  return isTokenSession(activeSession.value)
-    ? highlightSegments(
-        draft.value,
-        displayValues.value,
-        (raw, name, index) => formAt(tokenForms, name, index) ?? restoreValuesWithCase(raw, dialogTokenLookup),
-        markSpans.value,
-        isAutoToken,
-      )
-    : [];
-});
 /** Поле прокрутилось: подложку ставим на место. */
 function onComposerScroll(): void {
   syncMarksScroll();
