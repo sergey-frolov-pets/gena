@@ -48,6 +48,8 @@ const error = ref("");
 const notice = ref("");
 const revealed = ref<Set<string>>(new Set());
 const pendingRemove = ref<TokenEntry | null>(null);
+const query = ref("");
+const openMenuId = ref<string | null>(null);
 
 const editing = computed(() => creating.value || editingId.value !== null);
 
@@ -60,6 +62,17 @@ const rows = computed(() =>
     return left < right ? -1 : 1;
   }),
 );
+
+const visibleRows = computed(() => {
+  const needle = query.value.trim().toLowerCase();
+  if (!needle) return rows.value;
+  return rows.value.filter((entry) => {
+    const haystack = [entry.name, entry.value, entry.note ?? "", ...(entry.variants ?? [])]
+      .join("\n")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+});
 
 const ERROR_KEYS: Record<string, string> = {
   name_required: "tokens.error.name_required",
@@ -180,6 +193,7 @@ function toggleRevealOff(id: string): void {
 
 /** Скопировать канон токена, чтобы вставить его в чужое поле. */
 async function copyToken(name: string): Promise<void> {
+  openMenuId.value = null;
   const text = formatToken(name);
   try {
     await navigator.clipboard.writeText(text);
@@ -195,6 +209,20 @@ async function copyToken(name: string): Promise<void> {
     area.remove();
   }
   notice.value = t("tokens.sheet.copied");
+}
+
+function toggleMenu(id: string): void {
+  openMenuId.value = openMenuId.value === id ? null : id;
+}
+
+function editEntry(entry: TokenEntry): void {
+  openMenuId.value = null;
+  startEdit(entry);
+}
+
+function removeEntry(entry: TokenEntry): void {
+  openMenuId.value = null;
+  askRemove(entry);
 }
 
 function insertToken(name: string): void {
@@ -228,11 +256,17 @@ onBeforeUnmount(() => {
   <div class="token-sheet__wrap">
     <div class="token-sheet__backdrop" @click="emit('close')" />
     <aside class="token-sheet" role="dialog" aria-modal="true" :aria-label="t('tokens.sheet.title')">
+      <span class="token-sheet__grab" aria-hidden="true" />
+
       <header class="token-sheet__head">
         <h2 class="token-sheet__title">{{ t("tokens.sheet.title") }}</h2>
+        <button type="button" class="token-sheet__add" @click="startEdit()">
+          <span aria-hidden="true">+</span>
+          <span class="token-sheet__add-text">{{ t("tokens.sheet.add") }}</span>
+        </button>
         <button
           type="button"
-          class="token-sheet__icon"
+          class="token-sheet__icon token-sheet__close"
           :aria-label="t('chat.close')"
           :title="t('chat.close')"
           @click="emit('close')"
@@ -243,10 +277,10 @@ onBeforeUnmount(() => {
 
       <p class="token-sheet__hint">{{ t("tokens.sheet.hint") }}</p>
 
-      <div class="token-sheet__switch">
+      <div v-if="!editing" class="token-sheet__bar">
         <button
           type="button"
-          class="token-sheet__toggle"
+          class="token-sheet__seg"
           :aria-pressed="!showValues"
           @click="emit('toggle-values')"
         >
@@ -254,6 +288,15 @@ onBeforeUnmount(() => {
         </button>
         <span class="token-sheet__count">{{ t("tokens.sheet.rows", { count: rows.length }) }}</span>
       </div>
+
+      <input
+        v-if="!editing && rows.length > 4"
+        v-model="query"
+        type="search"
+        class="token-sheet__search"
+        :placeholder="t('tokens.sheet.search')"
+        :aria-label="t('tokens.sheet.search')"
+      />
 
       <p v-if="tokensBroken > 0" class="token-sheet__warn">
         {{ t("tokens.error.broken", { count: tokensBroken }) }}
@@ -294,76 +337,68 @@ onBeforeUnmount(() => {
       </form>
 
       <p v-else-if="rows.length === 0" class="token-sheet__empty">{{ t("tokens.sheet.empty") }}</p>
+      <p v-else-if="visibleRows.length === 0" class="token-sheet__empty">
+        {{ t("tokens.sheet.noMatch") }}
+      </p>
 
-      <table v-else class="token-sheet__table">
-        <thead>
-          <tr>
-            <th scope="col">{{ t("tokens.sheet.token") }}</th>
-            <th scope="col">{{ t("tokens.value") }}</th>
-            <th scope="col"><span class="token-sheet__visually-hidden">{{ t("tokens.sheet.actions") }}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="entry in rows" :key="entry.id">
-            <td class="token-sheet__token-cell">
-              <button
-                type="button"
-                class="token-sheet__token"
-                :title="t('tokens.sheet.copy')"
-                @click="copyToken(entry.name)"
-              >
-                ⟦{{ entry.name }}⟧
-              </button>
-            </td>
-            <td class="token-sheet__value-cell">
-              <button
-                type="button"
-                class="token-sheet__value"
-                :title="isRevealed(entry.id) ? t('tokens.hide') : t('tokens.reveal')"
-                @click="toggleReveal(entry.id)"
-              >
-                {{ isRevealed(entry.id) ? entry.value : "••••••" }}
-              </button>
-            </td>
-            <td class="token-sheet__row-actions">
-              <button
-                type="button"
-                class="token-sheet__icon"
-                :title="t('tokens.edit')"
-                :aria-label="t('tokens.edit')"
-                @click="startEdit(entry)"
-              >
-                ✎
-              </button>
-              <button
-                type="button"
-                class="token-sheet__icon"
-                :title="t('tokens.delete')"
-                :aria-label="t('tokens.delete')"
-                @click="askRemove(entry)"
-              >
-                ×
-              </button>
-              <button
-                type="button"
-                class="token-sheet__icon is-insert"
-                :title="t('tokens.sheet.insert')"
-                :aria-label="t('tokens.sheet.insert')"
-                @click="insertToken(entry.name)"
-              >
-                ↵
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ul v-else class="token-sheet__list">
+        <li
+          v-for="entry in visibleRows"
+          :key="entry.id"
+          class="token-card"
+          :class="{ 'is-open': openMenuId === entry.id }"
+        >
+          <button
+            type="button"
+            class="token-card__name"
+            :title="t('tokens.sheet.insert')"
+            @click="insertToken(entry.name)"
+          >
+            ⟦{{ entry.name }}⟧
+          </button>
+          <button
+            type="button"
+            class="token-card__value"
+            :title="isRevealed(entry.id) ? t('tokens.hide') : t('tokens.reveal')"
+            @click="toggleReveal(entry.id)"
+          >
+            {{ isRevealed(entry.id) ? entry.value : "••••••" }}
+          </button>
+          <button
+            type="button"
+            class="token-card__kebab"
+            :aria-expanded="openMenuId === entry.id"
+            :aria-label="t('tokens.sheet.actions')"
+            :title="t('tokens.sheet.actions')"
+            @click="toggleMenu(entry.id)"
+          >
+            ⋯
+          </button>
+          <p v-if="entry.note" class="token-card__note">{{ entry.note }}</p>
+          <div v-if="openMenuId === entry.id" class="token-card__actions">
+            <button type="button" class="token-card__action" @click="insertToken(entry.name)">
+              {{ t("tokens.sheet.insert") }}
+            </button>
+            <button type="button" class="token-card__action" @click="copyToken(entry.name)">
+              {{ t("tokens.sheet.copy") }}
+            </button>
+            <button type="button" class="token-card__action" @click="editEntry(entry)">
+              {{ t("tokens.edit") }}
+            </button>
+            <button
+              type="button"
+              class="token-card__action is-danger"
+              @click="removeEntry(entry)"
+            >
+              {{ t("tokens.delete") }}
+            </button>
+          </div>
+        </li>
+      </ul>
 
       <p v-if="notice" class="token-sheet__notice" role="status">{{ notice }}</p>
 
       <div class="token-sheet__foot">
-        <button type="button" class="token-sheet__button" @click="startEdit()">
-          + {{ t("tokens.sheet.add") }}
-        </button>
         <button type="button" class="token-sheet__link" @click="openDictionary">
           {{ t("tokens.sheet.more") }}
         </button>
@@ -384,11 +419,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .token-sheet__wrap {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 60;
   display: flex;
   justify-content: flex-end;
+  align-items: stretch;
 }
 
 .token-sheet__backdrop {
@@ -411,7 +447,13 @@ onBeforeUnmount(() => {
   background: var(--panel);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.28);
   overflow-y: auto;
+  overscroll-behavior: contain;
   animation: token-sheet-in 180ms ease;
+}
+
+/* Ручка нужна только нижней шторке на телефоне. */
+.token-sheet__grab {
+  display: none;
 }
 
 @keyframes token-sheet-fade {
@@ -432,6 +474,15 @@ onBeforeUnmount(() => {
   }
 }
 
+@keyframes token-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
 .token-sheet__head {
   display: flex;
   align-items: center;
@@ -446,6 +497,26 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
+.token-sheet__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.token-sheet__add:hover,
+.token-sheet__add:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .token-sheet__hint {
   margin: 0;
   font-size: 0.76rem;
@@ -453,24 +524,25 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
-.token-sheet__switch {
+.token-sheet__bar {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.token-sheet__toggle {
-  padding: 5px 9px;
+.token-sheet__seg {
+  min-height: 36px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 
-.token-sheet__toggle[aria-pressed="true"] {
+.token-sheet__seg[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -478,6 +550,23 @@ onBeforeUnmount(() => {
 .token-sheet__count {
   font-size: 0.74rem;
   color: var(--muted);
+}
+
+.token-sheet__search {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.token-sheet__search:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .token-sheet__warn,
@@ -499,46 +588,61 @@ onBeforeUnmount(() => {
   color: var(--muted);
 }
 
-.token-sheet__table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
+.token-sheet__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.token-sheet__table th {
-  padding: 4px 2px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.72rem;
+/* Строка справочника: имя и значение друг под другом, «⋯» — справа. */
+.token-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name kebab"
+    "value kebab"
+    "note note"
+    "actions actions";
+  gap: 2px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.token-card.is-open {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.token-card__name {
+  grid-area: name;
+  justify-self: start;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86rem;
   font-weight: 600;
   text-align: left;
-  color: var(--muted);
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.token-sheet__table td {
-  padding: 4px 2px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  vertical-align: top;
-}
-
-.token-sheet__token-cell {
-  width: 42%;
-}
-
-.token-sheet__row-actions {
-  width: 82px;
-  white-space: nowrap;
-  text-align: right;
-}
-
-.token-sheet__token,
-.token-sheet__value {
-  display: inline-block;
+.token-card__value {
+  grid-area: value;
+  justify-self: start;
   max-width: 100%;
-  padding: 2px 4px;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  min-height: 22px;
+  padding: 0;
+  border: none;
   background: none;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
   font-size: 0.78rem;
   text-align: left;
@@ -546,14 +650,83 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.token-sheet__token {
-  color: var(--accent);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.token-card__value:hover,
+.token-card__name:hover {
+  text-decoration: underline;
 }
 
-.token-sheet__token:hover,
-.token-sheet__value:hover {
+.token-card__note {
+  grid-area: note;
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.token-card__kebab {
+  grid-area: kebab;
+  align-self: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.token-card__kebab:hover,
+.token-card__kebab:focus-visible,
+.token-card.is-open .token-card__kebab {
   border-color: var(--border);
+  color: var(--text);
+}
+
+.token-card__actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.token-card__action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.token-card__action:hover,
+.token-card__action:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.token-card__action.is-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+
+.token-card__action.is-danger:hover,
+.token-card__action.is-danger:focus-visible {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .token-sheet__icon {
@@ -563,20 +736,21 @@ onBeforeUnmount(() => {
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   line-height: 1;
   cursor: pointer;
+}
+
+.token-sheet__close {
+  width: 38px;
+  height: 38px;
+  padding: 0;
 }
 
 .token-sheet__icon:hover,
 .token-sheet__icon:focus-visible {
   border-color: var(--border);
   color: var(--text);
-}
-
-.token-sheet__icon.is-insert:hover {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .token-sheet__form {
@@ -664,7 +838,9 @@ onBeforeUnmount(() => {
 
 .token-sheet__link {
   margin-inline-start: auto;
-  padding: 2px 4px;
+  text-align: right;
+  white-space: normal;
+  padding: 8px 4px;
   border: none;
   background: none;
   color: var(--muted);
@@ -681,5 +857,91 @@ onBeforeUnmount(() => {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* Телефон: нижняя шторка вместо правой панели, ≤88% высоты. */
+@media (max-width: 719px) {
+  .token-sheet__wrap {
+    justify-content: center;
+    align-items: flex-end;
+  }
+
+  .token-sheet {
+    width: 100%;
+    height: auto;
+    max-height: 88dvh;
+    padding: 6px 12px calc(10px + env(safe-area-inset-bottom));
+    border-inline-start: none;
+    border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.32);
+    animation: token-sheet-up 200ms ease;
+  }
+
+  .token-sheet__grab {
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: 2px auto 4px;
+    border-radius: 2px;
+    background: var(--border);
+  }
+
+  .token-sheet__hint {
+    display: none;
+  }
+
+  .token-sheet__add {
+    width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0;
+    font-size: 1.15rem;
+  }
+
+  .token-sheet__add-text {
+    display: none;
+  }
+
+  .token-sheet__close {
+    width: 44px;
+    height: 44px;
+    font-size: 1.1rem;
+  }
+
+  .token-sheet__seg {
+    min-height: 44px;
+  }
+
+  .token-sheet__search {
+    min-height: 44px;
+    /* 16px — иначе iOS увеличивает страницу при фокусе. */
+    font-size: 16px;
+  }
+
+  .token-card__name,
+  .token-card__value {
+    min-height: 32px;
+  }
+
+  .token-card__kebab {
+    width: 44px;
+    height: 44px;
+  }
+
+  .token-card__action {
+    min-height: 44px;
+  }
+
+  .token-sheet__field input,
+  .token-sheet__field textarea {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .token-sheet__button {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
 }
 </style>
