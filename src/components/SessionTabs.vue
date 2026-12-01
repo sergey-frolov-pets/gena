@@ -313,6 +313,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex: 0 0 auto;
   position: relative;
+  /* Жёсткая граница вкладки: если содержимое не влезает, оно обрезается,
+     а не выезжает крестиком на соседнюю вкладку. */
+  overflow: hidden;
   z-index: 1;
   align-items: center;
   min-height: 1.95rem;
@@ -397,6 +400,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   align-self: stretch;
+  min-width: 0;
+  overflow: hidden;
   min-height: 2.2rem;
   max-width: 11rem;
   padding: 0 4px 0 8px;
@@ -418,6 +423,7 @@ onBeforeUnmount(() => {
 .chat-panel__tab-close {
   display: grid;
   place-items: center;
+  flex: 0 0 auto;
   width: 20px;
   height: 20px;
   margin-inline-end: 4px;
@@ -527,6 +533,7 @@ onBeforeUnmount(() => {
 .chat-panel__tab-lock {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   margin-inline-end: 2px;
   color: var(--accent);
 }
