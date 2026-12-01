@@ -1,0 +1,143 @@
+/**
+ * Серверные сессии Gena: список подключений, выбор сервера, создание
+ * и открытие сессий на сервере.
+ *
+ * Раньше это лежало в ChatView вперемешку с гостевым режимом — он про права
+ * уже открытого диалога, поэтому остался там. Здесь только «＋» в шапке:
+ * подключения, список сессий сервера и переход в выбранную.
+ */
+import { ref, type Ref } from "vue";
+import type { TranslateFn } from "@/i18n/types";
+import type { ServerSession } from "@/lib/gena-server";
+import type { Agent, GenaServer, Session } from "@/storage/types";
+import { listServers } from "@/storage/db";
+import { createServerSession, listServerSessions, openServerSession } from "@/lib/server-sessions";
+
+export interface ServerSessionDeps {
+  /** Текущий диалог: из него берём `agentId` для новой серверной сессии. */
+  activeSession: () => Session | null | undefined;
+  /** Список моделей — запасной вариант `agentId`, если диалога ещё нет. */
+  agents: Ref<Agent[]>;
+  /** Перечитать таблицу сессий: серверная создаётся копией локальной. */
+  loadSessions: () => Promise<void>;
+  /** Открыть диалог по ID — сразу после создания или привязки. */
+  openSession: (id: string) => Promise<void>;
+  /** Подписи из словаря. */
+  t: TranslateFn;
+}
+
+/** Текст ошибки для человека: у промисов прилетает что угодно. */
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+export function useServerSessions(deps: ServerSessionDeps) {
+  const { activeSession, agents, loadSessions, openSession, t } = deps;
+
+  /** `agentId` для серверной сессии: модель текущего диалога или первая из списка. */
+  const agentIdFor = (): string => activeSession()?.agentId ?? agents.value[0]?.id ?? "";
+
+  /** Подключения Gena: читаются при открытии окна, список меняется в «Подключениях». */
+  const servers = ref<GenaServer[]>([]);
+  /** Сессии выбранного сервера — для списка в окне. */
+  const serverSessions = ref<ServerSession[]>([]);
+
+  /** Окно выбора серверной сессии. */
+  const serverDialog = ref(false);
+  /** Идёт запрос к серверу: гасит двойные тапы по «Создать» и по строке списка. */
+  const serverDialogBusy = ref(false);
+  const serverDialogError = ref("");
+  /** Выбранное подключение. */
+  const serverChoice = ref("");
+  /** Строка подсказки в шапке: «нет подключений». */
+  const serverNotice = ref("");
+
+  async function loadGenaServers(): Promise<void> {
+    servers.value = await listServers();
+  }
+
+  async function loadRemoteSessions(): Promise<void> {
+    serverDialogBusy.value = true;
+    serverDialogError.value = "";
+    try {
+      serverSessions.value = await listServerSessions(serverChoice.value);
+    } catch (e) {
+      serverSessions.value = [];
+      serverDialogError.value = messageOf(e);
+    } finally {
+      serverDialogBusy.value = false;
+    }
+  }
+
+  /** Кнопка «＋ серверная сессия»: нет серверов — подсказка, иначе сразу окно. */
+  async function addServerSession(): Promise<void> {
+    serverNotice.value = "";
+    if (servers.value.length === 0) await loadGenaServers();
+    if (servers.value.length === 0) {
+      serverNotice.value = t("chat.serverSessionNeedServer");
+      return;
+    }
+    serverChoice.value = servers.value[0].id;
+    serverDialog.value = true;
+    await loadRemoteSessions();
+  }
+
+  /** Сменили подключение в окне — перечитываем его сессии. */
+  async function onServerChoice(): Promise<void> {
+    await loadRemoteSessions();
+  }
+
+  /** Новая сессия на сервере: создаём локальную копию и открываем её. */
+  async function newServerSession(): Promise<void> {
+    // Двойной тап иначе оставляет на сервере два пустых «Новый диалог».
+    if (serverDialogBusy.value) return;
+    const agentId = agentIdFor();
+    serverDialogBusy.value = true;
+    serverDialogError.value = "";
+    try {
+      const created = await createServerSession(serverChoice.value, t("chat.newDialog"), agentId);
+      await loadSessions();
+      serverDialog.value = false;
+      await openSession(created.id);
+    } catch (e) {
+      serverDialogError.value = messageOf(e);
+    } finally {
+      serverDialogBusy.value = false;
+    }
+  }
+
+  /** Продолжить существующую сессию с сервера. */
+  async function openRemoteSession(remoteId: string): Promise<void> {
+    // Повторный тап по строке создавал вторую локальную копию того же диалога.
+    if (serverDialogBusy.value) return;
+    const agentId = agentIdFor();
+    serverDialogBusy.value = true;
+    serverDialogError.value = "";
+    try {
+      const session = await openServerSession(serverChoice.value, remoteId, agentId);
+      await loadSessions();
+      serverDialog.value = false;
+      await openSession(session.id);
+    } catch (e) {
+      serverDialogError.value = messageOf(e);
+    } finally {
+      serverDialogBusy.value = false;
+    }
+  }
+
+  return {
+    servers,
+    serverSessions,
+    serverDialog,
+    serverDialogBusy,
+    serverDialogError,
+    serverChoice,
+    serverNotice,
+    loadGenaServers,
+    loadRemoteSessions,
+    addServerSession,
+    onServerChoice,
+    newServerSession,
+    openRemoteSession,
+  };
+}

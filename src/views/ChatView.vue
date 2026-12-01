@@ -99,9 +99,6 @@ import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
 import { listMessages, listProjects, listServers, putSession } from "@/storage/db";
 import {
-  createServerSession,
-  listServerSessions,
-  openServerSession,
   serverSyncError,
   setSessionContinuation,
 } from "@/lib/server-sessions";
@@ -128,7 +125,7 @@ import {
   toggleSpeech,
 } from "@/lib/speech";
 import { documentsToMessage, type PreparedDocument } from "@/lib/documents";
-import type { Agent, GenaServer, Message, MessageAttachment, Session } from "@/storage/types";
+import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/lib/images";
 import {
   attachmentFromBlobUrl,
@@ -202,6 +199,7 @@ import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
+import { useServerSessions } from "@/views/chat/useServerSessions";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 const SourceSessionView = defineAsyncComponent(() => import("@/components/SourceSessionView.vue"));
@@ -1177,13 +1175,26 @@ watch(
 /** Шит истории диалогов (как в AiChatPanel). */
 const historyOpen = ref(false);
 /** Серверы Gena и серверные сессии: кнопка «＋» в шапке. */
-const servers = ref<GenaServer[]>([]);
-const serverDialog = ref(false);
-const serverDialogBusy = ref(false);
-const serverDialogError = ref("");
-const serverChoice = ref("");
-const serverSessions = ref<ServerSession[]>([]);
-const serverNotice = ref("");
+const {
+  servers,
+  serverSessions,
+  serverDialog,
+  serverDialogBusy,
+  serverDialogError,
+  serverChoice,
+  serverNotice,
+  loadGenaServers,
+  addServerSession,
+  onServerChoice,
+  newServerSession,
+  openRemoteSession,
+} = useServerSessions({
+  activeSession: () => activeSession.value,
+  agents,
+  loadSessions,
+  openSession,
+  t,
+});
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
 
@@ -3560,25 +3571,6 @@ function speakChat(): void {
 }
 
 
-/** Серверы читаем при открытии окна: их список меняется в «Подключениях». */
-async function loadGenaServers(): Promise<void> {
-  servers.value = await listServers();
-}
-
-async function loadRemoteSessions(): Promise<void> {
-  serverDialogBusy.value = true;
-  serverDialogError.value = "";
-  try {
-    serverSessions.value = await listServerSessions(serverChoice.value);
-  } catch (e) {
-    serverSessions.value = [];
-    serverDialogError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    serverDialogBusy.value = false;
-  }
-}
-
-/** Кнопка «＋ серверная сессия»: нет серверов — подсказка, один — сразу окно. */
 /** Идёт смена режима гостя — кнопка в шапке не мигает двойным нажатием. */
 const guestModeBusy = ref(false);
 /** Диалог на сервере, который я создал: гость пишет или только смотрит. */
@@ -3602,61 +3594,6 @@ async function toggleGuestMode(): Promise<void> {
     serverNotice.value = describeError(e);
   } finally {
     guestModeBusy.value = false;
-  }
-}
-
-async function addServerSession(): Promise<void> {
-  serverNotice.value = "";
-  if (servers.value.length === 0) await loadGenaServers();
-  if (servers.value.length === 0) {
-    serverNotice.value = t("chat.serverSessionNeedServer");
-    return;
-  }
-  serverChoice.value = servers.value[0].id;
-  serverDialog.value = true;
-  await loadRemoteSessions();
-}
-
-async function onServerChoice(): Promise<void> {
-  await loadRemoteSessions();
-}
-
-/** Новая сессия на сервере: создаём копию локально и открываем её. */
-async function newServerSession(): Promise<void> {
-  // Защита от двойного тапа: иначе на сервере появляются два пустых диалога,
-  // и оба называются «Новый диалог».
-  if (serverDialogBusy.value) return;
-  const agentId = activeSession.value?.agentId ?? agents.value[0]?.id ?? "";
-  serverDialogBusy.value = true;
-  serverDialogError.value = "";
-  try {
-    const created = await createServerSession(serverChoice.value, t("chat.newDialog"), agentId);
-    await loadSessions();
-    serverDialog.value = false;
-    await openSession(created.id);
-  } catch (e) {
-    serverDialogError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    serverDialogBusy.value = false;
-  }
-}
-
-/** Продолжить существующую сессию с сервера. */
-async function openRemoteSession(remoteId: string): Promise<void> {
-  // Двойной тап по строке списка создавал вторую локальную копию того же диалога.
-  if (serverDialogBusy.value) return;
-  const agentId = activeSession.value?.agentId ?? agents.value[0]?.id ?? "";
-  serverDialogBusy.value = true;
-  serverDialogError.value = "";
-  try {
-    const session = await openServerSession(serverChoice.value, remoteId, agentId);
-    await loadSessions();
-    serverDialog.value = false;
-    await openSession(session.id);
-  } catch (e) {
-    serverDialogError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    serverDialogBusy.value = false;
   }
 }
 
