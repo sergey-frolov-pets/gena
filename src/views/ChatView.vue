@@ -54,6 +54,7 @@ import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFeedSelection } from "@/ui/composables/useFeedSelection";
 import { useExport } from "@/ui/composables/useExport";
 import { useFieldPick } from "@/ui/composables/useFieldPick";
+import { useSelectionGesture } from "@/ui/composables/useSelectionGesture";
 import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
@@ -562,19 +563,6 @@ function describeTokenError(code: string): string {
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
-/**
- * В поле реально что-то выделено.
- *
- * Плашка живёт на смещениях в черновике, а не на живом выделении: после
- * программной вставки токена поле перерисовывается и выделение пропадает,
- * хотя действовать ещё есть над чем. Поэтому при вводе смотрим и на поле.
- */
-function hasComposerSelection(): boolean {
-  const el = composerEl.value;
-  if (!el) return false;
-  return (el.selectionEnd ?? 0) > (el.selectionStart ?? 0);
-}
-
 const {
   pendingSessionTokenIds,
   pendingAliases,
@@ -604,18 +592,35 @@ const {
 });
 
 /**
- * Выделение изменилось: показать плашку под полем.
+ * Жест по выделению: палец, таймеры, закрытие плашек.
  *
- * Плашка только в защищённом режиме. В обычном диалоге выделение текста
- * ничего не предлагает.
+ * Механика — в `useSelectionGesture`. Что считать выделением, решает
+ * `onComposerSelect` ниже: он смотрит в черновик и справочник.
  */
-/**
- * Замер высоты поля на мгновение обнуляет textarea. Событие select в этот
- * момент видит пустое выделение и закрывало плашку, которую только что открыли.
- */
-/** Флаг замера живёт в useComposer; здесь только чтение. */
-/** Палец ещё на поле: пустое выделение в начале жеста — не тап и не сброс плашки. */
-let composerPointerDown = false;
+const {
+  hasComposerSelection,
+  isPointerDown,
+  onPointerDown: onComposerPointerDown,
+  onPointerUp: onComposerPointerUp,
+  selectSoon: onComposerSelectSoon,
+  release: onComposerRelease,
+  hidePicks: hideTokenPicks,
+  onDocSelectionChange,
+  dismiss: dismissSelection,
+  dispose: disposeSelectionGesture,
+} = useSelectionGesture({
+  composerEl: () => composerEl.value,
+  measuring: () => composerMeasuring.value,
+  onSelect: () => onComposerSelect(),
+  onFeedSelect: () => onFeedSelectSoon(),
+  closeFieldPick: () => closeFieldPick(),
+  closeChatPick: () => clearChatPick(),
+  clearSelection: () => clearSelection(),
+  clearFeedSelection: () => clearFeedSelection(),
+  finishOccurrences: () => finishOccurrences(),
+  holdVoiceSend: () => holdVoiceSend(),
+});
+
 /**
  * «Другой» в облачке: выделение поставили мы сами, и плашка должна открыться
  * карточкой нового токена, а не подтверждением знакомого значения. Держим
@@ -623,16 +628,6 @@ let composerPointerDown = false;
  */
 let otherPickRange: { start: number; end: number } | null = null;
 let otherPickTimer: ReturnType<typeof setTimeout> | null = null;
-
-function onComposerPointerDown(): void {
-  composerPointerDown = true;
-  holdVoiceSend();
-}
-
-function onComposerPointerUp(): void {
-  composerPointerDown = false;
-  onComposerRelease();
-}
 
 function onComposerSelect(): void {
   // Вхождение выбрано программно стрелкой плашки — серию не сбрасываем.
@@ -657,7 +652,7 @@ function onComposerSelect(): void {
     // Тап без выделения — «Другой» больше не ждём.
     otherPickRange = null;
     // Жест ещё не закончен: маркеры выделения двигаются после pointerup.
-    if (composerPointerDown) return;
+    if (isPointerDown()) return;
     // Выделения нет — закрываем серию только если плашка и была про серию.
     if (occurrenceTotal.value === 0) clearSelection();
     // Тап по полю без выделения: что под пальцем — токен или значение?
@@ -746,39 +741,6 @@ function onComposerSelect(): void {
   if (at >= 0) occurrenceIndex.value = at;
 }
 
-/**
- * Выделение с задержкой: на телефоне маркеры выделения двигаются после
- * pointerup/touchend, а событие select приходит не во всех WebView.
- *
- * Задержка короткая: человек ждёт плашку сразу после того, как отпустил
- * палец. Ошибка в 120 мс превращалась в «облачко появилось не всегда» —
- * следующее событие сбрасывало таймер, а последнее приходило уже без
- * выделения.
- */
-let selectionTimer = 0;
-
-function onComposerSelectSoon(): void {
-  window.clearTimeout(selectionTimer);
-  selectionTimer = window.setTimeout(onComposerSelect, 40);
-}
-
-/**
- * Второй шанс для выделения: на телефоне маркеры двигаются ещё какое-то
- * время после отпускания пальца. Через 180 мс перечитываем выделение один
- * раз — без этого плашка иногда не появлялась вовсе.
- */
-let selectionRetry = 0;
-
-function onComposerSelectLater(): void {
-  window.clearTimeout(selectionRetry);
-  selectionRetry = window.setTimeout(onComposerSelect, 180);
-}
-
-/** Любое отпускание в поле: короткая проверка и одна отложенная. */
-function onComposerRelease(): void {
-  onComposerSelectSoon();
-  onComposerSelectLater();
-}
 const {
   messageForms,
   markedContent,
@@ -830,24 +792,6 @@ const {
 });
 
 onBeforeUnmount(disposeChatPick);
-
-/** Спрятать оба облачка, не меняя текст: Esc и клик мимо. */
-function hideTokenPicks(): void {
-  fieldPick.value = null;
-  fieldPickAnchor.value = null;
-  clearChatPick();
-}
-
-/** Перетаскивание выделения мышью/пальцем: поле ввода или лента сообщений. */
-function onDocSelectionChange(): void {
-  if (composerMeasuring.value) return;
-  const el = composerEl.value;
-  if (el && document.activeElement === el) {
-    onComposerSelectSoon();
-    return;
-  }
-  onFeedSelectSoon();
-}
 
 /* ── Вхождения значения: стрелки и «Заменить все» ─────────────────────── */
 
@@ -921,19 +865,6 @@ const {
   },
   t,
 });
-/**
- * Плашка под полем: новое слово, выделенный токен или серия замен.
- *
- * Одно известное жёлтое значение панель «заменить» не открывает — его
- * закрывает облачко. Несколько вхождений — панель замены. Выделенный токен
- * открывает панель добавления, там же его можно переименовать.
- */
-function dismissSelection(): void {
-  clearSelection();
-  clearFeedSelection();
-  finishOccurrences();
-}
-
 // Сменили диалог — серия замен и плашка ленты относились к прежнему.
 watch(activeSessionId, () => {
   finishOccurrences();
@@ -4703,7 +4634,7 @@ onUnmounted(() => {
   window.removeEventListener("focus", onChatFocus);
   window.clearTimeout(tokenReloadTimer);
   document.removeEventListener("selectionchange", onDocSelectionChange);
-  window.clearTimeout(selectionTimer);
+  disposeSelectionGesture();
   disposeFeedSelection();
   document.removeEventListener("pointerdown", onQuickOutside, true);
   threadObserver?.disconnect();
