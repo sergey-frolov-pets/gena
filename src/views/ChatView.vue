@@ -89,6 +89,7 @@ import {
   updateProject,
   removeProject,
   saveSessionSummary,
+  syncProjectToServer,
 } from "@/lib/projects";
 import { summarizeSession } from "@/lib/summary";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
@@ -2736,6 +2737,9 @@ async function createSessionForDraft(agentId: string, title: string): Promise<Se
   const created = await createServerSession(remote.serverId, title, agentId);
   const linked: Session = { ...created, projectId: remote.projectId };
   await putSession(linked);
+  // Привязка к проекту должна жить и на сервере: иначе диалог, созданный
+  // здесь, открывается с другого устройства как «Без проекта».
+  await syncProjectToServer(remote.projectId);
   return linked;
 }
 
@@ -4855,7 +4859,10 @@ function chooseChatProject(id: string | null): void {
 
 /** Шестерёнка в шапке правит проект диалога, а не фильтр списка. */
 function editChatProject(): void {
-  const id = activeSession.value?.projectId ?? null;
+  // Чип показывает проект диалога, а на экране «Новый диалог» — проект,
+  // выбранный в шапке. Карандаш должен править именно его: иначе вместо
+  // сведений о выбранном проекте открывалась форма создания нового.
+  const id = chatProjectId.value;
   if (id) openProjectEditById(id);
   else openProjectCreate();
 }
