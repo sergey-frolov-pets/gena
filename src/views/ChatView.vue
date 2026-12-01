@@ -218,20 +218,16 @@ import {
 } from "@/lib/tokens/display";
 import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
-import { agentRequiresTokens, tokenModeLockReason } from "@/lib/tokens/agent-lock";
+import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
 import { classifyFailure } from "@/domain/turn/failure";
 import { insertTokenAt } from "@/domain/token/insert";
-import {
-  applyTokenPick,
-  filterTokenNames,
-  findTokenTrigger,
-  type TokenTrigger,
-} from "@/domain/token/trigger";
+import { applyTokenPick, findTokenTrigger } from "@/domain/token/trigger";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
+import { useTokenMode } from "@/views/chat/useTokenMode";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
@@ -360,109 +356,6 @@ function displayContent(text: string, messageId = ""): string {
   }, dialogTokenLookup);
 }
 
-/**
- * Перевести диалог в защищённый режим или вернуть к обычному тексту.
- *
- * Работает и на экране «Новый диалог»: записи ещё нет — включаем намерение,
- * оно применится к сессии при первой отправке. Пустой справочник не помеха:
- * первый токен человек как раз и делает из выделения в поле ввода.
- */
-/** Переключение уже идёт: второй клик не должен запускать его заново. */
-const tokenSwitching = ref(false);
-
-/** Объяснение, почему защиту этого диалога снять нельзя. */
-const tokenLockOpen = ref(false);
-/** Причина замка: подключение агента сильнее локальных связей диалога. */
-const tokenLockReason = ref<"agent" | "links" | null>(null);
-const tokenLockText = computed(() =>
-  t(tokenLockReason.value === "agent" ? "chat.tokenModeAgentLocked" : "chat.tokenModeLocked"),
-);
-
-async function toggleTokenMode(): Promise<void> {
-  if (busy.value || tokenSwitching.value) return;
-  error.value = "";
-  tokenSheetOpen.value = false;
-  const session = activeSession.value;
-  const next = !isTokenSession(session);
-  tokenSwitching.value = true;
-  try {
-    // Снятие защиты смотрит только этот диалог: чужой справочник не мешает,
-    // пока здесь нет ни одной связи «значение — токен».
-    if (!next) {
-      await ensureTokens();
-      // Замок подключения сильнее локальных связей: если агент требует
-      // защиту, объясняем именно его, а не пары «значение — токен».
-      const reason = tokenModeLockReason(dialogTokenLinks(), agentTokenOnly.value);
-      if (reason) {
-        tokenLockReason.value = reason;
-        tokenLockOpen.value = true;
-        return;
-      }
-    }
-    const tokensReady = ensureTokens();
-    const noticeFor = () =>
-      showNotice(
-        next
-          ? t(tokenEntries.value.length > 0 ? "chat.tokenModeOn" : "chat.tokenModeNoEntries")
-          : t("chat.tokenModeOff"),
-      );
-    if (!session) {
-      pendingTokenMode.value = next;
-      await tokensReady;
-      noticeFor();
-      return;
-    }
-    const switching = setSessionTokenMode(session.id, next);
-    await tokensReady;
-    const result = await switching;
-    noticeFor();
-    // История переписана — перечитываем, чтобы лента совпала с базой.
-    if (result.rewritten > 0) await loadMessages(session.id);
-  } catch (e) {
-    error.value = describeError(e, t);
-  } finally {
-    tokenSwitching.value = false;
-  }
-}
-
-/** Выезжающая таблица соответствий «токен ↔ значение» — главный экран режима. */
-const tokenSheetOpen = ref(false);
-
-/** Панель «Вставить токен»: имена из справочника. */
-const tokenPickOpen = ref(false);
-const tokenNames = computed(() =>
-  tokenEntries.value.map((item) => item.name).sort((a, b) => a.localeCompare(b, "ru")),
-);
-
-/** Открытый фрагмент `⟦…` перед кареткой: подсказка по мере набора. */
-const tokenTrigger = ref<TokenTrigger | null>(null);
-
-/** Имена в панели подсказки: от триггера — отфильтрованные, от кнопки — все. */
-const tokenPickNames = computed(() => {
-  const trigger = tokenTrigger.value;
-  if (trigger) {
-    return isTokenSession(activeSession.value) ? filterTokenNames(visibleTokenNames.value, trigger.query) : [];
-  }
-  return tokenPickOpen.value ? visibleTokenNames.value : [];
-});
-
-const tokenPickVisible = computed(
-  () => tokenPickNames.value.length > 0 && (tokenTrigger.value !== null || tokenPickOpen.value),
-);
-
-function toggleTokenPick(): void {
-  if (visibleTokenNames.value.length === 0) {
-    tokenPickOpen.value = false;
-    tokenSheetOpen.value = true;
-    return;
-  }
-  tokenPickOpen.value = !tokenPickOpen.value;
-}
-
-async function leaveTokenMode(): Promise<void> {
-  tokenPickOpen.value = false;
-  await toggleTokenMode();
-}
 
 /** Вставить канон `⟦имя⟧` в позицию курсора и вернуть фокус в поле. */
 function insertTokenName(name: string): void {
@@ -589,6 +482,40 @@ const {
     error.value = text;
   },
   t: (key) => t(key as Parameters<typeof t>[0]),
+});
+
+const {
+  tokenLockOpen,
+  tokenLockText,
+  toggleTokenMode,
+  tokenSheetOpen,
+  tokenPickOpen,
+  tokenNames,
+  tokenTrigger,
+  tokenPickNames,
+  tokenPickVisible,
+  toggleTokenPick,
+  leaveTokenMode,
+} = useTokenMode({
+  busy: () => busy.value,
+  setError: (text) => {
+    error.value = text;
+  },
+  session: () => activeSession.value,
+  isTokenSession,
+  ensureTokens,
+  dialogTokenLinks,
+  agentTokenOnly: () => agentTokenOnly.value,
+  entries: () => tokenEntries.value,
+  visibleNames: () => visibleTokenNames.value,
+  setPendingTokenMode: (value) => {
+    pendingTokenMode.value = value;
+  },
+  setSessionTokenMode,
+  reloadMessages: loadMessages,
+  showNotice,
+  describeError: (e) => describeError(e, t),
+  t,
 });
 
 /**
@@ -863,7 +790,7 @@ const {
     total: occurrenceTotal,
     current: occurrenceCurrent,
   },
-  t,
+  t: (key) => t(key),
 });
 // Сменили диалог — серия замен и плашка ленты относились к прежнему.
 watch(activeSessionId, () => {
