@@ -37,6 +37,7 @@ import {
 } from "@/lib/store";
 import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
+import { draftProjectId, shouldStartDraft } from "@/lib/draft-session";
 import { collectTags } from "@/lib/session-tags";
 import { composerButtonsSignature } from "@/lib/composerLayout";
 import {
@@ -2712,7 +2713,30 @@ const chatProjectId = computed<string | null>(() =>
 
 /** Новый диалог наследует проект открытого: писать в тот же контекст ожидаемо. */
 function newSessionProjectId(): string | undefined {
-  return (activeSession.value?.projectId ?? activeProjectId.value) ?? undefined;
+  return draftProjectId(activeSession.value?.projectId, activeProjectId.value);
+}
+
+/** Активный проект на сервере: id сервера и проекта — диалог родится там же. */
+function activeServerProject(): { serverId: string; projectId: string } | null {
+  const id = activeProjectId.value;
+  if (!id) return null;
+  const project = headerProjects.value.find((item) => item.id === id);
+  if (!project?.serverId) return null;
+  return { serverId: project.serverId, projectId: project.id };
+}
+
+/**
+ * Запись под первую реплику. Локальный проект — как раньше; серверный —
+ * диалог создаётся на сервере и сразу кладётся копия в проект, чтобы
+ * серверный проект вёл себя ровно как локальный.
+ */
+async function createSessionForDraft(agentId: string, title: string): Promise<Session> {
+  const remote = activeServerProject();
+  if (!remote) return createSession(agentId, title, newSessionProjectId());
+  const created = await createServerSession(remote.serverId, title, agentId);
+  const linked: Session = { ...created, projectId: remote.projectId };
+  await putSession(linked);
+  return linked;
 }
 
 const {
@@ -3400,7 +3424,7 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSession(agent.id, sessionTitle(text), newSessionProjectId());
+  const created = await createSessionForDraft(agent.id, sessionTitle(text));
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
   }
@@ -3546,7 +3570,7 @@ async function dispatch(
       return false;
     }
     const title = sessionTitle(text);
-    session = await createSession(agent.id, title, newSessionProjectId());
+    session = await createSessionForDraft(agent.id, title);
     // Намерение защищённого режима переносим в запись до первой записи истории.
     await claimPendingTokens(session.id);
     await applyPendingTokenMode(session.id, agent);
@@ -4654,15 +4678,16 @@ async function prepareProjects(): Promise<void> {
 }
 
 /**
- * Переключение проекта: если открытый диалог из другого проекта — уходим в
- * «новый диалог», который поднимет черновик выбранного проекта.
+ * Переключение проекта в шапке: выбранный проект сразу становится контекстом
+ * для новых диалогов. Открытый диалог из другого проекта сменяем экраном
+ * «Новый диалог» — иначе выбранный проект молча оставался бы только фильтром.
  */
 function selectProject(id: string | null): void {
-  if (id === activeProjectId.value) return;
-  setActiveProject(id);
   const current = activeSession.value;
-  if (current && (current.projectId ?? null) === id) return;
-  newSession();
+  const startDraft = shouldStartDraft(current?.projectId ?? null, id, Boolean(current));
+  setActiveProject(id);
+  // Пустой экран уже готов, диалог того же проекта — остаёмся, иначе новый.
+  if (startDraft) newSession();
 }
 
 function openAllProjects(): void {
@@ -4818,20 +4843,12 @@ async function moveDialogToProject(payload: { sessionId: string; projectId: stri
 }
 
 /**
- * Выбор проекта в шапке: у открытого диалога — перенос в проект, без диалога —
- * фильтр списка истории (как раньше).
+ * Выбор проекта в шапке: проект (локальный или серверный) — это контекст новых
+ * диалогов. Серверный проект ведёт себя как локальный: диалог на сервере
+ * создаётся при первой отправке, а не сразу при выборе проекта.
  */
-async function chooseChatProject(id: string | null): Promise<void> {
-  // Серверный проект (или «сервер без проекта») — диалог сразу на сервере:
-  // отдельная кнопка «Серверная сессия» больше не нужна.
-  const project = id ? headerProjects.value.find((item) => item.id === id) ?? null : null;
-  if (project?.serverId) {
-    await chooseServerDialog({ serverId: project.serverId, projectId: project.id });
-    return;
-  }
-  // Обычный проект — контекст для новых диалогов и фильтр истории.
+function chooseChatProject(id: string | null): void {
   selectProject(id);
-  if (headerProjects.value.length > 0 || id === null) historyOpen.value = true;
 }
 
 /** Шестерёнка в шапке правит проект диалога, а не фильтр списка. */

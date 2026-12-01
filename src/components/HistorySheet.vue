@@ -170,6 +170,16 @@ const filteredSessions = computed<Session[]>(() =>
 /** Фильтр по проекту: undefined — все, null — без проекта, строка — id. */
 const projectFilter = ref<string | null | undefined>(undefined);
 
+/** Фильтр по серверу: "" — все, "local" — только на устройстве, иначе id сервера. */
+const serverFilter = ref<string>("");
+
+/** Серверы, у которых есть диалоги: пустой чип никому не нужен. */
+const serverChips = computed(() =>
+  props.servers.filter((server) =>
+    props.sessions.some((session) => (session.serverRef ?? "") === server.id),
+  ),
+);
+
 const projectChips = computed(() =>
   [...(props.projects ?? [])].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
 );
@@ -185,14 +195,28 @@ watch(
   () => props.activeProjectId,
   (id) => {
     projectFilter.value = id ?? undefined;
+    // Проект на сервере держит и историю этого сервера: выбрал серверный
+    // проект — лист показывает диалоги того же сервера, как локальный проект.
+    const project = id ? props.projects?.find((item) => item.id === id) : null;
+    serverFilter.value = project?.serverId ?? "";
   },
   { immediate: true },
 );
 
+/** Фильтр по серверу — до проекта: «только этот сервер» и «только этот проект». */
+const serverFiltered = computed<Session[]>(() => {
+  const filter = serverFilter.value;
+  if (!filter) return filteredSessions.value;
+  if (filter === "local") {
+    return filteredSessions.value.filter((session) => !session.serverId && !session.serverRef);
+  }
+  return filteredSessions.value.filter((session) => (session.serverRef ?? "") === filter);
+});
+
 const projectFiltered = computed<Session[]>(() => {
   const filter = projectFilter.value;
-  if (filter === undefined) return filteredSessions.value;
-  return filteredSessions.value.filter((session) => (session.projectId ?? null) === filter);
+  if (filter === undefined) return serverFiltered.value;
+  return serverFiltered.value.filter((session) => (session.projectId ?? null) === filter);
 });
 
 /** Точка проекта в строке: цвет и подсказка. */
@@ -214,6 +238,14 @@ watch(projectChips, (list) => {
   const filter = projectFilter.value;
   if (typeof filter === "string" && !list.some((project) => project.id === filter)) {
     projectFilter.value = undefined;
+  }
+});
+
+// Сервер убрали из подключений — фильтр по нему снимаем, иначе список пуст.
+watch(serverChips, (list) => {
+  const filter = serverFilter.value;
+  if (filter && filter !== "local" && !list.some((server) => server.id === filter)) {
+    serverFilter.value = "";
   }
 });
 
@@ -260,6 +292,42 @@ function serverNameOf(session: Session): string {
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <path d="M6 6l12 12M18 6L6 18" />
         </svg>
+      </button>
+    </div>
+    <div
+      v-if="props.servers.length > 0"
+      class="chat-panel__filter-chips chat-panel__filter-chips--servers"
+      role="group"
+      :aria-label="t('chat.filterServer')"
+    >
+      <button
+        type="button"
+        class="chat-panel__filter-chip"
+        :class="{ 'is-on': !serverFilter }"
+        :aria-pressed="!serverFilter"
+        @click="serverFilter = ''"
+      >
+        {{ t("chat.allServers") }}
+      </button>
+      <button
+        type="button"
+        class="chat-panel__filter-chip"
+        :class="{ 'is-on': serverFilter === 'local' }"
+        :aria-pressed="serverFilter === 'local'"
+        @click="serverFilter = 'local'"
+      >
+        {{ t("chat.serverLocal") }}
+      </button>
+      <button
+        v-for="server in serverChips"
+        :key="server.id"
+        type="button"
+        class="chat-panel__filter-chip"
+        :class="{ 'is-on': serverFilter === server.id }"
+        :aria-pressed="serverFilter === server.id"
+        @click="serverFilter = server.id"
+      >
+        {{ server.name }}
       </button>
     </div>
     <div class="chat-panel__filter-chips" role="group" :aria-label="t('chat.filterAgent')">
@@ -385,24 +453,22 @@ function serverNameOf(session: Session): string {
                 aria-hidden="true"
               />{{ s.title }}
             </span>
-            <span
-              v-if="rowProject(s)"
-              class="chat-panel__row-project"
-              :class="{ 'is-busy': busyIds.has(s.id) }"
-              :style="{ color: rowProject(s)!.color, '--dot-color': rowProject(s)!.color }"
-              :title="t('project.ofChat') + ': ' + rowProject(s)!.name"
-              >{{ shortProjectName(rowProject(s)!.name, 18) }}</span
-            >
-            <span v-if="!agentFilter" class="chat-panel__session-agent">
-              {{ agentNameOf(s.agentId)
-              }}<template v-if="serverNameOf(s)">
-                · <span class="chat-panel__session-server">{{
-                  t("chat.sessionOnServer", { name: serverNameOf(s) })
-                }}</span></template
+            <span class="chat-panel__session-meta">
+              <span
+                v-if="rowProject(s)"
+                class="chat-panel__row-project"
+                :class="{ 'is-busy': busyIds.has(s.id) }"
+                :style="{ color: rowProject(s)!.color, '--dot-color': rowProject(s)!.color }"
+                :title="t('project.ofChat') + ': ' + rowProject(s)!.name"
+                >{{ shortProjectName(rowProject(s)!.name, 18) }}</span
               >
-            </span>
-            <span v-if="s.tags && s.tags.length > 0" class="chat-panel__session-tags">
-              <span v-for="tag in s.tags" :key="tag" class="chat-panel__session-tag">{{ tag }}</span>
+              <span v-if="!agentFilter" class="chat-panel__session-agent">{{ agentNameOf(s.agentId) }}</span>
+              <span v-if="serverNameOf(s)" class="chat-panel__session-server">{{
+                t("chat.sessionOnServer", { name: serverNameOf(s) })
+              }}</span>
+              <span v-if="s.tags && s.tags.length > 0" class="chat-panel__session-tags">
+                <span v-for="tag in s.tags" :key="tag" class="chat-panel__session-tag">{{ tag }}</span>
+              </span>
             </span>
           </span>
           <span class="chat-panel__session-count">{{ s.messageCount }}</span>
@@ -644,6 +710,17 @@ function serverNameOf(session: Session): string {
   text-align: start;
 }
 
+/* Проект, агент, сервер и теги — одной строкой под названием: проект цветом,
+   агент обычным текстом, сервер ещё тише. Не влезло — обрезаем, не ломаем ряд. */
+.chat-panel__session-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .chat-panel__session-agent {
   color: var(--muted);
   font-size: 0.7rem;
@@ -654,15 +731,18 @@ function serverNameOf(session: Session): string {
 
 /* Серверное происхождение диалога: чуть тише имени агента. */
 .chat-panel__session-server {
-  opacity: 0.8;
+  font-size: 0.7rem;
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Теги диалога: мелкие метки под названием, чтобы не спорили с агентом. */
+/* Теги диалога: мелкие метки в той же строке, после сервера. */
 .chat-panel__session-tags {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
   gap: 3px;
-  margin-top: 2px;
+  overflow: hidden;
 }
 
 .chat-panel__session-tag {

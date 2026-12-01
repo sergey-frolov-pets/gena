@@ -149,10 +149,11 @@ label {
   min-width: 28px;
 }
 
-/* Имя проекта в строке истории: цветом проекта, перед строкой агента. */
+/* Имя проекта в строке истории: цветом проекта, в одну строку с агентом. */
 .chat-panel__row-project {
-  display: block;
-  max-width: 100%;
+  display: inline-block;
+  flex: 0 1 auto;
+  max-width: 14ch;
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.01em;

@@ -65,3 +65,91 @@ describe("HistorySheet: фильтр по проекту из шапки", () =>
     expect(titles(wrapper)).toHaveLength(3);
   });
 });
+
+/**
+ * Фильтр по серверу: выбор сервера оставляет в истории только его диалоги,
+ * «Устройство» — только локальные. Проект на сервере поднимает и фильтр сервера.
+ */
+const serverProjects = [
+  ...projects,
+  { id: "p3", name: "Серверный", createdAt: 1, updatedAt: 9, sessionIds: [], serverId: "srv1" },
+] as Project[];
+
+const servers = [
+  { id: "srv1", name: "Офис" },
+  { id: "srv2", name: "Дом" },
+];
+
+const serverSessions = [
+  { id: "s1", title: "Локальный", projectId: null, agentId: "a1", updatedAt: 4 },
+  { id: "s2", title: "На офисе", projectId: null, agentId: "a1", serverId: "r2", serverRef: "srv1", updatedAt: 3 },
+  { id: "s3", title: "На доме", projectId: null, agentId: "a1", serverId: "r3", serverRef: "srv2", updatedAt: 2 },
+  { id: "s4", title: "Офисный проект", projectId: "p3", agentId: "a1", serverId: "r4", serverRef: "srv1", updatedAt: 1 },
+] as unknown as Session[];
+
+function mountServerSheet(overrides: Record<string, unknown> = {}) {
+  return mountSheet({
+    sessions: serverSessions,
+    servers,
+    projects: serverProjects,
+    ...overrides,
+  });
+}
+
+function chipByText(wrapper: ReturnType<typeof mountSheet>, text: string) {
+  const chip = wrapper
+    .findAll(".chat-panel__filter-chip")
+    .find((item) => item.text() === text);
+  if (!chip) throw new Error(`чип «${text}» не найден`);
+  return chip;
+}
+
+/** Чипы серверов: 0 — «все», 1 — «устройство», дальше — серверы по порядку. */
+function serverChipAt(wrapper: ReturnType<typeof mountSheet>, index: number) {
+  return wrapper.findAll(".chat-panel__filter-chips--servers .chat-panel__filter-chip")[index];
+}
+
+describe("HistorySheet: фильтр по серверу", () => {
+  it("по умолчанию видны диалоги всех серверов и устройства", () => {
+    expect(titles(mountServerSheet())).toHaveLength(4);
+  });
+
+  it("выбор сервера оставляет только его диалоги", async () => {
+    const wrapper = mountServerSheet();
+    await chipByText(wrapper, "Офис").trigger("click");
+    expect(titles(wrapper)).toEqual(["На офисе", "Офисный проект"]);
+  });
+
+  it("«Устройство» оставляет только локальные диалоги", async () => {
+    const wrapper = mountServerSheet();
+    await serverChipAt(wrapper, 1).trigger("click");
+    expect(titles(wrapper)).toEqual(["Локальный"]);
+  });
+
+  it("серверный проект в шапке поднимает фильтр своего сервера", () => {
+    const wrapper = mountServerSheet({ activeProjectId: "p3" });
+    expect(titles(wrapper)).toEqual(["Офисный проект"]);
+    const active = wrapper.findAll(".chat-panel__filter-chip").filter((item) => item.classes("is-on"));
+    expect(active.map((item) => item.text())).toContain("Офис");
+  });
+
+  it("смена серверного проекта на локальный снимает фильтр сервера", async () => {
+    const wrapper = mountServerSheet({ activeProjectId: "p3" });
+    await wrapper.setProps({ activeProjectId: "p1" });
+    // Фильтр проекта p1 в этих данных пуст, но фильтр сервера уже снят:
+    // «Все проекты» возвращает диалоги всех серверов, а не только «Офиса».
+    await wrapper.find(".chat-panel__filter-chips--projects .chat-panel__filter-chip").trigger("click");
+    expect(titles(wrapper)).toHaveLength(4);
+  });
+});
+
+describe("HistorySheet: строка истории", () => {
+  it("проект и агент стоят в одной строке метаданных, но разными стилями", () => {
+    const wrapper = mountServerSheet({ activeProjectId: "p3" });
+    const meta = wrapper.find(".chat-panel__session-meta");
+    expect(meta.exists()).toBe(true);
+    expect(meta.find(".chat-panel__row-project").exists()).toBe(true);
+    expect(meta.find(".chat-panel__session-agent").exists()).toBe(true);
+    expect(meta.find(".chat-panel__session-server").exists()).toBe(true);
+  });
+});
