@@ -972,7 +972,6 @@ function onComposerRelease(): void {
   onComposerSelectLater();
 }
 
-
 /**
  * Исходная форма каждого токена: «вклада ВТБ» → ⟦вклад⟧.
  *
@@ -985,7 +984,6 @@ const formRevision = ref(0);
 function touchForms(): void {
   formRevision.value += 1;
 }
-
 
 /** Все написания записи: значение и варианты, без падежей словаря. */
 function spellingsOf(name: string): string[] {
@@ -1774,7 +1772,6 @@ const {
   declinedKey: (sessionId) => declinedKey(sessionId ?? activeSessionId.value ?? ""),
   historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
 });
-
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
 const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
@@ -2920,7 +2917,6 @@ watch(displayValues, () => {
   void autoGrow();
 });
 
-
 /** Облачко тапа стоит над словом: пересчитываем, когда поле или фрагмент меняются. */
 watch(fieldPick, () => void placeFieldPick(), { flush: "post" });
 
@@ -3653,7 +3649,6 @@ function removeQueued(id: string): void {
   queue.value = queue.value.filter((q) => q.id !== id);
 }
 
-
 /** Вернуть реплику из очереди в поле ввода — её можно поправить. */
 async function editQueued(id: string): Promise<void> {
   const item = queue.value.find((q) => q.id === id);
@@ -3675,8 +3670,6 @@ async function editQueued(id: string): Promise<void> {
 }
 
 /** Взять следующую реплику очереди и отправить. */
-
-
 
 /** Проверка дневного лимита вызовов; false — отправлять нельзя. */
 async function withinLimit(agent: Agent): Promise<boolean> {
@@ -4232,9 +4225,6 @@ async function copyText(id: string, text: string): Promise<void> {
   }
 }
 
-
-
-
 const CHAT_SPEECH_ID = "chat";
 
 /** Сообщение, внутри которого стоит курсор или выделение. */
@@ -4272,7 +4262,6 @@ function speakChat(): void {
   if (parts.length === 0) return;
   speakParts(CHAT_SPEECH_ID, parts);
 }
-
 
 /** Серверы читаем при открытии окна: их список меняется в «Подключениях». */
 async function loadGenaServers(): Promise<void> {
@@ -4872,7 +4861,6 @@ async function confirmProjectRemoval(): Promise<void> {
   }
 }
 
-
 watch(
   () => sessions.value.map((session) => session.id + ":" + (session.projectId ?? "")).join(","),
   () => {
@@ -4988,7 +4976,6 @@ function filesOf(message: Message): MessageAttachment[] {
   return (message.attachments ?? []).filter((item) => item.kind === "file");
 }
 
-
 </script>
 
 <template>
@@ -5008,20 +4995,9 @@ function filesOf(message: Message): MessageAttachment[] {
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- Панель над лентой: название диалога. Действия и чип проекта уходят
-         телепортами в шапку приложения (см. ниже). -->
-    <div class="chat-panel__toolbar">
-      <span
-        class="chat-panel__title-text"
-        :aria-label="activeSession?.title || t('chat.selectOrCreate')"
-        v-longpress="() => showTitle(activeSession?.title || '')"
-      >
-        {{ activeSession?.title || t("chat.newDialog") }}
-      </span>
-    </div>
     <!-- Чип проекта и кнопки действий живут в шапке приложения. Телепорты стоят
-         снаружи панели над лентой: внутри неё они умирали вместе с панелью, и
-         шапка оставалась без проекта и без кнопок. -->
+         здесь, на безусловном уровне: внутри панели над лентой они умирали
+         вместе с ней, и шапка оставалась без проекта и без кнопок. -->
     <Teleport to="#topbar-project" defer>
         <div class="chat-panel__project-slot">
           <ProjectSwitcher
@@ -6224,7 +6200,6 @@ function filesOf(message: Message): MessageAttachment[] {
       @close="sourceOpen = false"
     />
 
-
     <ConfirmModal
       :open="Boolean(confirmProjectDelete)"
       :title="t('project.delete')"
@@ -6286,17 +6261,6 @@ function filesOf(message: Message): MessageAttachment[] {
   border-radius: 14px;
   background: var(--panel);
   overflow: hidden;
-}
-
-.chat-panel__toolbar {
-  /* Строки над лентой не сжимаются: иначе при нехватке высоты (плашка обновления,
-     ландшафт) браузер режет их, и заголовки вкладок уезжают под край панели. */
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
 }
 
 /* --- Шапка приложения: проект и действия -------------------------------- */
@@ -6450,15 +6414,6 @@ function filesOf(message: Message): MessageAttachment[] {
   background: var(--panel-2);
 }
 
-.chat-panel__title-text {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  font-size: 0.92rem;
-}
-
 .chat-panel__rename {
   flex: 1 1 auto;
   min-width: 0;
@@ -6561,9 +6516,6 @@ function filesOf(message: Message): MessageAttachment[] {
 
 /* --- Пузыри: как .ai-chat-panel__message --------------------------------- */
 
-
-
-
 /* Время появления сообщения — мелко, в начале строки автора. */
 
 /* Живой счётчик хода: виден всё время, пока агент работает. */
@@ -6602,9 +6554,6 @@ function filesOf(message: Message): MessageAttachment[] {
 }
 
 /* Длительность ответа: «42 с», «1 мин 05 с». */
-
-
-
 
 /* Кнопка шагов хода: иконка-шеврон + счётчик шагов. */
 .chat-panel__action--steps {
@@ -6801,19 +6750,10 @@ function filesOf(message: Message): MessageAttachment[] {
   font-size: 0.72rem;
 }
 
-
-
-
 @media (max-width: 720px) {
   .chat-panel {
     border-radius: 0;
     border-inline: 0;
-  }
-  .chat-panel__toolbar {
-    padding: 4px 6px;
-  }
-  .chat-panel__title-text {
-    font-size: 0.95rem;
   }
   .chat-panel__dock {
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
@@ -6888,10 +6828,6 @@ function filesOf(message: Message): MessageAttachment[] {
   display: none;
 }
 
-
-
-
-
 .chat-panel__lightbox {
   position: fixed;
   inset: 0;
@@ -6911,9 +6847,6 @@ function filesOf(message: Message): MessageAttachment[] {
 }
 
 /* Документы в истории сообщений: бейджи под текстом. */
-
-
-
 
 /* --- Единый блок размышлений: счётчик мыслей ---------------------------- */
 .chat-panel__thought-count {
@@ -7224,9 +7157,6 @@ function filesOf(message: Message): MessageAttachment[] {
   /* Пустое место вокруг облачка не мешает тапам по полю. */
   pointer-events: none;
 }
-
-
-
 
 /* Пока место не посчитано, облачко не мелькает в углу поля. */
 .chat-panel__pick:not(.is-placed) {
@@ -8049,12 +7979,6 @@ function filesOf(message: Message): MessageAttachment[] {
   }
 }
 
-@media (min-width: 1100px) {
-  .chat-panel__title-text {
-    font-size: 1rem;
-  }
-}
-
 /* ---------- Markdown в ленте (lib/markdown.ts) ----------
    Приходит через v-html: scoped-атрибут на вставленные элементы не попадает,
    поэтому эти правила глобальные. */
@@ -8331,18 +8255,6 @@ function filesOf(message: Message): MessageAttachment[] {
 
 .md-table tr:last-child > * {
   border-bottom: 0;
-}
-
-
-/* Заголовок диалога: теперь текст, а не кнопка — правится только карандашом. */
-.chat-panel__toolbar > .chat-panel__title-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 6px 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
 }
 
 .chat-panel__notice {
