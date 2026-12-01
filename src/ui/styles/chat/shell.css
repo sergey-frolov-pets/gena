@@ -1,0 +1,682 @@
+/* --- Каркас: как .ai-chat-panel ------------------------------------------- */
+.chat-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  /* Высоту отдаёт колонка .app: шапка, плашки и подвал занимают своё место,
+     панель забирает остаток. Фиксированный вычет ломался, когда плашек не было
+     или их было несколько. */
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.chat-panel__toolbar {
+  /* Строки над лентой не сжимаются: иначе при нехватке высоты (плашка обновления,
+     ландшафт) браузер режет их, и заголовки вкладок уезжают под край панели. */
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-panel__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-panel__title:hover {
+  background: var(--panel-2);
+}
+
+.chat-panel__title-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.chat-panel__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.chat-panel__agentbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-panel__agent {
+  width: auto;
+  max-width: min(240px, 46vw);
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 0.82rem;
+}
+
+.chat-panel__badge {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.chat-panel__usage {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* --- Stage и история ------------------------------------------------------ */
+.chat-panel__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-panel__messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+/* Обёртка нужна ResizeObserver: рост контента возвращает читателя к низу. */
+.chat-panel__thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+}
+
+/* Футер сразу под полем ввода, одной низкой строкой. */
+.chat-panel__footer {
+  flex: 0 0 auto;
+  margin: 0;
+  line-height: 1;
+}
+
+.chat-panel__footer :deep(.app-footer) {
+  padding: 0 2px 2px;
+  border-top: 0;
+  background: transparent;
+  line-height: 1;
+}
+
+/* Кнопка «показать раньше»: над окном рендера, по центру, ненавязчивая. */
+.chat-panel__earlier {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 4px;
+}
+
+.chat-panel__earlier-btn {
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat-panel__earlier-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* --- Пузыри: как .ai-chat-panel__message --------------------------------- */
+
+
+
+
+/* Время появления сообщения — мелко, в начале строки автора. */
+
+/* Живой счётчик хода: виден всё время, пока агент работает. */
+.chat-panel__turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 6px;
+  padding: 3px 10px;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  /* Как кнопки в доке: полупрозрачная, чтобы не спорить с лентой. */
+  opacity: 0.62;
+}
+
+.chat-panel__turn svg {
+  flex: 0 0 auto;
+  opacity: 0.8;
+}
+
+/* На телефоне без открытого поля ввода — в доке, рядом со «Стоп». */
+.chat-panel__turn.is-dock {
+  margin: 0;
+  align-self: center;
+  padding: 6px 12px;
+  font-size: 0.74rem;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  color: var(--text);
+}
+
+/* Длительность ответа: «42 с», «1 мин 05 с». */
+
+
+
+
+/* Кнопка шагов хода: иконка-шеврон + счётчик шагов. */
+.chat-panel__action--steps {
+  width: auto;
+  gap: 2px;
+  padding: 0 5px;
+}
+
+.chat-panel__action-count {
+  font-size: 0.68rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Размышления: строка с шевроном, текст приглушённый (как в Cursor) --- */
+.chat-panel__thought {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.chat-panel__thought-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 6px 3px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.chat-panel__thought.is-open {
+  cursor: pointer;
+}
+
+.chat-panel__thought-toggle:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
+}
+
+.chat-panel__thought-chevron {
+  flex: 0 0 auto;
+  transition: transform 0.15s ease;
+}
+
+.chat-panel__thought.is-open .chat-panel__thought-chevron {
+  transform: rotate(90deg);
+}
+
+.chat-panel__thought-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  align-self: stretch;
+  transition: grid-template-rows 0.18s ease;
+}
+
+.chat-panel__thought.is-open .chat-panel__thought-body {
+  grid-template-rows: 1fr;
+}
+
+.chat-panel__thought-inner {
+  overflow: hidden;
+  min-height: 0;
+  margin-left: 7px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__thought.is-open .chat-panel__thought-inner {
+  padding-top: 4px;
+  padding-bottom: 2px;
+}
+
+.chat-panel__thinking {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+/* --- Dock: композер как в AiChatPanel ------------------------------------ */
+.chat-panel__dock {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+  padding: 0 8px 4px;
+}
+
+/* Мягкая маска: сообщения «уходят» под композер, а не обрываются. */
+.chat-panel__dock::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: -18px;
+  height: 18px;
+  background: linear-gradient(to top, var(--panel), transparent);
+  pointer-events: none;
+}
+
+.chat-panel__composer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.chat-panel__recording {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+  color: var(--danger);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.chat-panel__recording-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: gena-recording-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes gena-recording-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.chat-panel__warning {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.78rem;
+}
+
+.chat-panel__notice {
+  margin: 0;
+  color: var(--ok);
+  font-size: 0.75rem;
+}
+
+.chat-panel__link {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* --- Реплика, забранная в поле ввода ------------------------------------ */
+/* Плашка стоит в потоке формы: выше кнопок токенов (они висят абсолютно
+   над полем), поэтому ничего её не перекрывает. */
+.chat-panel__lift {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+
+
+
+@media (max-width: 720px) {
+  .chat-panel {
+    border-radius: 0;
+    border-inline: 0;
+  }
+  .chat-panel__toolbar {
+    padding: 4px 6px;
+  }
+  .chat-panel__title-text {
+    font-size: 0.95rem;
+  }
+  .chat-panel__dock {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+}
+
+/* --- Пустое состояние: стартеры ------------------------------------------ */
+.chat-panel__empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 16px;
+  text-align: center;
+}
+
+.chat-panel__empty-text,
+.chat-panel__empty-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+/* Диалог проекта пустой: цветная метка проекта и его имя над «Сообщений пока нет». */
+.chat-panel__empty-project {
+  margin: 0 0 2px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__empty-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.chat-panel__empty-title {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chat-panel__starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.chat-panel__starter {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.chat-panel__starter:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* --- Вложения ------------------------------------------------------------ */
+.chat-panel__file {
+  display: none;
+}
+
+
+
+
+
+.chat-panel__lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.chat-panel__lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  object-fit: contain;
+}
+/* Скорость озвучки: компактный select рядом с кнопкой динамика. */
+.chat-panel__rate {
+  flex: 0 0 auto;
+  width: auto;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+/* Документы в истории сообщений: бейджи под текстом. */
+
+
+
+
+/* --- Единый блок размышлений: счётчик мыслей ---------------------------- */
+.chat-panel__thought-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* --- Телефон: ввод по тапу, поверх ленты -------------------------------- */
+.chat-panel__open-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* Строка-приглашение: понятный вход в поле ввода, тап по ней открывает ввод. */
+.chat-panel__open-input {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: start;
+  cursor: text;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+
+.chat-panel__open-input svg {
+  flex: 0 0 auto;
+  opacity: 0.8;
+}
+
+.chat-panel__open-input span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-panel__open-input:hover,
+.chat-panel__open-input:focus-visible {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.chat-panel__quick-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--accent);
+  opacity: 0.62;
+  cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.chat-panel__quick-trigger:hover,
+.chat-panel__quick-trigger:focus-visible {
+  opacity: 1;
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.chat-panel__quick-trigger.is-listening,
+.chat-panel__quick-trigger.is-listening:hover:not(:disabled) {
+  opacity: 1;
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, var(--panel-2));
+  animation: gena-mic-pulse 1.4s ease-in-out infinite;
+}
+
+.chat-panel__quick-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* «Стоп» в доке: полупрозрачная круглая кнопка, видна пока агент работает */
+.chat-panel__open-stop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--danger);
+  opacity: 0.62;
+  cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.chat-panel__open-stop:hover,
+.chat-panel__open-stop:focus-visible {
+  opacity: 1;
+  border-color: var(--danger);
+  color: var(--text);
+}
+
+/* --- Шевроны прокрутки: по центру правого края --------------------------- */
+.chat-panel__jump {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.chat-panel__jump-btn {
+  pointer-events: auto;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.chat-panel__jump-btn:hover,
+.chat-panel__jump-btn:active {
+  opacity: 0.95;
+  color: var(--text);
+}
+
+/* --- Защищённый режим: отдельный тип диалога --------------------------------- */
+/* Фон заметно меняется (не color-mix — он не во всех WebView), в нём
+   полупрозрачный замок — видно, что диалог защищённый. */

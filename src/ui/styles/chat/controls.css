@@ -1,0 +1,330 @@
+.chat-panel__tokenbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  /* Над полем, но вне потока: лента идёт под кнопками, полосы фона нет.
+     Прижимаем к правому краю поля ввода: слева уже стоит кнопка-глаз. */
+  position: absolute;
+  z-index: 6;
+  bottom: calc(100% + 6px);
+  inset-inline-end: 6px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+}
+
+/* Подпись режима: видно, что диалог защищённый, ещё до нажатия кнопок. */
+/* Строка кнопок под подписью. */
+.chat-panel__tokenbar-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+
+.chat-panel__tokenbar-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-panel__tokenbar .chat-panel__token-btn {
+  pointer-events: auto;
+}
+
+.chat-panel__tokenbar::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-panel__tokenbar-lock {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 0 2px;
+  color: var(--danger);
+}
+
+/* Подложки у панели нет и при выключенном режиме: остаются только кнопки. */
+.chat-panel__tokenbar.is-off {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chat-panel__token-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat-panel__token-toggle:hover,
+.chat-panel__token-toggle:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-panel__token-btn {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* Иконочная кнопка панели: компактный квадрат, смысл — в тултипе. */
+.chat-panel__token-btn.is-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.chat-panel__token-btn.is-icon:hover,
+.chat-panel__token-btn.is-icon:focus-visible {
+  color: var(--text);
+  border-color: var(--tokens-edge);
+}
+
+/* Кнопки панели токенов — того же размера, что кнопки шапки чата
+   (.chat-panel__tool: 32×32, на телефоне 40×40). */
+.chat-panel__tokenbar .chat-panel__token-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+.chat-panel__tokenbar .chat-panel__token-btn.is-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.chat-panel__tokenbar .chat-panel__token-toggle {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
+/* Кнопки шапки и панели токенов — крупнее на компьютере. Композер сюда
+   НЕ входит: у него свои размеры (32px в строку, 26px в столбце), и общее
+   правило 40×40 раньше перебивало столбец — кнопки не сжимались. */
+@media (min-width: 721px) {
+  .chat-panel__token-btn.is-icon,
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon,
+  .chat-panel__selection-close,
+  .chat-panel__pick-close,
+  .chat-panel__selection-arrow {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat-panel__token-btn.is-icon svg,
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon svg,
+  .chat-panel__selection-close svg,
+  .chat-panel__pick-close svg,
+  .chat-panel__selection-arrow svg {
+    width: 22px;
+    height: 22px;
+  }
+
+}
+
+@media (max-width: 720px) {
+  .chat-panel__tokenbar .chat-panel__token-btn {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.88rem;
+  }
+
+  .chat-panel__tokenbar .chat-panel__token-btn.is-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat-panel__tokenbar .chat-panel__token-toggle {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 0.88rem;
+  }
+}
+
+.chat-panel__token-btn:hover,
+.chat-panel__token-btn:focus-visible {
+  border-color: var(--accent);
+}
+
+.chat-panel__token-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-panel__token-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.chat-panel__token-btn.is-exit {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+.chat-panel__token-btn.is-primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---------- Кнопки-иконки и приглушённый текст ----------
+   Общие для ChatView и HistorySheet, поэтому глобально (по-прежнему
+   под префиксом chat-panel__, в другие экраны не течёт). */
+.chat-panel__tool {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-panel__tool:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.chat-panel__tool:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chat-panel__tool.is-on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Щит в режиме «поиск ПД моделью»: только бейдж S, без обводки кнопки. */
+.chat-panel__tool.is-server {
+  box-shadow: none;
+}
+
+/* S-бейдж у щита: сидит внутри кнопки, под иконкой справа, за край не вылезает. */
+.chat-panel__shield-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: transparent;
+  color: currentColor;
+  font-size: 0.5rem;
+  font-weight: 700;
+  line-height: 11px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.chat-panel__tool.is-server .chat-panel__shield-badge.is-down {
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+.chat-panel__tool.is-text {
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.82rem;
+}
+
+.chat-panel__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-panel__action:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.chat-panel__action.is-on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.chat-panel__muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.chat-panel__action.is-danger:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+@media (max-width: 720px) {
+  .chat-panel__tool {
+    width: 40px;
+    height: 40px;
+  }
+  .chat-panel__tool.is-text {
+    min-height: 40px;
+    font-size: 0.88rem;
+  }
+  .chat-panel__action {
+    width: 32px;
+    height: 32px;
+  }
+  .chat-panel__muted {
+    font-size: 0.9rem;
+  }
+}
+
+@media (min-width: 1100px) {
+  .chat-panel__title-text {
+    font-size: 1rem;
+  }
+}
+
+/* ---------- Markdown в ленте (lib/markdown.ts) ----------
+   Приходит через v-html: scoped-атрибут на вставленные элементы не попадает,
+   поэтому эти правила глобальные. */
