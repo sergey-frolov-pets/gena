@@ -249,6 +249,16 @@ import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
+/**
+ * Открытый диалог. Объявлен в самом начале намеренно: панель приватности и
+ * другие composables зовут `isTokenSession(activeSession)` из своих watcher'ов
+ * ещё до конца setup, и ниже по файлу это давало TDZ
+ * «Cannot access 'activeSession' before initialization» в консоли.
+ */
+const activeSession = computed<Session | undefined>(() =>
+  sessions.value.find((s) => s.id === activeSessionId.value),
+);
+
 const { t, locale } = useLocale();
 const draft = ref("");
 const error = ref("");
@@ -2703,10 +2713,6 @@ const deleteConfirmText = computed(() => {
   }
   return t("chat.deleteConfirm", { title: session.title });
 });
-
-const activeSession = computed<Session | undefined>(() =>
-  sessions.value.find((s) => s.id === activeSessionId.value),
-);
 
 /** Проект открытого диалога: именно его показывает чип в шапке. */
 const chatProjectId = computed<string | null>(() => activeSession.value?.projectId ?? null);
