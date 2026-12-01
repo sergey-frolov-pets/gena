@@ -484,6 +484,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  /* Ряд действий не должен «съезжать» под иконку бренда: он идёт своей строкой
+     и повторяет высоту иконочных кнопок хедера. */
+  min-height: var(--icon-btn-size);
 }
 
 .topbar-tools:empty {
@@ -668,11 +671,13 @@ onBeforeUnmount(() => {
 
 .brand-icon {
   /* Ровно высота иконочной кнопки: 32×32, рамка рисуется внутри (border-box). */
+  flex: 0 0 auto;
   width: var(--icon-btn-size);
   height: var(--icon-btn-size);
   box-sizing: border-box;
   display: block;
-  border-radius: 8px;
+  /* Скругление меньше стороны: иконка не «выпирает» углами за строку хедера. */
+  border-radius: 7px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
 }
@@ -784,12 +789,18 @@ onBeforeUnmount(() => {
    подпись бренда уступает место кнопке «назад». */
 @media (max-width: 720px) {
   .topbar {
-    --icon-btn-size: 40px;
-    gap: 8px;
-    padding: 6px 10px;
+    /* Компактная шапка: иконка и кнопки одного размера, две строки по 28 px. */
+    --icon-btn-size: 28px;
+    gap: 6px;
+    row-gap: 4px;
+    padding: 4px 8px;
   }
   .brand-name {
-    font-size: 1rem;
+    font-size: 0.95rem;
+  }
+  /* Подпись «AI chat» на телефоне отдаёт высоту: остаётся одно название. */
+  .brand-sub {
+    display: none;
   }
   .back-btn {
     padding: 8px 2px;

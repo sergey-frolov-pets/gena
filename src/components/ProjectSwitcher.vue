@@ -28,10 +28,17 @@ const props = defineProps<{
   chatMode?: boolean;
   /** Название открытого диалога — для подсказки в меню. */
   chatTitle?: string;
+  /**
+   * Подключения к серверам Gena. Серверный диалог создаётся выбором серверного
+   * проекта или строки «сервер без проекта» — отдельной кнопки в шапке нет.
+   */
+  servers?: { id: string; name: string }[];
 }>();
 
 const emit = defineEmits<{
   select: [id: string | null];
+  /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
+  server: [payload: { serverId: string; projectId: string | null }];
   all: [];
   create: [];
   /** Правка активного проекта: имя, цвет, описание, контекст. */
@@ -90,6 +97,11 @@ function onCreate(): void {
 function onEdit(): void {
   close();
   emit("edit");
+}
+
+function onServer(serverId: string): void {
+  close();
+  emit("server", { serverId, projectId: null });
 }
 
 function onDocPointer(event: PointerEvent): void {
@@ -189,8 +201,31 @@ onBeforeUnmount(() => {
       >
         <span class="psw__dot" :style="{ background: colorMap.get(project.id) }" aria-hidden="true"></span>
         <span class="psw__row-name">{{ project.name }}</span>
+        <!-- Серверный проект: диалог уйдёт на сервер, помечаем стрелкой. -->
+        <span v-if="project.serverId" class="psw__server" aria-hidden="true">⇅</span>
         <span class="psw__count">{{ counts[project.id] ?? 0 }}</span>
       </button>
+      <!-- Серверы: диалог создаётся там же, где и обычный — выбором строки. -->
+      <template v-if="servers && servers.length">
+        <div class="psw__sep" role="separator"></div>
+        <button
+          v-for="server in servers"
+          :key="server.id"
+          type="button"
+          class="psw__row"
+          role="option"
+          :aria-selected="false"
+          @click="onServer(server.id)"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="4" width="17" height="6" rx="1.6" />
+            <rect x="3.5" y="14" width="17" height="6" rx="1.6" />
+            <path d="M7 7h.01M7 17h.01" />
+          </svg>
+          <span class="psw__row-name">{{ t("project.serverNone") }}</span>
+          <span class="psw__count">{{ server.name }}</span>
+        </button>
+      </template>
       <div class="psw__sep" role="separator"></div>
       <button
         v-if="active"
@@ -318,6 +353,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Метка серверного проекта в строке списка: диалог создаётся на сервере. */
+.psw__server {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  color: var(--muted);
 }
 
 .psw__menu {

@@ -11,6 +11,7 @@ export const chatMessages = {
   "chat.newDialog": "新对话",
   "project.title": "项目",
   "project.none": "无项目",
+  "project.serverNone": "无项目的服务器",
   "project.moveTo": "移动到项目",
   "project.ofChat": "对话所属项目",
   "project.movedTo": "对话已移到项目「%s」",

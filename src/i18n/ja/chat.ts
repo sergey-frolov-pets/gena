@@ -11,6 +11,7 @@ export const chatMessages = {
   "chat.newDialog": "新しいダイアログ",
   "project.title": "プロジェクト",
   "project.none": "プロジェクトなし",
+  "project.serverNone": "プロジェクトなしのサーバー",
   "project.moveTo": "プロジェクトへ移動",
   "project.ofChat": "チャットのプロジェクト",
   "project.movedTo": "チャットを「%s」プロジェクトへ移動しました",

@@ -106,8 +106,6 @@ import { canCall, getCallCount, recordCall } from "@/storage/usage";
 import { listMessages, listProjects, listServers, listSessions, putSession } from "@/storage/db";
 import {
   createServerSession,
-  listServerSessions,
-  openServerSession,
   serverSyncError,
   setSessionContinuation,
 } from "@/lib/server-sessions";
@@ -1800,11 +1798,7 @@ watch(
 const historyOpen = ref(false);
 /** Серверы Gena и серверные сессии: кнопка «＋» в шапке. */
 const servers = ref<GenaServer[]>([]);
-const serverMenuOpen = ref(false);
 const serverDialogBusy = ref(false);
-const serverDialogError = ref("");
-const serverChoice = ref("");
-const serverSessions = ref<ServerSession[]>([]);
 const serverNotice = ref("");
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
@@ -2009,10 +2003,6 @@ function onQuickOutside(event: Event): void {
       agentMenuOpen.value = false;
     }
   }
-  // Меню серверных сессий: список и «＋» живут внутри своей обёртки.
-  if (serverMenuOpen.value && !target.closest("[data-server-trigger]")) {
-    serverMenuOpen.value = false;
-  }
   // Мини-меню «Сохранить в md»: галочка и кнопка живут внутри своей обёртки.
   if (mdMenuOpen.value && !target.closest("[data-md-trigger]")) {
     closeMdMenu();
@@ -2027,7 +2017,6 @@ function onQuickOutside(event: Event): void {
 useEscapeKey((event) => {
   quickOpen.value = false;
   agentMenuOpen.value = false;
-  serverMenuOpen.value = false;
   closeMdMenu();
   if (fieldPick.value || chatPick.value) {
     event.preventDefault();
@@ -2714,8 +2703,15 @@ const deleteConfirmText = computed(() => {
   return t("chat.deleteConfirm", { title: session.title });
 });
 
-/** Проект открытого диалога: именно его показывает чип в шапке. */
-const chatProjectId = computed<string | null>(() => activeSession.value?.projectId ?? null);
+/**
+ * Проект открытого диалога: именно его показывает чип в шапке.
+ * Пока диалога нет (экран «Новый диалог»), чип показывает выбранный проект —
+ * именно в него попадёт первая отправка. Иначе новый диалог выглядел как
+ * «Без проекта», хотя проект выбран сверху.
+ */
+const chatProjectId = computed<string | null>(() =>
+  activeSession.value ? activeSession.value.projectId ?? null : activeProjectId.value ?? null,
+);
 
 /** Новый диалог наследует проект открытого: писать в тот же контекст ожидаемо. */
 function newSessionProjectId(): string | undefined {
@@ -4283,20 +4279,6 @@ async function loadGenaServers(): Promise<void> {
   servers.value = await listServers();
 }
 
-async function loadRemoteSessions(): Promise<void> {
-  serverDialogBusy.value = true;
-  serverDialogError.value = "";
-  try {
-    serverSessions.value = await listServerSessions(serverChoice.value);
-  } catch (e) {
-    serverSessions.value = [];
-    serverDialogError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    serverDialogBusy.value = false;
-  }
-}
-
-/** Кнопка «＋ серверная сессия»: нет серверов — подсказка, один — сразу окно. */
 /** Идёт смена режима гостя — кнопка в шапке не мигает двойным нажатием. */
 const guestModeBusy = ref(false);
 /** Диалог на сервере, который я создал: гость пишет или только смотрит. */
@@ -4323,67 +4305,42 @@ async function toggleGuestMode(): Promise<void> {
   }
 }
 
-/** Кнопка «серверы» в хедере: меню сессий с доступных серверов. */
-async function toggleServerMenu(): Promise<void> {
-  if (serverMenuOpen.value) {
-    serverMenuOpen.value = false;
+/**
+ * Новый диалог на сервере. Кнопки «Серверная сессия» в шапке больше нет:
+ * серверный диалог создаётся выбором серверного проекта (или «сервер без
+ * проекта») — то есть ровно тем же действием, что и обычный.
+ */
+async function newServerSession(serverId: string, projectId: string | null = null): Promise<void> {
+  // Защита от двойного тапа: иначе на сервере появляются два пустых диалога.
+  if (serverDialogBusy.value) return;
+  if (!serverId) {
+    serverNotice.value = t("chat.serverSessionNeedServer");
     return;
   }
+  const agentId = activeSession.value?.agentId ?? agents.value[0]?.id ?? "";
+  serverDialogBusy.value = true;
   serverNotice.value = "";
+  try {
+    const created = await createServerSession(serverId, t("chat.newDialog"), agentId);
+    // Серверный проект — сразу кладём копию в проект, иначе он останется «без проекта».
+    if (projectId) await moveDialogToProject({ sessionId: created.id, projectId });
+    await loadSessions();
+    await openSession(created.id);
+  } catch (e) {
+    serverNotice.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    serverDialogBusy.value = false;
+  }
+}
+
+/** Выбор «серверного» пункта в переключателе проектов: список серверов лениво. */
+async function chooseServerDialog(event: { serverId: string; projectId: string | null }): Promise<void> {
   if (servers.value.length === 0) await loadGenaServers();
   if (servers.value.length === 0) {
     serverNotice.value = t("chat.serverSessionNeedServer");
     return;
   }
-  // Выбранный сервер держим, пока он есть в списке: иначе прыгает на первый.
-  if (!servers.value.some((item) => item.id === serverChoice.value)) {
-    serverChoice.value = servers.value[0].id;
-  }
-  serverMenuOpen.value = true;
-  await loadRemoteSessions();
-}
-
-async function onServerChoice(): Promise<void> {
-  await loadRemoteSessions();
-}
-
-/** Новая сессия на сервере: создаём копию локально и открываем её. */
-async function newServerSession(): Promise<void> {
-  // Защита от двойного тапа: иначе на сервере появляются два пустых диалога,
-  // и оба называются «Новый диалог».
-  if (serverDialogBusy.value) return;
-  const agentId = activeSession.value?.agentId ?? agents.value[0]?.id ?? "";
-  serverDialogBusy.value = true;
-  serverDialogError.value = "";
-  try {
-    const created = await createServerSession(serverChoice.value, t("chat.newDialog"), agentId);
-    await loadSessions();
-    serverMenuOpen.value = false;
-    await openSession(created.id);
-  } catch (e) {
-    serverDialogError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    serverDialogBusy.value = false;
-  }
-}
-
-/** Продолжить существующую сессию с сервера. */
-async function openRemoteSession(remoteId: string): Promise<void> {
-  // Двойной тап по строке списка создавал вторую локальную копию того же диалога.
-  if (serverDialogBusy.value) return;
-  const agentId = activeSession.value?.agentId ?? agents.value[0]?.id ?? "";
-  serverDialogBusy.value = true;
-  serverDialogError.value = "";
-  try {
-    const session = await openServerSession(serverChoice.value, remoteId, agentId);
-    await loadSessions();
-    serverMenuOpen.value = false;
-    await openSession(session.id);
-  } catch (e) {
-    serverDialogError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    serverDialogBusy.value = false;
-  }
+  await newServerSession(event.serverId, event.projectId);
 }
 
 async function togglePin(session: Session): Promise<void> {
@@ -4876,14 +4833,16 @@ async function moveDialogToProject(payload: { sessionId: string; projectId: stri
  * фильтр списка истории (как раньше).
  */
 async function chooseChatProject(id: string | null): Promise<void> {
-  const session = activeSession.value;
-  if (!session) {
-    selectProject(id);
+  // Серверный проект (или «сервер без проекта») — диалог сразу на сервере:
+  // отдельная кнопка «Серверная сессия» больше не нужна.
+  const project = id ? headerProjects.value.find((item) => item.id === id) ?? null : null;
+  if (project?.serverId) {
+    await chooseServerDialog({ serverId: project.serverId, projectId: project.id });
     return;
   }
-  await moveDialogToProject({ sessionId: session.id, projectId: id });
-  const name = id ? headerProjects.value.find((project) => project.id === id)?.name ?? "" : "";
-  showNotice(name ? t("project.movedTo", { name }) : t("project.movedOut"));
+  // Обычный проект — контекст для новых диалогов и фильтр истории.
+  selectProject(id);
+  if (headerProjects.value.length > 0 || id === null) historyOpen.value = true;
 }
 
 /** Шестерёнка в шапке правит проект диалога, а не фильтр списка. */
@@ -5051,9 +5010,8 @@ function filesOf(message: Message): MessageAttachment[] {
     </p>
     <!-- toolbar: только действия. Название диалога живёт в его вкладке, чтобы
          не дублироваться; без вкладок (истории нет) заголовок остаётся здесь. -->
-    <div class="chat-panel__toolbar">
+    <div v-if="recentTabs.length === 0" class="chat-panel__toolbar">
       <span
-        v-if="recentTabs.length === 0"
         class="chat-panel__title-text"
         :aria-label="activeSession?.title || t('chat.selectOrCreate')"
         v-longpress="() => showTitle(activeSession?.title || '')"
@@ -5069,7 +5027,9 @@ function filesOf(message: Message): MessageAttachment[] {
             :loose-count="headerLoose"
             :chat-mode="!!activeSession"
             :chat-title="activeSession?.title ?? ''"
+            :servers="servers"
             @select="chooseChatProject"
+            @server="chooseServerDialog"
             @all="openAllProjects"
             @create="openProjectCreate"
             @edit="editChatProject"
@@ -5103,65 +5063,6 @@ function filesOf(message: Message): MessageAttachment[] {
           <path d="M12 5v14M5 12h14" />
         </svg>
       </button>
-      <div class="chat-tools__pick" data-server-trigger>
-      <button
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': serverMenuOpen }"
-        v-tip="t('chat.serverSession')"
-        :aria-label="t('chat.serverSession')"
-        :aria-haspopup="true"
-        :aria-expanded="serverMenuOpen"
-        :disabled="agents.length === 0"
-        @click="toggleServerMenu"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3.5" y="4" width="17" height="6" rx="1.6" />
-          <rect x="3.5" y="14" width="17" height="6" rx="1.6" />
-          <path d="M7 7h.01M7 17h.01" />
-        </svg>
-      </button>
-      <!-- Сессии с доступных серверов: тот же список, что был в модалке,
-           но выпадающим меню прямо в хедере. -->
-      <div
-        v-if="serverMenuOpen"
-        class="chat-tools__menu chat-tools__menu--servers"
-        role="group"
-        :aria-label="t('chat.serverSession')"
-      >
-        <label v-if="servers.length > 1" class="chat-tools__field">
-          <span>{{ t("chat.serverSessionPick") }}</span>
-          <select v-model="serverChoice" @change="onServerChoice">
-            <option v-for="item in servers" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="chat-tools__new"
-          :disabled="serverDialogBusy"
-          @click="newServerSession"
-        >
-          ＋ {{ t("chat.serverSessionNew") }}
-        </button>
-        <p v-if="serverDialogError" class="error small">{{ serverDialogError }}</p>
-        <p v-if="serverDialogBusy" class="muted small">{{ t("connections.servers.checking") }}</p>
-        <p v-else-if="serverSessions.length === 0" class="muted small">
-          {{ t("chat.serverSessionEmpty") }}
-        </p>
-        <div v-else class="chat-tools__list">
-          <button
-            v-for="item in serverSessions"
-            :key="item.id"
-            type="button"
-            :disabled="serverDialogBusy"
-            @click="openRemoteSession(item.id)"
-          >
-            <span>{{ item.title }}</span>
-            <small>{{ item.messageCount ?? 0 }} · {{ new Date(item.updatedAt).toLocaleDateString() }}</small>
-          </button>
-        </div>
-      </div>
-      </div>
       <button
         v-if="canToggleGuestMode"
         type="button"
@@ -6391,7 +6292,7 @@ function filesOf(message: Message): MessageAttachment[] {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -8128,12 +8029,13 @@ function filesOf(message: Message): MessageAttachment[] {
 
 @media (max-width: 720px) {
   .chat-panel__tool {
-    width: 40px;
-    height: 40px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
   }
   .chat-panel__tool.is-text {
-    min-height: 40px;
-    font-size: 0.88rem;
+    min-height: 30px;
+    font-size: 0.82rem;
   }
   .chat-panel__action {
     width: 32px;

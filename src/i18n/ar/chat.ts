@@ -11,6 +11,7 @@ export const chatMessages = {
   "chat.newDialog": "حوار جديد",
   "project.title": "مشروع",
   "project.none": "بدون مشروع",
+  "project.serverNone": "خادم بدون مشروع",
   "project.moveTo": "نقل إلى مشروع",
   "project.ofChat": "مشروع المحادثة",
   "project.movedTo": "نُقلت المحادثة إلى مشروع «%s»",

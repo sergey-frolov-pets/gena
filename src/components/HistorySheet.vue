@@ -176,6 +176,19 @@ const projectChips = computed(() =>
 
 const colorMap = computed(() => projectColors(props.projects ?? []));
 
+/**
+ * Проект, выбранный в шапке, — это и фильтр истории: лист открывается сразу
+ * на диалогах этого проекта. «Без проекта» в шапке фильтр не включает
+ * (иначе список схлопнулся бы до пустых диалогов) — для этого есть чип в листе.
+ */
+watch(
+  () => props.activeProjectId,
+  (id) => {
+    projectFilter.value = id ?? undefined;
+  },
+  { immediate: true },
+);
+
 const projectFiltered = computed<Session[]>(() => {
   const filter = projectFilter.value;
   if (filter === undefined) return filteredSessions.value;
