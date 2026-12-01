@@ -48,6 +48,7 @@ const shiftX = ref(0);
 const active = computed(() => props.projects.find((project) => project.id === props.activeId) ?? null);
 const label = computed(() => active.value?.name ?? t("project.none"));
 const color = computed(() => (active.value ? colorOfProject(active.value) : "currentColor"));
+const description = computed(() => active.value?.description ?? "");
 
 const sorted = computed(() =>
   [...props.projects].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
@@ -133,9 +134,24 @@ onBeforeUnmount(() => {
       @click="toggle"
     >
       <span class="psw__dot" :style="{ background: color }" aria-hidden="true"></span>
-      <span class="psw__name">{{ label }}</span>
+      <span class="psw__text">
+        <span class="psw__name">{{ label }}</span>
+        <span v-if="description" class="psw__desc">{{ description }}</span>
+      </span>
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+    <button
+      v-if="active"
+      type="button"
+      class="psw__edit"
+      :title="t('project.editTitle')"
+      :aria-label="t('project.editTitle')"
+      @click.stop="onEdit"
+    >
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 20h4l10-10-4-4L4 16v4z" />
       </svg>
     </button>
     <div
@@ -206,8 +222,53 @@ onBeforeUnmount(() => {
 <style scoped>
 .psw {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   min-width: 0;
   max-width: 42vw;
+}
+
+.psw__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 30vw;
+}
+
+.psw__desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--muted, #6b7280);
+}
+
+.psw__edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel-2, transparent);
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+}
+
+.psw__edit:hover,
+.psw__edit:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.psw__edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .psw__chip {
