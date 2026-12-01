@@ -123,9 +123,7 @@ import {
   speechRate,
   toggleSpeech,
 } from "@/lib/speech";
-import type { PreparedDocument } from "@/lib/documents";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
-import type { PreparedImage } from "@/lib/images";
 import {
   attachmentFromBlobUrl,
   fetchMediaBlob,
@@ -197,7 +195,7 @@ import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
 import { useChatQueue } from "@/views/chat/useChatQueue";
-import { useChatSend } from "@/views/chat/useChatSend";
+import { useChatSend, type ComposerPayload } from "@/views/chat/useChatSend";
 import { useServerSessions } from "@/views/chat/useServerSessions";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
@@ -1548,24 +1546,6 @@ const { online } = useConnection({
   resumePending,
 });
 
-/** Реплика, готовая к отправке: текст + вложения (в памяти, до отправки). */
-interface ComposerPayload {
-  text: string;
-  images: PreparedImage[];
-  docs: PreparedDocument[];
-  /**
-   * Исходные формы токенов по порядку вхождений.
-   * Только в памяти: в IndexedDB у очереди этого поля нет.
-   */
-  forms?: string[];
-  /**
-   * Приложенный контекст (другие диалоги и проекты). Только в памяти:
-   * к реплике он добавляется при отправке и в историю не пишется.
-   */
-  context?: ContextChip[];
-}
-
-/** Реплика, ждущая ответа агента. */
 interface QueuedMessage extends ComposerPayload {
   id: string;
   /** false — текст уже поправлен в истории, дублировать сообщение не нужно. */
@@ -2007,50 +1987,6 @@ const activeSession = computed<Session | undefined>(() =>
   sessions.value.find((s) => s.id === activeSessionId.value),
 );
 
-/**
- * Доставка реплики агенту: проверки, создание диалога, история, ход.
- * Список зависимостей длинный, но плоский — dispatch не держит своих ref'ов.
- */
-const { dispatch } = useChatSend({
-  error,
-  contextStates,
-  activeSession,
-  activeSessionId,
-  sessions,
-  agents,
-  agentId,
-  activeProjectId,
-  privacySendTypes,
-  pendingTokenSendAck: () => pendingTokenSendAck,
-  clearPendingTokenSendAck: () => {
-    pendingTokenSendAck = false;
-  },
-  lifted,
-  t,
-  isTokenSession,
-  tokensReady,
-  loadTokens,
-  fixOutgoing,
-  withinLimit,
-  createSession,
-  claimPendingTokens,
-  applyPendingTokenMode,
-  ackTokenSend,
-  loadMessages,
-  getAgentKey,
-  showNotice,
-  appendMessage,
-  removeMessage,
-  listMessages,
-  messages,
-  visibleHistory,
-  historyFor,
-  storedContent,
-  keepForms,
-  collectAutoTokens,
-  exchange,
-});
-
 const {
   feedSelection,
   feedName,
@@ -2117,6 +2053,67 @@ watch(
 const activeAgent = computed(() =>
   agents.value.find((a) => a.id === (activeSession.value?.agentId ?? agentId.value)),
 );
+
+/**
+ * Доставка реплики агенту: проверки, создание диалога, история, ход.
+ * Список зависимостей длинный, но плоский — dispatch не держит своих ref'ов.
+ */
+const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
+  error,
+  contextStates,
+  activeSession,
+  activeSessionId,
+  sessions,
+  agents,
+  agentId,
+  activeProjectId,
+  privacySendTypes,
+  pendingTokenSendAck: () => pendingTokenSendAck,
+  clearPendingTokenSendAck: () => {
+    pendingTokenSendAck = false;
+  },
+  lifted,
+  t,
+  isTokenSession,
+  tokensReady,
+  loadTokens,
+  fixOutgoing,
+  withinLimit,
+  createSession,
+  claimPendingTokens,
+  applyPendingTokenMode,
+  ackTokenSend,
+  loadMessages,
+  getAgentKey,
+  showNotice,
+  appendMessage,
+  removeMessage,
+  listMessages,
+  messages,
+  visibleHistory,
+  historyFor,
+  storedContent,
+  keepForms,
+  collectAutoTokens,
+  exchange,
+  notice,
+  activeAgent,
+  pendingTokenSend,
+  takeComposer,
+  dropLifted,
+  showTokenText,
+  keptForms,
+  describeError,
+  queue,
+  immediate,
+  startQueued,
+  stopTurn,
+  isBusySession,
+  liveTurnCount,
+  turnLimit: () => runner.limit,
+  newId,
+  startSession,
+});
 
 const callLimit = computed(() => activeAgent.value?.settings.callLimit ?? 0);
 
@@ -2707,27 +2704,6 @@ async function startSession(text: string): Promise<string | undefined> {
 }
 
 /**
- * Поставить реплику в очередь. Диалог фиксируется в момент постановки:
- * у реплики из «Нового диалога» он создаётся сразу, чтобы позже она
- * не ушла в тот диалог, который окажется открытым.
- */
-async function enqueue(
-  payload: ComposerPayload,
-  persist = true,
-  targetSessionId?: string,
-): Promise<void> {
-  const sessionId =
-    targetSessionId ?? activeSessionId.value ?? (await startSession(payload.text));
-  // Очередь лежит в IndexedDB: в защищённом режиме текст кладём токенами.
-  const target = sessions.value.find((s) => s.id === sessionId);
-  const text = storedContent(payload.text, target);
-  queue.value = [
-    ...queue.value,
-    { id: newId("q"), persist, sessionId, at: Date.now(), ...payload, text },
-  ];
-}
-
-/**
  * Клавиши композера: Shift+Enter / Ctrl+Enter / Cmd+Enter — отправить,
  * простой Enter — перенос строки (решение Сергея, 20.11.2026).
  */
@@ -2743,70 +2719,7 @@ const { onComposerKey } = useComposerKeys({
   onSend: () => void send(),
 });
 
-async function send(): Promise<void> {
-  error.value = "";
-  notice.value = "";
-  // Без выбранного агента реплику отправлять некуда — поле не очищаем.
-  if (!activeAgent.value) {
-    error.value = t("chat.error.chooseAgent");
-    return;
-  }
-  const session = activeSession.value;
-  // Первая отправка в токеновом диалоге — обязательное подтверждение.
-  // Дальше диалог помнит, что агенту уходят только токены.
-  // Новый диалог тоже: режим уже включён намерением, подтверждение спрашиваем до отправки.
-  if ((session ? isTokenSession(session) : isTokenSession(null)) && !session?.tokenSendAck) {
-    pendingTokenSend.value = true;
-    return;
-  }
-  await sendNow();
-}
-
-async function sendNow(): Promise<void> {
-  const payload = takeComposer();
-  if (!payload) return;
-  // Реплика, забранная в поле ввода: её заменит новое сообщение.
-  const replace =
-    lifted.value && lifted.value.message.sessionId === activeSessionId.value
-      ? lifted.value.message
-      : undefined;
-  // В этом диалоге уже идёт ход или одновременно работают все слоты —
-  // реплика ждёт в очереди своего диалога. Чужой ход ей не помеха.
-  const targetId = activeSessionId.value;
-  if ((targetId && isBusySession(targetId)) || liveTurnCount() >= runner.limit) {
-    await dropLifted();
-    await enqueue(payload);
-    return;
-  }
-  try {
-    const sent = await dispatch(payload, true, undefined, replace);
-    // Не ушло (нет ключа, лимит) — текст возвращаем в поле, реплика ждёт отмены.
-    if (!sent && replace) showTokenText(replace.content, keptForms(replace.id));
-  } catch (e) {
-    error.value = describeError(e, t);
-  }
-}
-
 /** Отправить реплику из очереди немедленно: текущий ход прерывается. */
-function sendQueuedNow(id: string): void {
-  const item = queue.value.find((q) => q.id === id);
-  if (!item) return;
-  queue.value = queue.value.filter((q) => q.id !== id);
-  const key = item.sessionId ?? activeSessionId.value;
-  // Диалог свободен — реплика уходит сразу, чужие ходы её не ждут.
-  if (!key || !isBusySession(key)) {
-    startQueued(item);
-    return;
-  }
-  immediate.value = { ...immediate.value, [key]: item };
-  stopTurn(key);
-}
-
-function removeQueued(id: string): void {
-  queue.value = queue.value.filter((q) => q.id !== id);
-}
-
-
 /** Вернуть реплику из очереди в поле ввода — её можно поправить. */
 async function editQueued(id: string): Promise<void> {
   const item = queue.value.find((q) => q.id === id);

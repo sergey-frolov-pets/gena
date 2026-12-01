@@ -28,8 +28,8 @@ export interface ComposerPayload {
   text: string;
   images: PreparedImage[];
   docs: PreparedDocument[];
-  forms?: readonly string[];
-  context?: readonly ContextChip[];
+  forms?: string[];
+  context?: ContextChip[];
 }
 
 /** Состояние, которое dispatch читает и меняет. */
@@ -92,7 +92,42 @@ export interface ChatSendActions {
   lifted: Ref<{ message: Message } | null>;
 }
 
-export interface ChatSendDeps extends ChatSendState, ChatSendActions {}
+/** Реплика, ждущая ответа агента: живёт в очереди и переживает переключение. */
+export interface SendQueueItem extends ComposerPayload {
+  id: string;
+  /** false — текст уже поправлен в истории, дублировать сообщение не нужно. */
+  persist: boolean;
+  /** Диалог, в который реплика была написана. */
+  sessionId?: string;
+  at: number;
+}
+
+/** Очередь и слоты: сколько ходов идёт и кому отдать следующую реплику. */
+export interface ChatSendOutbox {
+  queue: Ref<SendQueueItem[]>;
+  /** Реплики «отправить сейчас»: уходят сразу после текущего хода. */
+  immediate: Ref<Record<string, SendQueueItem>>;
+  startQueued: (item: SendQueueItem) => void;
+  stopTurn: (sessionId: string) => void;
+  isBusySession: (sessionId: string) => boolean;
+  liveTurnCount: () => number;
+  /** Потолок одновременных ходов — читается на каждой отправке. */
+  turnLimit: () => number;
+  newId: (prefix: string) => string;
+  startSession: (text: string) => Promise<string | undefined>;
+}
+
+export interface ChatSendDeps extends ChatSendState, ChatSendActions, ChatSendOutbox {
+  notice: Ref<string>;
+  activeAgent: Ref<Agent | undefined>;
+  /** Первая отправка в защищённом диалоге ждёт подтверждения. */
+  pendingTokenSend: Ref<boolean>;
+  takeComposer: () => ComposerPayload | null;
+  dropLifted: () => Promise<void>;
+  showTokenText: (text: string, saved?: readonly string[] | null) => void;
+  keptForms: (messageId: string) => readonly string[] | null | undefined;
+  describeError: (e: unknown, t: TranslateFn) => string;
+}
 
 /** Заголовок нового диалога — первая строка реплики. */
 function sessionTitle(text: string, t: TranslateFn): string {
@@ -276,5 +311,98 @@ export function useChatSend(deps: ChatSendDeps) {
     return true;
   }
 
-  return { dispatch };
+  /**
+   * Поставить реплику в очередь. Диалог фиксируется в момент постановки:
+   * у реплики из «Нового диалога» он создаётся сразу, чтобы позже она
+   * не ушла в тот диалог, который окажется открытым.
+   */
+  async function enqueue(
+    payload: ComposerPayload,
+    persist = true,
+    targetSessionId?: string,
+  ): Promise<void> {
+    const sessionId = targetSessionId ?? activeSessionId.value ?? (await deps.startSession(payload.text));
+    // Очередь лежит в IndexedDB: в защищённом режиме текст кладём токенами.
+    const target = sessions.value.find((s) => s.id === sessionId);
+    deps.queue.value = [
+      ...deps.queue.value,
+      {
+        id: deps.newId("q"),
+        persist,
+        sessionId,
+        at: Date.now(),
+        ...payload,
+        text: deps.storedContent(payload.text, target),
+      },
+    ];
+  }
+
+  /**
+   * Отправить из поля ввода. Пустое поле не проверяем и не чистим: если
+   * отправлять некуда, текст остаётся на месте — его не должно терять.
+   */
+  async function send(): Promise<void> {
+    error.value = "";
+    deps.notice.value = "";
+    if (!deps.activeAgent.value) {
+      error.value = deps.t("chat.error.chooseAgent");
+      return;
+    }
+    const session = activeSession.value;
+    // Первая отправка в защищённом диалоге — обязательное подтверждение;
+    // у нового диалога режим уже включён намерением.
+    if ((session ? deps.isTokenSession(session) : deps.isTokenSession(null)) && !session?.tokenSendAck) {
+      deps.pendingTokenSend.value = true;
+      return;
+    }
+    await sendNow();
+  }
+
+  async function sendNow(): Promise<void> {
+    const payload = deps.takeComposer();
+    if (!payload) return;
+    // Реплика, забранная в поле ввода: её заменит новое сообщение.
+    const replace =
+      deps.lifted.value && deps.lifted.value.message.sessionId === activeSessionId.value
+        ? deps.lifted.value.message
+        : undefined;
+    // Ход уже идёт или слоты заняты — реплика ждёт в очереди своего диалога.
+    const targetId = activeSessionId.value;
+    if (
+      (targetId && deps.isBusySession(targetId)) ||
+      deps.liveTurnCount() >= deps.turnLimit()
+    ) {
+      await deps.dropLifted();
+      await enqueue(payload);
+      return;
+    }
+    try {
+      const sent = await dispatch(payload, true, undefined, replace);
+      // Не ушло (нет ключа, лимит) — текст возвращаем в поле, реплика ждёт отмены.
+      if (!sent && replace) deps.showTokenText(replace.content, deps.keptForms(replace.id));
+    } catch (e) {
+      error.value = deps.describeError(e, deps.t);
+    }
+  }
+
+  /** Отправить реплику из очереди немедленно: текущий ход прерывается. */
+  function sendQueuedNow(id: string): void {
+    const item = deps.queue.value.find((q) => q.id === id);
+    if (!item) return;
+    deps.queue.value = deps.queue.value.filter((q) => q.id !== id);
+    const key = item.sessionId ?? activeSessionId.value;
+    // Диалог свободен — реплика уходит сразу, чужие ходы её не ждут.
+    if (!key || !deps.isBusySession(key)) {
+      deps.startQueued(item);
+      return;
+    }
+    deps.immediate.value = { ...deps.immediate.value, [key]: item };
+    deps.stopTurn(key);
+  }
+
+  function removeQueued(id: string): void {
+    deps.queue.value = deps.queue.value.filter((q) => q.id !== id);
+  }
+
+  return { dispatch, enqueue, send, sendNow, sendQueuedNow, removeQueued };
 }

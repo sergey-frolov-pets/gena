@@ -9,7 +9,7 @@
 import { ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent, Message, Session } from "@/storage/types";
-import type { ChatSendDeps } from "./useChatSend";
+import type { ChatSendDeps, SendQueueItem } from "./useChatSend";
 
 vi.mock("@/lib/tokens/outgoing", () => ({ forAgent: (text: string) => text }));
 vi.mock("@/lib/documents", () => ({ documentsToMessage: (text: string) => text }));
@@ -57,7 +57,7 @@ function setup(over: Partial<ChatSendDeps> = {}) {
     clearPendingTokenSendAck: vi.fn(),
   };
 
-  const deps: ChatSendDeps = {
+  const base = {
     ...state,
     t: ((key: string) => key) as never,
     isTokenSession: vi.fn(() => false),
@@ -85,9 +85,26 @@ function setup(over: Partial<ChatSendDeps> = {}) {
     collectAutoTokens: vi.fn(),
     exchange: vi.fn(async () => undefined),
     lifted: ref(null),
-    ...over,
+    notice: ref(""),
+    activeAgent: ref<Agent | undefined>(agent()),
+    pendingTokenSend: ref(false),
+    takeComposer: vi.fn(() => ({ text: "привет", images: [], docs: [] })),
+    dropLifted: vi.fn(async () => undefined),
+    showTokenText: vi.fn(),
+    keptForms: vi.fn(() => undefined),
+    describeError: vi.fn((e: unknown) => String(e)),
+    queue: ref<SendQueueItem[]>([]),
+    immediate: ref<Record<string, SendQueueItem>>({}),
+    startQueued: vi.fn(),
+    stopTurn: vi.fn(),
+    isBusySession: vi.fn(() => false),
+    liveTurnCount: vi.fn(() => 0),
+    turnLimit: vi.fn(() => 2),
+    newId: vi.fn((prefix: string) => `${prefix}1`),
+    startSession: vi.fn(async () => "s-new"),
   };
 
+  const deps = { ...base, ...over } as ChatSendDeps;
   const api = useChatSend(deps);
   return { api, deps, ...deps };
 }
@@ -258,5 +275,167 @@ describe("useChatSend.dispatch", () => {
     await s.api.dispatch({ ...payload, forms: ["⟦сумма⟧", "5000"] }, true);
 
     expect(s.keepForms).toHaveBeenCalledWith("m1", ["⟦сумма⟧", "5000"]);
+  });
+});
+
+describe("useChatSend.send", () => {
+  it("без агента не отправляет и не чистит поле", async () => {
+    const s = setup({ activeAgent: ref(undefined) });
+
+    await s.api.send();
+
+    expect(s.error.value).toBe("chat.error.chooseAgent");
+    expect(s.takeComposer).not.toHaveBeenCalled();
+  });
+
+  it("в защищённом диалоге первая отправка ждёт подтверждения", async () => {
+    const s = setup({
+      isTokenSession: vi.fn(() => true),
+      activeSession: ref(session("s1", { tokenSendAck: false } as Partial<Session>)),
+    });
+
+    await s.api.send();
+
+    expect(s.pendingTokenSend.value).toBe(true);
+    expect(s.takeComposer).not.toHaveBeenCalled();
+  });
+
+  it("отправка очищает прежние плашки и уходит в доставку", async () => {
+    const s = setup();
+    s.error.value = "старая ошибка";
+    s.notice.value = "старая подсказка";
+
+    await s.api.send();
+
+    expect(s.error.value).toBe("");
+    expect(s.notice.value).toBe("");
+    expect(s.exchange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useChatSend.sendNow", () => {
+  it("пустое поле — тихий выход без ошибок", async () => {
+    const s = setup({ takeComposer: vi.fn(() => null) });
+
+    await s.api.sendNow();
+
+    expect(s.exchange).not.toHaveBeenCalled();
+  });
+
+  it("занятый диалог — реплика уходит в очередь, а не в агента", async () => {
+    const s = setup({ isBusySession: vi.fn(() => true) });
+
+    await s.api.sendNow();
+
+    expect(s.dropLifted).toHaveBeenCalled();
+    expect(s.queue.value).toHaveLength(1);
+    expect(s.queue.value[0].sessionId).toBe("s1");
+    expect(s.exchange).not.toHaveBeenCalled();
+  });
+
+  it("все слоты заняты — тоже очередь, даже в свободном диалоге", async () => {
+    const s = setup({ liveTurnCount: vi.fn(() => 2), turnLimit: vi.fn(() => 2) });
+
+    await s.api.sendNow();
+
+    expect(s.queue.value).toHaveLength(1);
+    expect(s.exchange).not.toHaveBeenCalled();
+  });
+
+  it("в защищённом диалоге в очередь кладётся текст токенами", async () => {
+    const s = setup({
+      isBusySession: vi.fn(() => true),
+      storedContent: vi.fn(() => "⟦сумма⟧"),
+    });
+
+    await s.api.sendNow();
+
+    expect(s.queue.value[0].text).toBe("⟦сумма⟧");
+  });
+
+  it("из «Нового диалога» при занятых слотах диалог создаётся сразу", async () => {
+    // У нового диалога ещё нет id, поэтому «занят» он быть не может: очередь
+    // возникает только из-за потолка одновременных ходов.
+    const s = setup({
+      activeSessionId: ref(null),
+      liveTurnCount: vi.fn(() => 2),
+      turnLimit: vi.fn(() => 2),
+      startSession: vi.fn(async () => "s-fresh"),
+    });
+
+    await s.api.sendNow();
+
+    expect(s.startSession).toHaveBeenCalledWith("привет");
+    expect(s.queue.value[0].sessionId).toBe("s-fresh");
+  });
+
+  it("не ушло — забранная из истории реплика возвращается в поле", async () => {
+    const removed = message("m-old");
+    const s = setup({
+      agents: ref([agent({ sealedKey: undefined })]),
+      lifted: ref({ message: removed }),
+    });
+
+    await s.api.sendNow();
+
+    expect(s.showTokenText).toHaveBeenCalledWith(removed.content, undefined);
+  });
+
+  it("падение доставки превращается в текст ошибки", async () => {
+    const s = setup({ agents: ref([]) });
+
+    await s.api.sendNow();
+
+    expect(s.error.value).toBe("chat.error.chooseAgent");
+  });
+});
+
+describe("useChatSend: очередь", () => {
+  const item: SendQueueItem = {
+    id: "q1",
+    persist: true,
+    sessionId: "s1",
+    at: 0,
+    text: "в очереди",
+    images: [],
+    docs: [],
+  };
+
+  it("свободный диалог — реплика уходит сразу", async () => {
+    const s = setup({ queue: ref([item]) });
+
+    s.api.sendQueuedNow("q1");
+
+    expect(s.startQueued).toHaveBeenCalledWith(item);
+    expect(s.stopTurn).not.toHaveBeenCalled();
+    expect(s.queue.value).toHaveLength(0);
+  });
+
+  it("занятый диалог — ход прерывается, реплика ждёт «отправить сейчас»", async () => {
+    const s = setup({ queue: ref([item]), isBusySession: vi.fn(() => true) });
+
+    s.api.sendQueuedNow("q1");
+
+    expect(s.stopTurn).toHaveBeenCalledWith("s1");
+    expect(s.immediate.value.s1).toEqual(item);
+    expect(s.startQueued).not.toHaveBeenCalled();
+  });
+
+  it("неизвестная реплика ничего не ломает", async () => {
+    const s = setup({ queue: ref([item]) });
+
+    s.api.sendQueuedNow("нет-такой");
+
+    expect(s.startQueued).not.toHaveBeenCalled();
+    expect(s.queue.value).toHaveLength(1);
+  });
+
+  it("удаление убирает только свою реплику", async () => {
+    const other = { ...item, id: "q2" };
+    const s = setup({ queue: ref([item, other]) });
+
+    s.api.removeQueued("q1");
+
+    expect(s.queue.value.map((q) => q.id)).toEqual(["q2"]);
   });
 });
