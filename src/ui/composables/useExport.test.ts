@@ -81,19 +81,43 @@ describe("useExport", () => {
     }
   });
 
-  it("меню двигается внутрь только когда оно в DOM", async () => {
+  it("меню сдвигается внутрь через transform, знак не переворачивается", async () => {
     const { api } = setup();
     // В node нет layout: без элемента функция молча выходит.
     expect(() => api.clampMenu()).not.toThrow();
+
     const el = {
-      style: { marginLeft: "" },
-      getBoundingClientRect: () => ({ left: 900, right: 1140, width: 240 }),
+      style: { transform: "translateX(40px)" },
+      getBoundingClientRect: () => ({ left: -16, right: 224, width: 240 }),
     } as unknown as HTMLElement;
-    vi.stubGlobal("window", { innerWidth: 800 });
+    vi.stubGlobal("window", { innerWidth: 360 });
     api.menuEl.value = el;
     api.clampMenu();
-    expect(el.style.marginLeft).not.toBe("");
+    // Левый край −16 → сдвиг вправо на 24 (8 − (−16)); margin-left не трогаем.
+    expect(el.style.transform).toBe("translateX(24px)");
+    expect((el.style as unknown as Record<string, string>).marginLeft).toBeUndefined();
     vi.unstubAllGlobals();
     await nextTick();
+  });
+
+  it("положение пересчитывается при повороте и ресайзе", async () => {
+    const { api } = setup();
+    const handlers = new Map<string, () => void>();
+    vi.stubGlobal("window", {
+      innerWidth: 360,
+      addEventListener: (name: string, cb: () => void) => handlers.set(name, cb),
+      removeEventListener: (name: string) => handlers.delete(name),
+    });
+    api.menuEl.value = {
+      style: { transform: "" },
+      getBoundingClientRect: () => ({ left: -16, right: 224, width: 240 }),
+    } as unknown as HTMLElement;
+    api.toggleMenu();
+    await nextTick();
+    expect([...handlers.keys()].sort()).toEqual(["orientationchange", "resize"]);
+    api.closeMenu();
+    await nextTick();
+    expect(handlers.size).toBe(0);
+    vi.unstubAllGlobals();
   });
 });

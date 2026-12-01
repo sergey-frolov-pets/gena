@@ -1,4 +1,4 @@
-import { nextTick, ref } from "vue";
+import { getCurrentScope, nextTick, onScopeDispose, ref, watch } from "vue";
 import { clampShiftX } from "@/lib/popover-clamp";
 import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session-export";
 import type { Message, Session } from "@/storage/types";
@@ -7,6 +7,8 @@ import type { Message, Session } from "@/storage/types";
 export const MD_MENU_MARGIN = 8;
 /** Сколько держится галочка «Сохранено» на кнопке. */
 export const MD_SAVED_HINT_MS = 1600;
+/** События, при которых свободное место под меню меняется. */
+const VIEWPORT_EVENTS = ["resize", "orientationchange"] as const;
 
 export interface ExportDeps {
   /** Активный диалог: без него сохранять нечего. Геттер — вызов живёт выше computed. */
@@ -52,17 +54,34 @@ export function useExport(deps: ExportDeps) {
 
   /**
    * Меню висит на `right: 0` от кнопки. На узком экране кнопка стоит не у правого
-   * края — меню (240px) уезжает за границу. Сдвигаем внутрь отступом.
+   * края — меню (240px) уезжает за границу. Сдвигаем внутрь через `transform`.
+   *
+   * `margin-left` здесь не годится: у элемента с `position: absolute; right: 0`
+   * положительный отступ тянет его ВЛЕВО, то есть ровно в обратную сторону от
+   * знака `clampShiftX` (>0 — вправо), и меню уезжало ещё дальше за край.
    */
   function clampMenu(): void {
     const el = menuEl.value;
     if (!el) return;
-    el.style.marginLeft = "0px";
+    el.style.transform = "";
     const r = el.getBoundingClientRect();
     const vw = window.innerWidth || document.documentElement.clientWidth;
     const dx = clampShiftX(r, vw, MD_MENU_MARGIN);
-    el.style.marginLeft = `${dx}px`;
+    el.style.transform = dx === 0 ? "" : `translateX(${dx}px)`;
   }
+
+  /** Поворот телефона и ресайз окна меняют свободное место — пересчитываем. */
+  function trackViewport(on: boolean): void {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    for (const event of VIEWPORT_EVENTS) {
+      if (on) window.addEventListener(event, clampMenu);
+      else window.removeEventListener(event, clampMenu);
+    }
+  }
+
+  watch(menuOpen, (open) => trackViewport(open));
+  // Вне компонента (юнит-тесты) скоупа нет — тогда и снимать нечего.
+  if (getCurrentScope()) onScopeDispose(() => trackViewport(false));
 
   /** «Сохранить в md» — локальная история, сервер не нужен. */
   async function saveSessionMarkdown(withThoughtsFlag = false): Promise<void> {
