@@ -81,12 +81,7 @@ import ContextPicker from "@/components/ContextPicker.vue";
 import { makeChip, type ContextChip } from "@/lib/context-bridge";
 import { resolveContext, withContext } from "@/lib/context-resolve";
 import {
-  addSessionToProject,
-  countByProject,
   createProject,
-  migrateProjectLinks,
-  removeSessionFromProject,
-  updateProject,
   removeProject,
   saveSessionSummary,
 } from "@/lib/projects";
@@ -94,7 +89,6 @@ import { summarizeSession } from "@/lib/summary";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
-import { emptyProjectLabel } from "@/lib/empty-project";
 import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
 import { cancelAgentTurn } from "@/lib/agent-client";
 import { describeError } from "@/lib/errors";
@@ -103,7 +97,7 @@ import type { Project } from "@/storage/types";
 import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
 import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
-import { listMessages, listProjects, listServers, listSessions, putSession } from "@/storage/db";
+import { listMessages, listProjects, listServers, putSession } from "@/storage/db";
 import {
   createServerSession,
   listServerSessions,
@@ -213,6 +207,7 @@ import { useTokenMode } from "@/views/chat/useTokenMode";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
+import { useProjects } from "@/views/chat/useProjects";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 const SourceSessionView = defineAsyncComponent(() => import("@/components/SourceSessionView.vue"));
@@ -4003,54 +3998,33 @@ const chatPickStyle = computed(() => {
   return { left: `${anchor.left}px`, top: `${anchor.top}px` };
 });
 
-/**
- * Проекты на старте: миграция старых привязок и проверка активного проекта.
- * Ошибка не должна блокировать чат — проекты это надстройка над сессиями.
- */
-/** Проекты для шапки: список и число диалогов в каждом. */
-const headerProjects = ref<Project[]>([]);
-const headerCounts = ref<Record<string, number>>({});
-const headerLoose = ref(0);
+/* ── Проекты ──────────────────────────────────────────────────────────── */
 
-/** Подпись пустого диалога: проект и его цвет, если диалог входит в проект. */
-const emptyProject = computed(() => emptyProjectLabel(headerProjects.value, activeSession.value));
+/** Шапка, окно проекта и удаление — в композабле; «Все проекты» открывают шит. */
+const {
+  headerProjects,
+  headerCounts,
+  headerLoose,
+  emptyProject,
+  projectModalOpen,
+  projectEditing,
+  confirmProjectDelete,
+  selectProject,
+  openAllProjects,
+  openProjectCreate,
+  openProjectEditById,
+  openProjectEdit,
+  saveProject,
+  moveDialogToProject,
+  askProjectDelete,
+  confirmProjectRemoval,
+} = useProjects({
+  historyOpen,
+  activeSession: () => activeSession.value,
+  newSession,
+  notice: showNotice,
+});
 
-async function refreshHeaderProjects(): Promise<void> {
-  const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
-  headerProjects.value = projects;
-  const { counts, loose } = countByProject(allSessions);
-  headerCounts.value = counts;
-  headerLoose.value = loose;
-}
-
-async function prepareProjects(): Promise<void> {
-  try {
-    await migrateProjectLinks();
-    await refreshHeaderProjects();
-    const id = activeProjectId.value;
-    if (id && !headerProjects.value.some((project) => project.id === id)) setActiveProject(null);
-  } catch {
-    // Проекты недоступны — чат работает без них, история покажет свою ошибку.
-  }
-}
-
-/**
- * Переключение проекта: если открытый диалог из другого проекта — уходим в
- * «новый диалог», который поднимет черновик выбранного проекта.
- */
-function selectProject(id: string | null): void {
-  if (id === activeProjectId.value) return;
-  setActiveProject(id);
-  const current = activeSession.value;
-  if (current && (current.projectId ?? null) === id) return;
-  newSession();
-}
-
-function openAllProjects(): void {
-  historyOpen.value = true;
-}
-
-/** Модалка проекта: null — создаём, иначе правим выбранный. */
 /** Окно «к источнику» для серверного диалога без локальной копии. */
 const sourceOpen = ref(false);
 const sourceLoading = ref(false);
@@ -4144,98 +4118,8 @@ async function saveReplyArtifact(message: Message): Promise<void> {
   }
 }
 
-const projectModalOpen = ref(false);
-const projectEditing = ref<Project | null>(null);
-/** Проект, удаление которого ждёт подтверждения. */
-const confirmProjectDelete = ref<Project | null>(null);
-
-function openProjectCreate(): void {
-  projectEditing.value = null;
-  projectModalOpen.value = true;
-}
-
-function openProjectEditById(id: string): void {
-  projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? null;
-  projectModalOpen.value = true;
-}
-
-function openProjectEdit(): void {
-  if (activeProjectId.value) openProjectEditById(activeProjectId.value);
-  else openProjectCreate();
-}
-
-type ProjectDraft = { name: string; color: string; description: string; context: string };
-
-async function saveProject(draft: ProjectDraft): Promise<void> {
-  try {
-    if (projectEditing.value) {
-      await updateProject(projectEditing.value.id, draft);
-    } else {
-      const created = await createProject(draft.name);
-      await updateProject(created.id, draft);
-      setActiveProject(created.id);
-      newSession();
-    }
-    projectModalOpen.value = false;
-    projectEditing.value = null;
-    await refreshHeaderProjects();
-  } catch (error) {
-    showNotice(describeError(error));
-  }
-}
-
-/**
- * Перенос диалога в проект из меню строки истории: сначала привязываем к
- * целевому, потом отпускаем прежний проект. Снятие старой привязки после
- * добавления — чтобы диалог ни на миг не остался без проекта при сбое.
- */
-async function moveDialogToProject(payload: { sessionId: string; projectId: string | null }): Promise<void> {
-  const session = sessions.value.find((item) => item.id === payload.sessionId);
-  const from = session?.projectId ?? null;
-  if (from === payload.projectId) return;
-  try {
-    if (payload.projectId) await addSessionToProject(payload.projectId, payload.sessionId);
-    if (from) await removeSessionFromProject(from, payload.sessionId);
-    await loadSessions();
-    await refreshHeaderProjects();
-  } catch (error) {
-    showNotice(describeError(error));
-  }
-}
-
-function askProjectDelete(id: string): void {
-  projectModalOpen.value = false;
-  confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
-}
-
-async function confirmProjectRemoval(): Promise<void> {
-  const project = confirmProjectDelete.value;
-  confirmProjectDelete.value = null;
-  if (!project) return;
-  try {
-    await removeProject(project.id);
-    if (activeProjectId.value === project.id) {
-      setActiveProject(null);
-      newSession();
-    }
-    await refreshHeaderProjects();
-  } catch (error) {
-    showNotice(describeError(error));
-  }
-}
-
-
-watch(
-  () => sessions.value.map((session) => session.id + ":" + (session.projectId ?? "")).join(","),
-  () => {
-    void refreshHeaderProjects();
-  },
-);
 
 onMounted(() => {
-  // Проекты: старые записи приводим к канону `session.projectId`, активный
-  // проект проверяем — удалённый не должен оставаться в шапке.
-  void prepareProjects();
   // Список серверов нужен кнопке «＋ серверная сессия» до открытия окна.
   void loadGenaServers();
   // Окно чата открылось снова — справочник читаем с диска, не из памяти.
