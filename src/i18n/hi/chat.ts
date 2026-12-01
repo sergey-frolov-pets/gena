@@ -25,6 +25,7 @@ export const chatMessages = {
   "project.context": "प्रोजेक्ट संदर्भ",
   "project.contextHint": "प्रोजेक्ट की नई चैट के आरंभ में जोड़ा जाता है",
   "project.color": "लेबल रंग",
+  "project.colorCustom": "कस्टम रंग",
   "project.save": "सहेजें",
   "project.cancel": "रद्द करें",
   "project.delete": "प्रोजेक्ट हटाएँ",

@@ -25,6 +25,7 @@ export const chatMessages = {
   "project.context": "Projektkontext",
   "project.contextHint": "Wird am Anfang eines neuen Chats im Projekt eingesetzt",
   "project.color": "Farbe der Markierung",
+  "project.colorCustom": "Eigene Farbe",
   "project.save": "Speichern",
   "project.cancel": "Abbrechen",
   "project.delete": "Projekt löschen",

@@ -25,6 +25,7 @@ export const chatMessages = {
   "project.context": "项目上下文",
   "project.contextHint": "会插入到项目内新对话的开头",
   "project.color": "标签颜色",
+  "project.colorCustom": "自定义颜色",
   "project.save": "保存",
   "project.cancel": "取消",
   "project.delete": "删除项目",
