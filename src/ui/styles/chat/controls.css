@@ -319,12 +319,6 @@
   }
 }
 
-@media (min-width: 1100px) {
-  .chat-panel__title-text {
-    font-size: 1rem;
-  }
-}
-
 /* ---------- Markdown в ленте (lib/markdown.ts) ----------
    Приходит через v-html: scoped-атрибут на вставленные элементы не попадает,
    поэтому эти правила глобальные. */

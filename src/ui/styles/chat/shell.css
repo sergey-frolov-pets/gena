@@ -16,17 +16,6 @@
   overflow: hidden;
 }
 
-.chat-panel__toolbar {
-  /* Строки над лентой не сжимаются: иначе при нехватке высоты (плашка обновления,
-     ландшафт) браузер режет их, и заголовки вкладок уезжают под край панели. */
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-}
-
 .chat-panel__title {
   flex: 1 1 auto;
   min-width: 0;
@@ -41,15 +30,6 @@
 
 .chat-panel__title:hover {
   background: var(--panel-2);
-}
-
-.chat-panel__title-text {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  font-size: 0.92rem;
 }
 
 .chat-panel__rename {
@@ -402,12 +382,6 @@
     border-radius: 0;
     border-inline: 0;
   }
-  .chat-panel__toolbar {
-    padding: 4px 6px;
-  }
-  .chat-panel__title-text {
-    font-size: 0.95rem;
-  }
   .chat-panel__dock {
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
@@ -502,19 +476,6 @@
   border-radius: 8px;
   object-fit: contain;
 }
-/* Скорость озвучки: компактный select рядом с кнопкой динамика. */
-.chat-panel__rate {
-  flex: 0 0 auto;
-  width: auto;
-  height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.78rem;
-}
-
 /* Документы в истории сообщений: бейджи под текстом. */
 
 

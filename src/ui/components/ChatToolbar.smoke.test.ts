@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+/**
+ * Smoke-тест вынесенной строки инструментов: компонент монтируется по-настоящему,
+ * кнопки на месте и отправляют свои события. Нужен, чтобы перенос из ChatView
+ * не разошёлся с шаблоном — юнит-тестов логики для этого мало.
+ */
+import { mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+import ChatToolbar from "./ChatToolbar.vue";
+
+/** В приложении директивы регистрирует main.ts; в тесте — пустые заглушки. */
+const global = { directives: { tip: {}, longpress: {} } };
+
+function mountToolbar(overrides: Record<string, unknown> = {}) {
+  return mount(ChatToolbar, {
+    props: {
+      tabsCount: 0,
+      title: "Диалог",
+      projects: [],
+      activeProjectId: null,
+      projectCounts: {},
+      looseCount: 0,
+      agentsCount: 1,
+      guestView: false,
+      canToggleGuestMode: false,
+      guestModeBusy: false,
+      historyOpen: false,
+      tokenMode: false,
+      viewValues: false,
+      privacyModelOn: false,
+      privacyModelDown: false,
+      privacyShieldHint: "Защищённый режим",
+      mdMenuOpen: false,
+      mdSaved: false,
+      mdWithThoughts: false,
+      speechAvailable: false,
+      speakingChat: false,
+      autoSpeak: false,
+      speechRate: 1,
+      canSpeak: false,
+      ...overrides,
+    },
+    global,
+  });
+}
+
+const tool = (wrapper: ReturnType<typeof mountToolbar>, name: string) =>
+  wrapper.findAll(`[data-tool="${name}"]`);
+
+describe("ChatToolbar (smoke)", () => {
+  it("показывает заголовок диалога, когда вкладок нет", () => {
+    const wrapper = mountToolbar();
+    expect(wrapper.get(".chat-panel__title-text").text()).toBe("Диалог");
+  });
+
+  it("без названия подписывает «Новый диалог»", () => {
+    const wrapper = mountToolbar({ title: null });
+    // Локаль теста — английская по умолчанию, поэтому сверяем оба перевода.
+    expect(wrapper.get(".chat-panel__title-text").text()).toMatch(/Новый диалог|New dialog/);
+  });
+
+  it("вкладки истории убирают заголовок из шапки", () => {
+    const wrapper = mountToolbar({ tabsCount: 2 });
+    expect(wrapper.find(".chat-panel__title-text").exists()).toBe(false);
+  });
+
+  it("новый диалог и серверная сессия эмитят свои события", async () => {
+    const wrapper = mountToolbar();
+    await tool(wrapper, "new")[0].trigger("click");
+    await tool(wrapper, "server")[0].trigger("click");
+    expect(wrapper.emitted("newSession")).toHaveLength(1);
+    expect(wrapper.emitted("serverSession")).toHaveLength(1);
+  });
+
+  it("без агентов создание диалога недоступно", () => {
+    const wrapper = mountToolbar({ agentsCount: 0 });
+    expect(tool(wrapper, "new")[0].attributes("disabled")).toBeDefined();
+    expect(tool(wrapper, "server")[0].attributes("disabled")).toBeDefined();
+  });
+
+  it("кнопка истории переключает состояние через update:historyOpen", async () => {
+    const wrapper = mountToolbar();
+    await tool(wrapper, "history")[0].trigger("click");
+    expect(wrapper.emitted("update:historyOpen")).toEqual([[true]]);
+  });
+
+  it("переключатель вида отдаёт значение наружу", async () => {
+    const wrapper = mountToolbar({ tokenMode: true, viewValues: true });
+    await tool(wrapper, "values")[0].trigger("click");
+    expect(wrapper.emitted("update:viewValues")).toEqual([[false]]);
+  });
+
+  it("кнопки справочника и вида появляются только в токеновом диалоге", () => {
+    const plain = mountToolbar();
+    const token = mountToolbar({ tokenMode: true });
+    expect(tool(plain, "shield")).toHaveLength(1); // щит есть всегда
+    expect(tool(plain, "values")).toHaveLength(0);
+    expect(tool(plain, "dictionary")).toHaveLength(0);
+    expect(tool(token, "values")).toHaveLength(1);
+    expect(tool(token, "dictionary")).toHaveLength(1);
+  });
+
+  it("кнопка «писать/читать» появляется только когда режим переключаем", async () => {
+    const hidden = mountToolbar();
+    expect(hidden.findAll('[aria-pressed="true"]').some((b) => b.classes().includes("is-on"))).toBe(
+      false,
+    );
+
+    const wrapper = mountToolbar({ canToggleGuestMode: true, guestView: true });
+    const toggle = wrapper.findAll(".chat-panel__tool").find((b) => b.classes().includes("is-on"));
+    expect(toggle).toBeTruthy();
+    await toggle!.trigger("click");
+    expect(wrapper.emitted("toggleGuestMode")).toHaveLength(1);
+  });
+
+  it("бейдж «S» появляется, когда защиту держит модель", () => {
+    const wrapper = mountToolbar({ privacyModelOn: true, tokenMode: true });
+    expect(wrapper.find(".chat-panel__shield-badge").exists()).toBe(true);
+    expect(wrapper.get(".chat-panel__shield-badge").classes()).not.toContain("is-down");
+  });
+
+  it("щит в токеновом режиме нажат, бейдж упавшей модели помечен", () => {
+    const wrapper = mountToolbar({ privacyModelOn: true, privacyModelDown: true, tokenMode: true });
+    expect(tool(wrapper, "shield")[0].attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get(".chat-panel__shield-badge").classes()).toContain("is-down");
+  });
+
+  it("меню «Сохранить в md» открывается по кнопке и отдаёт элемент наружу", async () => {
+    const wrapper = mountToolbar();
+    await tool(wrapper, "markdown")[0].trigger("click");
+    expect(wrapper.emitted("toggleMdMenu")).toHaveLength(1);
+
+    await wrapper.setProps({ mdMenuOpen: true });
+    expect(wrapper.find(".chat-panel__md-menu").exists()).toBe(true);
+    expect(wrapper.vm.menuEl).toBeInstanceOf(HTMLElement);
+  });
+
+  it("кнопка «Сохранить» в меню отдаёт галочку размышлений", async () => {
+    const wrapper = mountToolbar({ mdMenuOpen: true, mdWithThoughts: true });
+    await wrapper.get(".chat-panel__md-run").trigger("click");
+    expect(wrapper.emitted("saveMarkdown")).toEqual([[true]]);
+  });
+
+  it("галочка размышлений меняет состояние через update:mdWithThoughts", async () => {
+    const wrapper = mountToolbar({ mdMenuOpen: true });
+    await wrapper.get(".chat-panel__md-check").setValue(true);
+    expect(wrapper.emitted("update:mdWithThoughts")).toEqual([[true]]);
+  });
+
+  it("без открытого диалога «Сохранить в md» недоступно", () => {
+    const wrapper = mountToolbar({ title: null });
+    expect(tool(wrapper, "markdown")[0].attributes("disabled")).toBeDefined();
+  });
+
+  it("озвучка появляется при доступном синтезе: кнопки, галочка и скорость", () => {
+    const wrapper = mountToolbar({ speechAvailable: true, canSpeak: false });
+    expect(tool(wrapper, "speak")).toHaveLength(1);
+    expect(tool(wrapper, "autospeak")).toHaveLength(1);
+    expect(wrapper.get(".chat-panel__rate").findAll("option")).toHaveLength(9);
+    expect(tool(wrapper, "speak")[0].attributes("disabled")).toBeDefined();
+  });
+
+  it("скорость речи уходит наверх событием rateChange", async () => {
+    const wrapper = mountToolbar({ speechAvailable: true });
+    await wrapper.get(".chat-panel__rate").setValue("1.5");
+    expect(wrapper.emitted("rateChange")).toHaveLength(1);
+  });
+});

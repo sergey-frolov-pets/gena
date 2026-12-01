@@ -4,7 +4,7 @@
  * (toolbar → stage с пузырями → dock с композером), данные и транспорт — Gena.
  * Голос: диктовка (Web Speech) и озвучка ответов (Speech Synthesis).
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import {
   activeProjectId,
   activeSessionId,
@@ -68,7 +68,7 @@ import ComposerTokenBar from "@/ui/components/ComposerTokenBar.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
-import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
+import ChatToolbar from "@/ui/components/ChatToolbar.vue";
 
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
@@ -122,7 +122,6 @@ import {
 } from "@/lib/dictation";
 import {
   autoSpeak,
-  SPEECH_RATES,
   setAutoSpeak,
   setSpeechRate,
   speak,
@@ -1955,6 +1954,12 @@ const {
     quickOpen.value = false;
     agentMenuOpen.value = false;
   },
+});
+
+/** Строка инструментов отдаёт своё мини-меню наружу: клампу нужен живой элемент. */
+const toolbarRef = ref<InstanceType<typeof ChatToolbar> | null>(null);
+watchEffect(() => {
+  mdMenuEl.value = (toolbarRef.value?.menuEl as HTMLElement | null) ?? null;
 });
 /** Стандартные сообщения выбранного агента — нормализованы при чтении/сохранении. */
 const quickReplies = computed(() => activeAgent.value?.settings.quickReplies ?? []);
@@ -5012,218 +5017,51 @@ function onRateChange(event: Event): void {
     </p>
     <!-- toolbar: только действия. Название диалога живёт в его вкладке, чтобы
          не дублироваться; без вкладок (истории нет) заголовок остаётся здесь. -->
-    <div class="chat-panel__toolbar">
-      <span
-        v-if="recentTabs.length === 0"
-        class="chat-panel__title-text"
-        :aria-label="activeSession?.title || t('chat.selectOrCreate')"
-        v-longpress="() => showTitle(activeSession?.title || '')"
-      >
-        {{ activeSession?.title || t("chat.newDialog") }}
-      </span>
-      <ProjectSwitcher
-        :projects="headerProjects"
-        :active-id="activeProjectId"
-        :counts="headerCounts"
-        :loose-count="headerLoose"
-        @select="selectProject"
-        @all="openAllProjects"
-        @create="openProjectCreate"
-        @edit="openProjectEdit"
-      />
-      <button
-        type="button"
-        class="chat-panel__tool"
-        v-tip="t('chat.newDialog')"
-        :aria-label="t('chat.newDialog')"
-        :disabled="agents.length === 0"
-        @click="newSession"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="chat-panel__tool"
-        v-tip="t('chat.serverSession')"
-        :aria-label="t('chat.serverSession')"
-        :disabled="agents.length === 0"
-        @click="addServerSession"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3.5" y="4" width="17" height="6" rx="1.6" />
-          <rect x="3.5" y="14" width="17" height="6" rx="1.6" />
-          <path d="M7 7h.01M7 17h.01" />
-        </svg>
-      </button>
-      <button
-        v-if="canToggleGuestMode"
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': activeSession?.continuation === 'view' }"
-        v-tip="t('access.continuation') + ': ' + (activeSession?.continuation === 'view' ? t('access.read') : t('access.write'))"
-        :aria-label="t('access.continuation')"
-        :aria-pressed="activeSession?.continuation === 'view'"
-        :disabled="guestModeBusy"
-        @click="toggleGuestMode"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <template v-if="activeSession?.continuation === 'view'">
-            <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-            <circle cx="12" cy="12" r="2.6" />
-          </template>
-          <path v-else d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16v4z" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="chat-panel__tool"
-        v-tip="t('chat.dialogs')"
-        :aria-label="t('chat.dialogs')"
-        :aria-pressed="historyOpen"
-        @click="historyOpen = !historyOpen"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 12a9 9 0 1 0 3-6.7" />
-          <path d="M3 4v5h5" />
-          <path d="M12 8v4l3 2" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="chat-panel__tool"
-        v-if="isTokenSession(activeSession)"
-        v-tip="viewValues ? t('chat.viewTokens') : t('chat.viewData')"
-        :aria-label="viewValues ? t('chat.viewTokens') : t('chat.viewData')"
-        :aria-pressed="!viewValues"
-        @click="viewValues = !viewValues"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
-          <circle cx="12" cy="12" r="2.6" />
-          <path v-if="viewValues" d="M4 4l16 16" />
-        </svg>
-      </button>
-      <button
-        v-if="isTokenSession(activeSession)"
-        type="button"
-        class="chat-panel__tool"
-        v-tip="t('chat.tokens.matches')"
-        :aria-label="t('chat.tokens.matches')"
-        @click="openDictionary"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="4" y="4" width="16" height="16" rx="2" />
-          <path d="M4 9h16M9 9v11" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': isTokenSession(activeSession), 'is-server': privacyModelOn }"
-        v-tip="privacyShieldHint"
-        :aria-label="privacyShieldHint"
-        :aria-pressed="isTokenSession(activeSession)"
-        @click="toggleTokenMode"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-        <span
-          v-if="privacyModelOn"
-          class="chat-panel__shield-badge"
-          :class="{ 'is-down': privacyModelDown }"
-          aria-hidden="true"
-        >S</span>
-      </button>
-      <div class="chat-panel__md-pick" data-md-trigger>
-      <button
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': mdMenuOpen }"
-        v-tip="mdSaved ? t('chat.saveMdDone') : t('chat.saveMd')"
-        :aria-label="t('chat.saveMd')"
-        :aria-expanded="mdMenuOpen"
-        :disabled="!activeSession"
-        @click="toggleMdMenu"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 4v10" />
-          <path d="M8 10l4 4 4-4" />
-          <path d="M5 19h14" />
-        </svg>
-      </button>
-      <div
-        v-if="mdMenuOpen"
-        ref="mdMenuEl"
-        class="chat-panel__md-menu"
-        role="group"
-        :aria-label="t('chat.saveMd')"
-      >
-        <label class="chat-panel__md-option">
-          <input v-model="mdWithThoughts" type="checkbox" class="chat-panel__md-check" />
-          <span>{{ t("chat.saveMdThoughts") }}</span>
-        </label>
-        <button
-          type="button"
-          class="chat-panel__md-run"
-          @click="saveSessionMarkdown(mdWithThoughts)"
-        >
-          {{ t("chat.saveMdRun") }}
-        </button>
-      </div>
-      </div>
-      <button
-        v-if="speechAvailable"
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': speakingId === 'chat' }"
-        v-tip="speakingId === 'chat' ? t('chat.stopSpeaking') : t('chat.speakChat')"
-        :aria-label="speakingId === 'chat' ? t('chat.stopSpeaking') : t('chat.speakChat')"
-        :aria-pressed="speakingId === 'chat'"
-        :disabled="messages.length === 0 && !liveStreaming"
-        @click="speakChat"
-      >
-        <svg v-if="speakingId === 'chat'" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-          <rect x="7" y="7" width="10" height="10" rx="2" />
-        </svg>
-        <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 10v4" />
-          <path d="M8 7v10" />
-          <path d="M12 4v16" />
-          <path d="M16 8v8" />
-          <path d="M20 11v2" />
-        </svg>
-      </button>
-      <button
-        v-if="speechAvailable"
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': autoSpeak }"
-        v-tip="t('chat.autoSpeak')"
-        :aria-label="t('chat.autoSpeak')"
-        :aria-pressed="autoSpeak"
-        @click="toggleAutoSpeak"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M11 5 6 9H3v6h3l5 4z" />
-          <path d="M16 9a4 4 0 0 1 0 6" />
-          <path d="M19 6a8 8 0 0 1 0 12" />
-        </svg>
-      </button>
-      <select
-        v-if="speechAvailable"
-        class="chat-panel__rate"
-        :value="speechRate"
-        v-tip="t('chat.speechRate')"
-        :aria-label="t('chat.speechRate')"
-        @change="onRateChange"
-      >
-        <option v-for="rate in SPEECH_RATES" :key="rate" :value="rate">{{ rate }}×</option>
-      </select>
-    </div>
+    <ChatToolbar
+      ref="toolbarRef"
+      :tabs-count="recentTabs.length"
+      :title="activeSession?.title ?? null"
+      :projects="headerProjects"
+      :active-project-id="activeProjectId"
+      :project-counts="headerCounts"
+      :loose-count="headerLoose"
+      :agents-count="agents.length"
+      :guest-view="activeSession?.continuation === 'view'"
+      :can-toggle-guest-mode="canToggleGuestMode"
+      :guest-mode-busy="guestModeBusy"
+      :history-open="historyOpen"
+      :token-mode="isTokenSession(activeSession)"
+      :view-values="viewValues"
+      :privacy-model-on="privacyModelOn"
+      :privacy-model-down="privacyModelDown"
+      :privacy-shield-hint="privacyShieldHint"
+      :md-menu-open="mdMenuOpen"
+      :md-saved="mdSaved"
+      :md-with-thoughts="mdWithThoughts"
+      :speech-available="speechAvailable"
+      :speaking-chat="speakingId === 'chat'"
+      :auto-speak="autoSpeak"
+      :speech-rate="speechRate"
+      :can-speak="messages.length > 0 || !!liveStreaming"
+      @new-session="newSession"
+      @server-session="addServerSession"
+      @toggle-guest-mode="toggleGuestMode"
+      @toggle-token-mode="toggleTokenMode"
+      @open-dictionary="openDictionary"
+      @update:history-open="historyOpen = $event"
+      @update:view-values="viewValues = $event"
+      @update:md-with-thoughts="mdWithThoughts = $event"
+      @toggle-md-menu="toggleMdMenu"
+      @save-markdown="saveSessionMarkdown"
+      @speak-chat="speakChat"
+      @toggle-auto-speak="toggleAutoSpeak"
+      @rate-change="onRateChange"
+      @show-title="showTitle"
+      @select-project="selectProject"
+      @all-projects="openAllProjects"
+      @create-project="openProjectCreate"
+      @edit-project="openProjectEdit"
+    />
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
       <span class="chat-panel__usage">{{ limitLabel }}</span>
