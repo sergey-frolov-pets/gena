@@ -172,8 +172,8 @@ import {
   TokenError,
   type TokenEntry,
 } from "@/lib/tokens/registry";
-import { formatToken, tokenNameKey } from "@/domain/token/format";
-import { findSelectionEntry, replaceRange } from "@/domain/token/selection";
+import { formatToken } from "@/domain/token/format";
+import { findSelectionEntry } from "@/domain/token/selection";
 import {
   assignForms,
   formLookup,
@@ -200,6 +200,7 @@ import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
 import { useTokenMode } from "@/views/chat/useTokenMode";
 import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
+import { useSelectionToken } from "@/views/chat/useSelectionToken";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
@@ -749,7 +750,7 @@ watch(activeSessionId, () => {
  * Серия замен вхождений: шаг по плашке, «Заменить все N» с подтверждением.
  *
  * Зависимости — ссылками и геттерами: `selectionMatch` объявлен выше,
- * `applySelectionToken` — ниже, но это объявление функции и оно поднимается.
+ * `applySelectionToken` — в `useSelectionToken` ниже, вызывается позже.
  */
 const {
   pendingReplaceAll,
@@ -784,127 +785,49 @@ const {
   t,
 });
 
-/** Вставить токен вместо выделенного фрагмента. */
-async function applySelectionToken(name: string): Promise<void> {
-  const range = selectionRange.value;
-  if (!range) return;
-  // Запись старого справочника становится записью этого диалога, не общей.
-  await bindEntryToSession(name);
-  const needle = range.text;
-  // Запоминаем форму выделенного текста: крестик вернёт её, а не канон.
-  rememberForm(tokenForms, draft.value, name, range.start, needle);
-  const result = replaceRange(draft.value, range.start, range.end, formatToken(name));
-  draft.value = result.text;
-  clearSelection();
-  await nextTick();
-  // Поле показывает значение: сразу после вставки в нём оказался бы канон
-  // справочника («вклад ВТБ»), а человек выбрал именно эту форму («вклада ВТБ»).
-  // Возвращаем в поле ровно выбранное написание — иначе следующая правка поля
-  // перезаписала бы форму каноном.
-  syncComposerField();
-  const area = composerEl.value;
-  if (area) {
-    const pos = toVisibleOffset(draft.value, result.caret);
-    area.focus();
-    area.setSelectionRange(pos, pos);
-  }
-  // Остальные вхождения того же значения — сразу под рукой.
-  startOccurrences(needle, name);
-}
-
-/** Имя только для этого диалога: справочник остаётся со старым названием. */
-async function applySelectionDialogName(): Promise<void> {
-  const match = selectionMatch.value;
-  if (!match) return;
-  const name = await commitDialogName(selectionName.value, match.name);
-  if (!name) return;
-  await applySelectionToken(name);
-  settleOccurrences();
-}
-
-function confirmSelectionReplace(): void {
-  const entry = selectionConfirm.value;
-  clearSelection();
-  if (entry) void applySelectionToken(entry.name).then(settleOccurrences);
-}
-
-/** Запись этого диалога по имени: чужой справочник здесь ничего не решает. */
-function sessionEntryByName(name: string): TokenEntry | undefined {
-  const key = tokenNameKey(name);
-  return sessionEntries.value.find((entry) => tokenNameKey(entry.name) === key);
-}
-
 /**
- * Запись без диалога (старый справочник) привязывается к текущему диалогу:
- * кто первым ею воспользовался, тот и хозяин. Дальше в чужом она не всплывёт.
+ * Токен из выделения: вставить готовый, завести новый, дать имя этому диалогу.
+ *
+ * Зависимости — ссылками и геттерами: поле и `syncComposerField` объявлены
+ * ниже по файлу, прямая ссылка поймала бы TDZ.
  */
-async function bindEntryToSession(name: string): Promise<void> {
-  const entry = sessionEntryByName(name);
-  const sessionId = activeSessionId.value;
-  if (!entry || !sessionId || entry.shared === true || entry.sessionId) return;
-  await saveToken({
-    id: entry.id,
-    name: entry.name,
-    value: entry.value,
-    note: entry.note,
-    variants: entry.variants,
-    caseSensitive: entry.caseSensitive,
-    sessionId,
-    shared: false,
-  });
-}
-
-/** Неизвестный фрагмент: имя вводится прямо в плашке под полем. */
-async function createTokenFromSelection(): Promise<void> {
-  const range = selectionRange.value;
-  const name = selectionName.value.trim();
-  if (!range || !name) return;
-  error.value = "";
-  try {
-    const existing = sessionEntryByName(name);
-    if (existing) {
-      // Старая запись без диалога: привязываем к этому, а не делаем общей.
-      await bindEntryToSession(existing.name);
-      const own = sessionEntryByName(existing.name) ?? existing;
-      const variants = [...(own.variants ?? [])];
-      const known = [own.value, ...variants].some(
-        (item) => item.trim().toLocaleLowerCase() === range.text.trim().toLocaleLowerCase(),
-      );
-      if (!known) variants.push(range.text.trim());
-      await saveToken({
-        id: own.id,
-        name: own.name,
-        value: own.value,
-        variants,
-        note: own.note,
-        caseSensitive: own.caseSensitive,
-        sessionId: own.sessionId,
-        shared: own.shared,
-      });
-      // Выбрано конкретное написание — в поле должно встать оно, а не канон.
-      await applySelectionToken(own.name);
-      settleOccurrences();
-    } else {
-      // Имя занято чужим диалогом: нумеруем, чтобы не утащить чужую запись.
-      const finalName = nextFreeTokenName(name);
-      const created = await saveToken({
-        name: finalName,
-        value: range.text,
-        caseSensitive: selectionCaseSensitive.value,
-        ...scopeForNewToken(selectionShared.value),
-      });
-      noteSessionToken(created);
-      await applySelectionToken(finalName);
-      settleOccurrences();
-      notice.value =
-        finalName === name
-          ? t("chat.tokens.created")
-          : t("chat.tokens.nameTakenOther", { name: finalName });
-    }
-  } catch (e) {
-    error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
-  }
-}
+const {
+  sessionEntryByName,
+  bindEntryToSession,
+  applySelectionToken,
+  applySelectionDialogName,
+  confirmSelectionReplace,
+  createTokenFromSelection,
+} = useSelectionToken({
+  draft,
+  tokenForms,
+  sessionEntries: () => sessionEntries.value,
+  activeSessionId: () => activeSessionId.value,
+  selectionRange,
+  selectionName,
+  selectionCaseSensitive,
+  selectionShared,
+  selectionMatch: () => selectionMatch.value,
+  selectionConfirm,
+  clearSelection,
+  composerEl: () => composerEl.value,
+  syncComposerField: () => syncComposerField(),
+  toVisibleOffset,
+  startOccurrences,
+  settleOccurrences,
+  commitDialogName,
+  saveToken,
+  nextFreeTokenName,
+  scopeForNewToken,
+  noteSessionToken,
+  describeError: (failure) =>
+    failure instanceof TokenError
+      ? describeTokenError(failure.code)
+      : t("tokens.error.save_failed"),
+  t: (key, params) => t(key as Parameters<typeof t>[0], params),
+  notice,
+  error,
+});
 
 /** Подтверждение первой отправки: дальше диалог помнит решение. */
 async function confirmTokenSend(): Promise<void> {
