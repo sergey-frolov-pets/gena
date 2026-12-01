@@ -145,7 +145,6 @@ import {
   readStoredText,
   writeStoredText,
 } from "@/domain/turn/draft";
-import { idleTurn, stepTurn } from "@/domain/turn/machine";
 import {
   entriesForSession,
   loadTokens,
@@ -183,7 +182,6 @@ import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
-import { classifyFailure } from "@/domain/turn/failure";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
 import { useTokenMode } from "@/views/chat/useTokenMode";
@@ -201,6 +199,7 @@ import {
   RESUME_LISTEN_MS,
   useTurnListen,
 } from "@/views/chat/useTurnListen";
+import { useChatExchange } from "@/views/chat/useChatExchange";
 import { useServerSessions } from "@/views/chat/useServerSessions";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
@@ -212,7 +211,7 @@ import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
-const { t, locale } = useLocale();
+const { t } = useLocale();
 const draft = ref("");
 const error = ref("");
 const notice = ref("");
@@ -2063,6 +2062,88 @@ const activeAgent = computed(() =>
  * Доставка реплики агенту: проверки, создание диалога, история, ход.
  * Список зависимостей длинный, но плоский — dispatch не держит своих ref'ов.
  */
+/**
+ * Ход диалога целиком: отправка, ответ, ошибки, повтор и раздача очереди.
+ * Сценарий живёт в `views/chat/useChatExchange`, здесь — только проводка:
+ * живой ход, лента, очередь, транспорт и учёт вызовов.
+ */
+const { run: runExchange } = useChatExchange<QueuedMessage>({
+  activeSessionId,
+  error,
+  lastText,
+  autoSpeak,
+  notice,
+  usedToday,
+  focusComposer: () => composerEl.value,
+  takeImmediate: (sessionId) => {
+    const next = immediate.value[sessionId];
+    if (!next) return undefined;
+    const rest = { ...immediate.value };
+    delete rest[sessionId];
+    immediate.value = rest;
+    return next;
+  },
+  turnOf,
+  openTurn,
+  patchTurn,
+  closeTurn,
+  appendStream,
+  appendMessage,
+  removeMessageByServerId,
+  sendTurn: async ({ session, agent, text, media, history, signal, events }) => {
+    const key = await getAgentKey(agent);
+    const response = await sendToAgent(
+      agent,
+      key,
+      {
+        message: text,
+        media,
+        sessionId: session.id,
+        settings: agent.settings,
+        history,
+      },
+      {
+        signal,
+        peers: agents.value,
+        openKey: getAgentKey,
+        events: {
+          onTyping: (on) => events.typing(on),
+          onDelta: (_id, chunk) => events.delta(chunk),
+          onMessage: (m) => events.message({ content: m.content, kind: m.kind, id: m.id }),
+          onDelete: (id) => events.remove(id),
+          onNotice: (text) => events.notice(text),
+          onLinkState: (state) => events.linkState(state),
+        },
+      },
+    );
+    return {
+      reply: response.reply,
+      incoming: await collectIncoming(agent, key, response.attachments ?? []),
+      serverId: response.serverId,
+      model: response.model,
+      usage: response.usage,
+    };
+  },
+  startQueued,
+  pumpQueue,
+  stopDictation,
+  storedContent,
+  spokenContent,
+  speak,
+  isTokenSession,
+  setSessionError,
+  showNotice,
+  notifyAnswer: (payload) =>
+    notifyAnswer(payload, { settings: noticeSettings.value, permission: noticePermission.value }),
+  rememberPendingTurn,
+  forgetPendingTurn,
+  reportAgentUse,
+  recordCall,
+  refreshUsage,
+  scheduleLinkRetry,
+  t,
+});
+
 const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
   error,
   contextStates,
@@ -2100,7 +2181,7 @@ const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
   storedContent,
   keepForms,
   collectAutoTokens,
-  exchange,
+  exchange: runExchange,
   notice,
   activeAgent,
   pendingTokenSend,
@@ -2139,6 +2220,7 @@ const { listenTurn } = useTurnListen({
   refreshUsage,
   speak,
 });
+
 
 const callLimit = computed(() => activeAgent.value?.settings.callLimit ?? 0);
 
@@ -2435,7 +2517,7 @@ async function runResume(sessionId: string): Promise<void> {
   if (alive) return;
   // Текст реплики в истории не нашёлся — повтор дал бы дубль в контексте.
   if (!canResend) return;
-  await exchange(session, agent, forAgent(pending.text, { agent, sessionId: session.id }), [], history);
+  await runExchange(session, agent, forAgent(pending.text, { agent, sessionId: session.id }), [], history);
 }
 
 /** Справочник мог измениться в другом окне: читаем заново, но не пачкой. */
@@ -2696,199 +2778,6 @@ async function collectIncoming(
   return result;
 }
 
-/** Один ход: отправка реплики агенту, приём ответа и его вложений. */
-async function exchange(
-  session: Session,
-  agent: Agent,
-  text: string,
-  media: string[],
-  history: Message[],
-  allowResend = true,
-): Promise<void> {
-  stopDictation();
-  lastText.value = text;
-  const startedAt = Date.now();
-  // Свой ход у своего диалога: другие диалоги работают параллельно.
-  openTurn(session.id);
-  patchTurn(session.id, {
-    startedAt,
-    state: stepTurn(
-      stepTurn(idleTurn(), {
-        type: "enqueue",
-        clientTurnId: `${session.id}:${startedAt}`,
-        text,
-      }),
-      { type: "start" },
-    ),
-  });
-  // Ход помним в том же виде, что и история: в защищённом режиме — токенами.
-  const pendingText = storedContent(text, session);
-  // Запоминаем ход: если вкладку закроют до ответа, при следующем открытии догоним.
-  rememberPendingTurn({ sessionId: session.id, text: pendingText, at: Date.now() });
-  let failed = false;
-  /**
-   * Ход на сервере не значится и кадров в буфере нет: реплику надо отправить
-   * заново (один раз, чтобы не устроить петлю при недоступном агенте).
-   */
-  let resend = false;
-  const controller = new AbortController();
-  patchTurn(session.id, { controller });
-  const limit = agent.settings.callLimit;
-  // Стрим, ошибки и подсказки — только этого диалога: фоновые не мешают открытому.
-  const shown = () => session.id === activeSessionId.value;
-  const fail = (text: string) => {
-    if (shown()) error.value = text;
-    else setSessionError(session.id, text);
-  };
-  const notify = (text: string, ttl?: number) => {
-    if (shown()) showNotice(text, ttl);
-  };
-  if (shown()) error.value = "";
-  else setSessionError(session.id, "");
-  try {
-    const key = await getAgentKey(agent);
-    const response = await sendToAgent(
-      agent,
-      key,
-      {
-        message: text,
-        media,
-        sessionId: session.id,
-        settings: agent.settings,
-        history,
-      },
-      {
-        signal: controller.signal,
-        peers: agents.value,
-        openKey: getAgentKey,
-        events: {
-          onTyping: (on) => {
-            patchTurn(session.id, { typing: on });
-          },
-          onDelta: (_id, chunk) => {
-            appendStream(session.id, chunk);
-          },
-          onMessage: async (m) => {
-            await appendMessage(
-              session.id,
-              "assistant",
-              storedContent(m.content, session),
-              m.kind,
-              undefined,
-              Date.now() - startedAt,
-              m.id,
-              agent.id,
-            );
-          },
-          onDelete: async (id) => {
-            await removeMessageByServerId(session.id, id);
-          },
-          onNotice: (text) => {
-            // Служебная плашка сервера: показываем статусом, ответа не ждём молча.
-            if (shown()) showNotice(text);
-          },
-          onLinkState: (state) => {
-            // Обрыв связи в фоне — не ошибка: строка статуса вместо красной плашки.
-            if (!shown()) return;
-            if (state === "restored") {
-              showNotice(t("chat.link.restored"), 4_000);
-            } else {
-              showNotice(t("chat.link.reconnecting"), 30_000);
-            }
-          },
-        },
-      },
-    );
-    const incoming = await collectIncoming(agent, key, response.attachments ?? []);
-    const reply = await appendMessage(
-      session.id,
-      "assistant",
-      storedContent(response.reply, session),
-      undefined,
-      incoming,
-      Date.now() - startedAt,
-      response.serverId,
-      agent.id,
-      response.model ||
-        (agent.config as { model?: string } | undefined)?.model ||
-        agent.settings.llmModel,
-      response.usage,
-    );
-    // Ответ уже в ленте — живое облачко убираем, чтобы не было двух одинаковых.
-    patchTurn(session.id, { streaming: "" });
-    // Тост: тело — начало ответа, в защищённом режиме — только общая фраза.
-    notifyAnswer(
-      {
-        sessionId: session.id,
-        agentName: agent.name,
-        text: response.reply,
-        generic: isTokenSession(session),
-      },
-      { settings: noticeSettings.value, permission: noticePermission.value },
-    );
-    // Успешный запрос: только теперь факт использования уходит в отчёт.
-    // Упавший, отменённый или оборванный запрос сюда не доходит.
-    reportAgentUse(agent, session, locale.value, response.model);
-    // Пул и сводка считают лимит по модели внутри fallback.
-    if (agent.protocol !== "model_pool" && agent.protocol !== "model_mix") {
-      await recordCall(agent.id);
-    }
-    await refreshUsage();
-    forgetPendingTurn(session.id, pendingText);
-    if (autoSpeak.value && response.reply.trim() && shown()) {
-      speak(reply.id, spokenContent(response.reply, reply.id));
-    }
-    if (limit > 0 && shown()) {
-      notice.value = t("chat.remaining", { remaining: Math.max(0, limit - usedToday.value) });
-    }
-  } catch (e) {
-    failed = true;
-    // Что делать с ошибкой — решает домен; вью только рисует решение.
-    const verdict = classifyFailure(e, {
-      aborted: controller.signal.aborted,
-      stoppedByUser: turnOf(session.id)?.stoppedByUser === true,
-      allowResend,
-    });
-    if (!verdict.keepPending) forgetPendingTurn(session.id, pendingText);
-    if (verdict.action === "resend") {
-      resend = true;
-      fail("");
-      notify(t("chat.link.resend"), 8_000);
-    } else if (verdict.action === "stopped") {
-      fail("");
-      notify(t("chat.stopped"));
-    } else if (verdict.action === "link_lost") {
-      fail("");
-      notify(t("chat.link.lost"), 20_000);
-      scheduleLinkRetry(session.id);
-    } else {
-      fail(describeError(e, t));
-    }
-  } finally {
-    const state = turnOf(session.id)?.state;
-    if (state) patchTurn(session.id, { state: stepTurn(state, { type: "complete" }) });
-    closeTurn(session.id);
-    await nextTick();
-    if (session.id === activeSessionId.value) composerEl.value?.focus();
-    if (resend) {
-      // Повтор идёт с тем же текстом, но уже без права на ещё один повтор.
-      void exchange(session, agent, text, media, history, false);
-      return;
-    }
-    // «Отправить сейчас» важнее ошибки; иначе тянем следующую реплику этого диалога.
-    const next = immediate.value[session.id];
-    if (next) {
-      const rest = { ...immediate.value };
-      delete rest[session.id];
-      immediate.value = rest;
-      startQueued(next);
-    }
-    // Освободился слот — отдаём очередь тем диалогам, что ждут.
-    // Упавший диалог сразу не переспрашиваем: очередь других важнее.
-    void pumpQueue(failed ? session.id : undefined);
-  }
-}
-
 /**
  * «Повторить ответ»: удаляет ответ и всё, что после него, и отправляет
  * последнюю реплику пользователя заново. Вложения из истории не повторяются —
@@ -2939,7 +2828,7 @@ async function runRegenerate(m: Message): Promise<void> {
   await deleteMessagesFrom(session.id, m.createdAt);
   const visible = session.id === activeSessionId.value;
   const history = historyFor(visible ? messages.value : await listMessages(session.id));
-  await exchange(session, agent, forAgent(prompt, { agent, sessionId: session.id }), [], history);
+  await runExchange(session, agent, forAgent(prompt, { agent, sessionId: session.id }), [], history);
 }
 
 function stop(): void {
