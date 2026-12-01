@@ -5008,9 +5008,9 @@ function filesOf(message: Message): MessageAttachment[] {
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- toolbar: только действия. Название диалога живёт в его вкладке, чтобы
-         не дублироваться; без вкладок (истории нет) заголовок остаётся здесь. -->
-    <div v-if="recentTabs.length === 0" class="chat-panel__toolbar">
+    <!-- Панель над лентой: название диалога. Действия и чип проекта уходят
+         телепортами в шапку приложения (см. ниже). -->
+    <div class="chat-panel__toolbar">
       <span
         class="chat-panel__title-text"
         :aria-label="activeSession?.title || t('chat.selectOrCreate')"
@@ -5018,7 +5018,11 @@ function filesOf(message: Message): MessageAttachment[] {
       >
         {{ activeSession?.title || t("chat.newDialog") }}
       </span>
-      <Teleport to="#topbar-project" defer>
+    </div>
+    <!-- Чип проекта и кнопки действий живут в шапке приложения. Телепорты стоят
+         снаружи панели над лентой: внутри неё они умирали вместе с панелью, и
+         шапка оставалась без проекта и без кнопок. -->
+    <Teleport to="#topbar-project" defer>
         <div class="chat-panel__project-slot">
           <ProjectSwitcher
             :projects="headerProjects"
@@ -5213,7 +5217,6 @@ function filesOf(message: Message): MessageAttachment[] {
       />
       </div>
       </Teleport>
-    </div>
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
       <span class="chat-panel__usage">{{ limitLabel }}</span>
