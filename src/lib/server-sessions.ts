@@ -10,10 +10,12 @@
 import { ref } from "vue";
 import { newId } from "@/lib/id";
 import { clientFor, GenaServerError } from "@/lib/gena-server";
+import { projectByRemoteId, syncProjectToServer } from "@/lib/projects";
 import {
   getServer,
   getSession,
   listMessages,
+  listProjects,
   listServers,
   listSessions,
   putMessage,
@@ -86,10 +88,19 @@ async function openServerSessionOnce(
   const client = await clientFor(server);
   const payload = await client.get(remoteId);
 
+  // Проект диалога живёт на сервере своим id — переводим его в локальный.
+  const remoteProject = payload.session.projectId
+    ? await projectByRemoteId(server.id, payload.session.projectId)
+    : undefined;
   const existing = (await listSessions()).find(
     (item) => item.serverId === payload.session.id,
   );
   if (existing) {
+    // Копия могла появиться раньше привязки: досыпаем проект, свой не трогаем.
+    if (!existing.projectId && remoteProject) {
+      existing.projectId = remoteProject.id;
+      await putSession(existing);
+    }
     await pullMessages(existing, payload.session, payload.messages);
     // Старые записи не знали, каким подключением созданы: чиним при открытии,
     // иначе переименование снова не дойдёт до сервера.
@@ -120,6 +131,7 @@ async function openServerSessionOnce(
     ...(payload.session.tags?.length ? { tags: [...payload.session.tags] } : {}),
     ...(payload.session.tokenMode ? { tokenMode: true } : {}),
     ...(payload.session.continuation === "view" ? { continuation: "view" as const } : {}),
+    ...(remoteProject ? { projectId: remoteProject.id } : {}),
   };
   await putSession(session);
   await pullMessages(session, payload.session, payload.messages);
@@ -196,6 +208,13 @@ export async function syncSessionToServer(sessionId: string): Promise<boolean> {
   ];
   if (candidates.length === 0) return false;
 
+  // Серверный id проекта нужен, чтобы диалог не выглядел «Без проекта»
+  // на других устройствах. Нет id — сначала зеркалим сам проект.
+  const project = session.projectId
+    ? (await listProjects()).find((item) => item.id === session.projectId)
+    : undefined;
+  if (project?.serverId && !project.remoteId) await syncProjectToServer(project.id);
+
   const messages = await listMessages(sessionId);
   let failure = "";
   for (const server of candidates) {
@@ -210,6 +229,9 @@ export async function syncSessionToServer(sessionId: string): Promise<boolean> {
           pinned: session.pinned,
           tags: session.tags,
           tokenMode: session.tokenMode,
+          ...(project?.remoteId && project.serverId === server.id
+            ? { projectId: project.remoteId }
+            : {}),
         },
         messages.map((message) => ({
           id: message.remoteId ?? message.id,

@@ -279,6 +279,15 @@ export async function projectWithMessages(
   return out;
 }
 
+/** Проект по его id на сервере: так серверный диалог находит свой проект. */
+export async function projectByRemoteId(
+  serverId: string,
+  remoteId: string,
+): Promise<Project | undefined> {
+  const projects = await listProjects();
+  return projects.find((item) => item.serverId === serverId && item.remoteId === remoteId);
+}
+
 /** Синхронизация проекта с сервером: имя, состав (серверные id), саммари. */
 export async function syncProjectToServer(id: string): Promise<boolean> {
   const projects = await listProjects();

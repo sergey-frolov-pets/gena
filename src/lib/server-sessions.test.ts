@@ -14,6 +14,7 @@ import {
   closeDb,
   getSession,
   listSessions,
+  putProject,
   putServer,
   putSession,
 } from "@/storage/db";
@@ -61,6 +62,7 @@ function fakeClient(remote?: {
   title: string;
   createdAt: number;
   updatedAt: number;
+  projectId?: string;
   messages?: unknown[];
 }) {
   const client = {
@@ -75,6 +77,7 @@ function fakeClient(remote?: {
           agentId: "agent-1",
           createdAt: remote.createdAt,
           updatedAt: remote.updatedAt,
+          ...(remote.projectId ? { projectId: remote.projectId } : {}),
         },
         messages: remote.messages ?? [],
       };
@@ -185,6 +188,60 @@ describe("server-sessions: переименование и копии", () => {
     const opened = await openServerSession("srv1", "s_5", "agent-1");
     expect(opened.title).toBe("Пенсионный портфель");
     expect((await getSession("sess-5"))?.title).toBe("Пенсионный портфель");
+  });
+
+  it("открытый с сервера диалог получает свой проект", async () => {
+    clients.srv1 = fakeClient({
+      id: "s_11",
+      title: "В проекте",
+      createdAt: 1,
+      updatedAt: 10,
+      projectId: "pr_1",
+    });
+    await putProject({
+      id: "proj-1",
+      name: "Портфель",
+      sessionIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+      serverId: "srv1",
+      remoteId: "pr_1",
+    });
+
+    const opened = await openServerSession("srv1", "s_11", "agent-1");
+    expect(opened.projectId).toBe("proj-1");
+    expect((await getSession(opened.id))?.projectId).toBe("proj-1");
+  });
+
+  it("синк отправляет серверный id проекта, а не локальный", async () => {
+    clients.srv1 = fakeClient({ id: "s_12", title: "Диалог", createdAt: 1, updatedAt: 20 });
+    await putProject({
+      id: "proj-2",
+      name: "Портфель",
+      sessionIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+      serverId: "srv1",
+      remoteId: "pr_2",
+    });
+    await putSession({
+      id: "sess-12",
+      agentId: "agent-1",
+      title: "Диалог",
+      createdAt: 1,
+      updatedAt: 50,
+      messageCount: 0,
+      serverId: "s_12",
+      serverRef: "srv1",
+      projectId: "proj-2",
+    });
+
+    expect(await syncSessionToServer("sess-12")).toBe(true);
+    expect(clients.srv1.importSession).toHaveBeenCalledWith(
+      "s_12",
+      expect.objectContaining({ projectId: "pr_2" }),
+      [],
+    );
   });
 
   it("два параллельных открытия дают одну локальную копию", async () => {

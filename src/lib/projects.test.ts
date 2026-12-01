@@ -9,6 +9,7 @@ import {
   countByProject,
   createProject,
   migrateProjectLinks,
+  projectByRemoteId,
   projectSessions,
   removeProject,
   removeSessionFromProject,
@@ -35,6 +36,17 @@ describe("projects: состав и канон projectId", () => {
     const projects = await listProjects();
     expect(projects.find((item) => item.id === project.id)?.sessionIds).toEqual([session.id]);
     expect(projectSessions(projects[0], stored).map((item) => item.id)).toEqual([session.id]);
+  });
+
+  it("projectByRemoteId находит проект по паре сервер+id и не путает серверы", async () => {
+    const first = await createProject("На первом");
+    await putProject({ ...first, serverId: "srv1", remoteId: "pr_9" });
+    const second = await createProject("На втором");
+    await putProject({ ...second, serverId: "srv2", remoteId: "pr_9" });
+
+    expect((await projectByRemoteId("srv1", "pr_9"))?.id).toBe(first.id);
+    expect((await projectByRemoteId("srv2", "pr_9"))?.id).toBe(second.id);
+    expect(await projectByRemoteId("srv3", "pr_9")).toBeUndefined();
   });
 
   it("updateProject правит цвет, описание и контекст, пустые — сбрасывает", async () => {
