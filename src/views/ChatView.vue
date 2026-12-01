@@ -135,9 +135,6 @@ import {
   fetchMediaBlob,
   fileAttachmentFromIncoming,
 } from "@/lib/media";
-import {
-  withoutToolCalls,
-} from "@/domain/message-steps";
 import { planResume, type PendingTurn } from "@/domain/turn/resume";
 import type { RestoredQueue } from "@/lib/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
@@ -151,7 +148,6 @@ import { tabAfterClose } from "@/domain/turn/tabs";
 import { useLiveTurns } from "@/composables/useLiveTurns";
 import {
   AGENT_STORAGE_KEY,
-  FEED_WINDOW,
   declinedKey,
   draftKey,
   readStoredText,
@@ -205,6 +201,7 @@ import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
+import { useChatFeed } from "@/views/chat/useChatFeed";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
 const SourceSessionView = defineAsyncComponent(() => import("@/components/SourceSessionView.vue"));
@@ -1882,39 +1879,34 @@ interface LiftedMessage {
   draftForms: string[];
 }
 const lifted = ref<LiftedMessage | null>(null);
-/**
- * Единый блок размышлений хода. Ключ — id ответа (`live` — текущий ход),
- * по умолчанию свёрнут; состояние живёт до перезагрузки.
- */
-const feed = computed<Message[]>(() =>
-  withoutToolCalls(messages.value).filter((m) => m.id !== lifted.value?.message.id),
-);
 
-/**
- * Сколько сообщений держим в DOM.
- *
- * Длинный диалог (сотни сообщений и мыслей) на телефоне иначе держит весь DOM
- * и подвисает при скролле и стриме. Старое подгружается кнопкой «показать раньше»,
- * индекс остаётся сквозной по `feed` — от него зависят блоки размышлений и длительности.
- */
-const feedLimit = ref(FEED_WINDOW);
+/** Индикаторы хода показываем только в том диалоге, где идёт ответ. */
+const liveStreaming = computed(() => activeTurn.value?.streaming ?? "");
+const liveTyping = computed(() => activeTurn.value?.typing === true);
 
-const renderedFeed = computed(() => {
-  const list = feed.value;
-  const start = Math.max(0, list.length - feedLimit.value);
-  return list.slice(start).map((message, i) => ({ message, index: start + i }));
-});
-
-/** Сколько сообщений скрыто над окном рендера. */
-const hiddenCount = computed(() => Math.max(0, feed.value.length - feedLimit.value));
-
-function showEarlier(): void {
-  feedLimit.value += FEED_WINDOW;
-}
-
-// Переключились на другой диалог — окно снова последние сообщения.
-watch(activeSessionId, () => {
-  feedLimit.value = FEED_WINDOW;
+const {
+  feed,
+  renderedFeed,
+  hiddenCount,
+  showEarlier,
+  stickBottom,
+  canJumpTop,
+  canJumpEnd,
+  jumpVisible,
+  updateJumpHints,
+  jumpToTop,
+  jumpToEnd,
+  onMessagesScroll,
+  scrollToBottom,
+  settleToBottom,
+} = useChatFeed({
+  messages,
+  activeSessionId,
+  streaming: liveStreaming,
+  typing: liveTyping,
+  liftedId: () => lifted.value?.message.id,
+  messagesEl,
+  scheduleChatPickPlace,
 });
 
 const {
@@ -1946,10 +1938,6 @@ const {
  */
 const allSessions = computed<Session[]>(() => sessions.value);
 
-/** Индикаторы хода показываем только в том диалоге, где идёт ответ. */
-const liveStreaming = computed(() => activeTurn.value?.streaming ?? "");
-const liveTyping = computed(() => activeTurn.value?.typing === true);
-
 /** Полоска недавних диалогов: порядок вкладок и закрытые живут в useSessionTabs. */
 const {
   tabs: recentTabs,
@@ -1971,64 +1959,6 @@ const busySessionIds = computed<Set<string>>(() => {
 const sessionQueue = computed(() =>
   queue.value.filter((q) => !q.sessionId || q.sessionId === activeSessionId.value),
 );
-
-/** Пользователь у нижней границы диалога — новые сообщения можно подтягивать. */
-const stickBottom = ref(true);
-
-function nearBottom(el: HTMLElement): boolean {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-}
-
-/* ── Стрелки прокрутки: видны везде, где есть куда листать ────────────── */
-
-/** Есть ли куда листать вверх/вниз — иначе шеврон бесполезен. */
-const canJumpTop = ref(false);
-const canJumpEnd = ref(false);
-/** Шевроны нужны на любом экране: показываем, когда есть куда прокрутить. */
-const jumpVisible = computed(() => canJumpTop.value || canJumpEnd.value);
-
-function updateJumpHints(): void {
-  const el = messagesEl.value;
-  if (!el) {
-    canJumpTop.value = false;
-    canJumpEnd.value = false;
-    return;
-  }
-  canJumpTop.value = el.scrollTop > 8;
-  canJumpEnd.value = el.scrollHeight - el.scrollTop - el.clientHeight > 8;
-}
-
-function jumpToTop(): void {
-  const el = messagesEl.value;
-  if (!el) return;
-  // Наверх ушли осознанно: новые сообщения больше не тянут читателя вниз.
-  stickBottom.value = false;
-  el.scrollTop = 0;
-  updateJumpHints();
-}
-
-async function jumpToEnd(): Promise<void> {
-  await scrollToBottom(true);
-  updateJumpHints();
-}
-
-// Лента меняется (новые сообщения, стрим, «показать раньше») — пересчитываем
-// доступные направления, даже если читатель не у нижней границы.
-watch(
-  () => renderedFeed.value.length + hiddenCount.value + (liveStreaming.value ? 1 : 0),
-  () => {
-    void nextTick(updateJumpHints);
-  },
-  { flush: "post" },
-);
-
-function onMessagesScroll(): void {
-  const el = messagesEl.value;
-  if (!el) return;
-  stickBottom.value = nearBottom(el);
-  updateJumpHints();
-  scheduleChatPickPlace();
-}
 
 /** Полное название диалога для модалки (обрезанный заголовок не прочитать). */
 const titleShown = ref("");
@@ -2243,42 +2173,6 @@ async function refreshUsage(): Promise<void> {
 }
 
 watch([agentId, activeSessionId, agents], refreshUsage, { immediate: true });
-
-async function scrollToBottom(force = false): Promise<void> {
-  if (force) stickBottom.value = true;
-  await nextTick();
-  const el = messagesEl.value;
-  if (!el || !stickBottom.value) return;
-  el.scrollTop = el.scrollHeight;
-  stickBottom.value = true;
-  updateJumpHints();
-}
-
-/**
- * Догнать низ после смены раскладки: клавиатура, шрифты, картинки,
- * раскрытые шаги, стрим. Планировщик — не чаще одного прохода за кадр,
- * чтобы поток сообщений не запускал десятки циклов за секунду.
- */
-let settleQueued = false;
-
-function settleToBottom(): void {
-  if (settleQueued) return;
-  settleQueued = true;
-  window.setTimeout(() => {
-    settleQueued = false;
-    const el = messagesEl.value;
-    if (!el || !stickBottom.value) return;
-    el.scrollTop = el.scrollHeight;
-    requestAnimationFrame(() => {
-      const next = messagesEl.value;
-      if (next && stickBottom.value) next.scrollTop = next.scrollHeight;
-      updateJumpHints();
-    });
-  }, 16);
-}
-
-// Появление сообщений и стрим подтягиваем только если читатель у нижней границы.
-watch([messages, liveStreaming, liveTyping], () => settleToBottom(), { flush: "post" });
 
 /**
  * Растущее поле ввода: ровно столько строк, сколько занял текст (потолок — 4).
