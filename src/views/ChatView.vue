@@ -94,7 +94,7 @@ import { summarizeSession } from "@/lib/summary";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
-import { emptyProjectLabel } from "@/lib/empty-project";
+import { emptyContextLabel } from "@/lib/empty-project";
 import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
 import { cancelAgentTurn } from "@/lib/agent-client";
 import { describeError } from "@/lib/errors";
@@ -4656,7 +4656,9 @@ const headerCounts = ref<Record<string, number>>({});
 const headerLoose = ref(0);
 
 /** Подпись пустого диалога: проект и его цвет, если диалог входит в проект. */
-const emptyProject = computed(() => emptyProjectLabel(headerProjects.value, activeSession.value));
+const emptyContext = computed(() =>
+  emptyContextLabel(headerProjects.value, servers.value, activeSession.value),
+);
 
 async function refreshHeaderProjects(): Promise<void> {
   const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
@@ -5412,16 +5414,22 @@ function filesOf(message: Message): MessageAttachment[] {
           v-if="messages.length === 0 && !liveTyping && !liveStreaming"
           class="chat-panel__empty"
         >
-          <p v-if="emptyProject" class="chat-panel__empty-project">
+          <p class="chat-panel__empty-project">
             <span
+              v-if="emptyContext.project"
               class="chat-panel__empty-dot"
-              :style="{ background: emptyProject.color }"
+              :style="{ background: emptyContext.project.color }"
               aria-hidden="true"
             ></span>
-            <span>{{ t("project.title") }} «{{ emptyProject.name }}»</span>
+            <span v-if="emptyContext.project">
+              {{ t("project.title") }} «{{ emptyContext.project.name }}»
+            </span>
+            <span v-else class="chat-panel__empty-none">{{ t("project.none") }}</span>
+            <span v-if="emptyContext.server" class="chat-panel__empty-server">
+              · {{ t("chat.serverSessionPick") }} «{{ emptyContext.server }}»
+            </span>
           </p>
           <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
-          <p class="chat-panel__empty-title">{{ t("chat.starters.title") }}</p>
           <div class="chat-panel__starters">
             <button
               v-for="n in 3"
@@ -6789,14 +6797,13 @@ function filesOf(message: Message): MessageAttachment[] {
   text-align: center;
 }
 
-.chat-panel__empty-text,
-.chat-panel__empty-title {
+.chat-panel__empty-text {
   margin: 0;
   color: var(--muted);
   font-size: 0.84rem;
 }
 
-/* Диалог проекта пустой: цветная метка проекта и его имя над «Сообщений пока нет». */
+/* Пустой диалог: над «Сообщений пока нет» видно проект и сервер. */
 .chat-panel__empty-project {
   margin: 0 0 2px;
   max-width: 100%;
@@ -6816,10 +6823,10 @@ function filesOf(message: Message): MessageAttachment[] {
   border-radius: 50%;
 }
 
-.chat-panel__empty-title {
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.chat-panel__empty-none,
+.chat-panel__empty-server {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .chat-panel__starters {

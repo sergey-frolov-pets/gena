@@ -1,26 +1,37 @@
 /**
- * Подпись пустого диалога проекта.
+ * Подпись контекста пустого диалога.
  *
  * Показывается над «Сообщений пока нет», пока в сессии нет ни одного
- * сообщения: «Проект «Имя»» с цветной меткой проекта. Проект мог быть
- * удалён на другом устройстве — тогда подписи нет, а не пустой кружок.
+ * сообщения: «Проект «Имя» · Сервер «Имя»». Диалог без проекта получает
+ * явное «Без проекта», чтобы не гадать, куда попадёт первая реплика.
+ * Проект мог быть удалён на другом устройстве — тогда просто «Без проекта».
  */
 import { colorOfProject } from "@/lib/project-color";
-import type { Session, Project } from "@/storage/types";
+import type { GenaServer, Session, Project } from "@/domain/session";
 
-export interface EmptyProjectLabel {
-  name: string;
-  color: string;
+export interface EmptyContextLabel {
+  /** Проект диалога: цвет метки и имя; `null` — диалог вне проекта. */
+  project: { name: string; color: string } | null;
+  /** Имя сервера, на котором лежит диалог; пустая строка — диалог локальный. */
+  server: string;
 }
 
-export function emptyProjectLabel(
+export function emptyContextLabel(
   projects: readonly Project[],
-  session: Pick<Session, "projectId"> | undefined | null,
-): EmptyProjectLabel | null {
-  const id = session?.projectId;
-  if (!id) return null;
-  const project = projects.find((item) => item.id === id);
+  servers: readonly GenaServer[],
+  session: Pick<Session, "projectId" | "serverId" | "serverRef"> | undefined | null,
+): EmptyContextLabel {
+  const serverId = session?.serverId || session?.serverRef || "";
+  const server = serverId
+    ? (servers.find((item) => item.id === serverId)?.name ?? "").trim()
+    : "";
+
+  const projectId = session?.projectId;
+  const project = projectId ? projects.find((item) => item.id === projectId) : undefined;
   const name = project?.name.trim();
-  if (!project || !name) return null;
-  return { name, color: colorOfProject(project) };
+
+  return {
+    project: project && name ? { name, color: colorOfProject(project) } : null,
+    server,
+  };
 }
