@@ -227,6 +227,9 @@ onBeforeUnmount(() => {
           <span class="brand-sub">AI chat</span>
         </div>
       </div>
+      <!-- Слот для выбора проекта: сюда ChatView телепортирует ProjectSwitcher,
+           чтобы проект жил рядом с названием, а не в тулбаре над лентой. -->
+      <div id="topbar-project" class="topbar__project"></div>
       <button
         v-if="tab !== 'chat'"
         type="button"
@@ -313,8 +316,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </div>
+      <!-- Действия чата: сюда ChatView телепортирует свои кнопки. Пусто в
+           других вкладках — строка схлопывается (:empty) и хедер остаётся одной. -->
+      <div id="topbar-tools" class="topbar-tools"></div>
     </header>
-
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
       <!-- Новая сборка уже управляет вкладкой: показываем плашку, а не ждём перезагрузки. -->
       <div v-if="updateReady" class="update-bar" role="status">
@@ -461,8 +466,28 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-  flex-wrap: nowrap;
+  /* Две строки: название с проектом и, если чат открыт, ряд действий.
+     Без действий ряд схлопывается, и хедер снова одной строкой. */
+  flex-wrap: wrap;
   min-width: 0;
+}
+
+/* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
+.topbar__project {
+  display: contents;
+}
+
+/* Ряд действий чата. Отдельная строка во всю ширину, прокрутка по горизонтали. */
+.topbar-tools {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.topbar-tools:empty {
+  display: none;
 }
 
 .back-btn {

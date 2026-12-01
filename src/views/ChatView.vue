@@ -68,6 +68,7 @@ import ComposerTokenBar from "@/ui/components/ComposerTokenBar.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
+import SpeechRateMenu from "@/components/SpeechRateMenu.vue";
 import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
 
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
@@ -1789,7 +1790,7 @@ watch(
 const historyOpen = ref(false);
 /** Серверы Gena и серверные сессии: кнопка «＋» в шапке. */
 const servers = ref<GenaServer[]>([]);
-const serverDialog = ref(false);
+const serverMenuOpen = ref(false);
 const serverDialogBusy = ref(false);
 const serverDialogError = ref("");
 const serverChoice = ref("");
@@ -1998,6 +1999,10 @@ function onQuickOutside(event: Event): void {
       agentMenuOpen.value = false;
     }
   }
+  // Меню серверных сессий: список и «＋» живут внутри своей обёртки.
+  if (serverMenuOpen.value && !target.closest("[data-server-trigger]")) {
+    serverMenuOpen.value = false;
+  }
   // Мини-меню «Сохранить в md»: галочка и кнопка живут внутри своей обёртки.
   if (mdMenuOpen.value && !target.closest("[data-md-trigger]")) {
     closeMdMenu();
@@ -2012,6 +2017,7 @@ function onQuickOutside(event: Event): void {
 useEscapeKey((event) => {
   quickOpen.value = false;
   agentMenuOpen.value = false;
+  serverMenuOpen.value = false;
   closeMdMenu();
   if (fieldPick.value || chatPick.value) {
     event.preventDefault();
@@ -4225,9 +4231,7 @@ async function copyText(id: string, text: string): Promise<void> {
 }
 
 
-function toggleAutoSpeak(): void {
-  setAutoSpeak(!autoSpeak.value);
-}
+
 
 const CHAT_SPEECH_ID = "chat";
 
@@ -4313,15 +4317,23 @@ async function toggleGuestMode(): Promise<void> {
   }
 }
 
-async function addServerSession(): Promise<void> {
+/** Кнопка «серверы» в хедере: меню сессий с доступных серверов. */
+async function toggleServerMenu(): Promise<void> {
+  if (serverMenuOpen.value) {
+    serverMenuOpen.value = false;
+    return;
+  }
   serverNotice.value = "";
   if (servers.value.length === 0) await loadGenaServers();
   if (servers.value.length === 0) {
     serverNotice.value = t("chat.serverSessionNeedServer");
     return;
   }
-  serverChoice.value = servers.value[0].id;
-  serverDialog.value = true;
+  // Выбранный сервер держим, пока он есть в списке: иначе прыгает на первый.
+  if (!servers.value.some((item) => item.id === serverChoice.value)) {
+    serverChoice.value = servers.value[0].id;
+  }
+  serverMenuOpen.value = true;
   await loadRemoteSessions();
 }
 
@@ -4340,7 +4352,7 @@ async function newServerSession(): Promise<void> {
   try {
     const created = await createServerSession(serverChoice.value, t("chat.newDialog"), agentId);
     await loadSessions();
-    serverDialog.value = false;
+    serverMenuOpen.value = false;
     await openSession(created.id);
   } catch (e) {
     serverDialogError.value = e instanceof Error ? e.message : String(e);
@@ -4359,7 +4371,7 @@ async function openRemoteSession(remoteId: string): Promise<void> {
   try {
     const session = await openServerSession(serverChoice.value, remoteId, agentId);
     await loadSessions();
-    serverDialog.value = false;
+    serverMenuOpen.value = false;
     await openSession(session.id);
   } catch (e) {
     serverDialogError.value = e instanceof Error ? e.message : String(e);
@@ -5011,10 +5023,7 @@ function filesOf(message: Message): MessageAttachment[] {
   return (message.attachments ?? []).filter((item) => item.kind === "file");
 }
 
-function onRateChange(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
-  if (Number.isFinite(value)) setSpeechRate(value);
-}
+
 </script>
 
 <template>
@@ -5045,18 +5054,37 @@ function onRateChange(event: Event): void {
       >
         {{ activeSession?.title || t("chat.newDialog") }}
       </span>
-      <ProjectSwitcher
-        :projects="headerProjects"
-        :active-id="chatProjectId"
-        :counts="headerCounts"
-        :loose-count="headerLoose"
-        :chat-mode="!!activeSession"
-        :chat-title="activeSession?.title ?? ''"
-        @select="chooseChatProject"
-        @all="openAllProjects"
-        @create="openProjectCreate"
-        @edit="editChatProject"
-      />
+      <Teleport to="#topbar-project" defer>
+        <div class="chat-panel__project-slot">
+          <ProjectSwitcher
+            :projects="headerProjects"
+            :active-id="chatProjectId"
+            :counts="headerCounts"
+            :loose-count="headerLoose"
+            :chat-mode="!!activeSession"
+            :chat-title="activeSession?.title ?? ''"
+            @select="chooseChatProject"
+            @all="openAllProjects"
+            @create="openProjectCreate"
+            @edit="editChatProject"
+          />
+          <!-- Проекта у диалога нет — карандаш ведёт в создание, а не в правку. -->
+          <button
+            v-if="!chatProjectId"
+            type="button"
+            class="chat-panel__project-new"
+            v-tip="t('project.editTitle')"
+            :aria-label="t('project.editTitle')"
+            @click="editChatProject"
+          >
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 20h4l10-10-4-4L4 16v4z" />
+            </svg>
+          </button>
+        </div>
+      </Teleport>
+      <Teleport to="#topbar-tools" defer>
+      <div class="chat-tools">
       <button
         type="button"
         class="chat-panel__tool"
@@ -5069,13 +5097,17 @@ function onRateChange(event: Event): void {
           <path d="M12 5v14M5 12h14" />
         </svg>
       </button>
+      <div class="chat-tools__pick" data-server-trigger>
       <button
         type="button"
         class="chat-panel__tool"
+        :class="{ 'is-on': serverMenuOpen }"
         v-tip="t('chat.serverSession')"
         :aria-label="t('chat.serverSession')"
+        :aria-haspopup="true"
+        :aria-expanded="serverMenuOpen"
         :disabled="agents.length === 0"
-        @click="addServerSession"
+        @click="toggleServerMenu"
       >
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3.5" y="4" width="17" height="6" rx="1.6" />
@@ -5083,6 +5115,47 @@ function onRateChange(event: Event): void {
           <path d="M7 7h.01M7 17h.01" />
         </svg>
       </button>
+      <!-- Сессии с доступных серверов: тот же список, что был в модалке,
+           но выпадающим меню прямо в хедере. -->
+      <div
+        v-if="serverMenuOpen"
+        class="chat-tools__menu chat-tools__menu--servers"
+        role="group"
+        :aria-label="t('chat.serverSession')"
+      >
+        <label v-if="servers.length > 1" class="chat-tools__field">
+          <span>{{ t("chat.serverSessionPick") }}</span>
+          <select v-model="serverChoice" @change="onServerChoice">
+            <option v-for="item in servers" :key="item.id" :value="item.id">{{ item.name }}</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="chat-tools__new"
+          :disabled="serverDialogBusy"
+          @click="newServerSession"
+        >
+          ＋ {{ t("chat.serverSessionNew") }}
+        </button>
+        <p v-if="serverDialogError" class="error small">{{ serverDialogError }}</p>
+        <p v-if="serverDialogBusy" class="muted small">{{ t("connections.servers.checking") }}</p>
+        <p v-else-if="serverSessions.length === 0" class="muted small">
+          {{ t("chat.serverSessionEmpty") }}
+        </p>
+        <div v-else class="chat-tools__list">
+          <button
+            v-for="item in serverSessions"
+            :key="item.id"
+            type="button"
+            :disabled="serverDialogBusy"
+            @click="openRemoteSession(item.id)"
+          >
+            <span>{{ item.title }}</span>
+            <small>{{ item.messageCount ?? 0 }} · {{ new Date(item.updatedAt).toLocaleDateString() }}</small>
+          </button>
+        </div>
+      </div>
+      </div>
       <button
         v-if="canToggleGuestMode"
         type="button"
@@ -5223,32 +5296,16 @@ function onRateChange(event: Event): void {
           <path d="M20 11v2" />
         </svg>
       </button>
-      <button
+      <SpeechRateMenu
         v-if="speechAvailable"
-        type="button"
-        class="chat-panel__tool"
-        :class="{ 'is-on': autoSpeak }"
-        v-tip="t('chat.autoSpeak')"
-        :aria-label="t('chat.autoSpeak')"
-        :aria-pressed="autoSpeak"
-        @click="toggleAutoSpeak"
-      >
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M11 5 6 9H3v6h3l5 4z" />
-          <path d="M16 9a4 4 0 0 1 0 6" />
-          <path d="M19 6a8 8 0 0 1 0 12" />
-        </svg>
-      </button>
-      <select
-        v-if="speechAvailable"
-        class="chat-panel__rate"
-        :value="speechRate"
-        v-tip="t('chat.speechRate')"
-        :aria-label="t('chat.speechRate')"
-        @change="onRateChange"
-      >
-        <option v-for="rate in SPEECH_RATES" :key="rate" :value="rate">{{ rate }}×</option>
-      </select>
+        :rate="speechRate"
+        :rates="SPEECH_RATES"
+        :auto-speak="autoSpeak"
+        @update:rate="setSpeechRate"
+        @update:auto-speak="setAutoSpeak"
+      />
+      </div>
+      </Teleport>
     </div>
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
@@ -6291,53 +6348,6 @@ function onRateChange(event: Event): void {
       @cancel="confirmRegenerateId = ''"
     />
 
-    <div v-if="serverDialog" class="server-sheet" role="dialog" :aria-label="t('chat.serverSession')">
-      <button
-        type="button"
-        class="server-sheet__backdrop"
-        :aria-label="t('chat.close')"
-        @click="serverDialog = false"
-      />
-      <div class="server-sheet__panel">
-        <div class="server-sheet__head">
-          <strong>{{ t("chat.serverSession") }}</strong>
-          <button type="button" class="server-sheet__close" @click="serverDialog = false">×</button>
-        </div>
-        <label v-if="servers.length > 1" class="server-sheet__label">
-          <span>{{ t("chat.serverSessionPick") }}</span>
-          <select v-model="serverChoice" @change="onServerChoice">
-            <option v-for="item in servers" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="server-sheet__new"
-          :disabled="serverDialogBusy"
-          @click="newServerSession"
-        >
-          ＋ {{ t("chat.serverSessionNew") }}
-        </button>
-        <p v-if="serverDialogError" class="error small">{{ serverDialogError }}</p>
-        <p class="server-sheet__label">{{ t("chat.serverSessionList") }}</p>
-        <p v-if="serverDialogBusy" class="muted small">{{ t("connections.servers.checking") }}</p>
-        <p v-else-if="serverSessions.length === 0" class="muted small">
-          {{ t("chat.serverSessionEmpty") }}
-        </p>
-        <div v-else class="server-sheet__list">
-          <button
-            v-for="item in serverSessions"
-            :key="item.id"
-            type="button"
-            :disabled="serverDialogBusy"
-            @click="openRemoteSession(item.id)"
-          >
-            <span>{{ item.title }}</span>
-            <small>{{ item.messageCount ?? 0 }} · {{ new Date(item.updatedAt).toLocaleDateString() }}</small>
-          </button>
-        </div>
-      </div>
-    </div>
-
     <SessionTagsDialog
       :open="tagsTarget !== null"
       :session-title="tagsTarget?.title ?? ''"
@@ -6377,6 +6387,141 @@ function onRateChange(event: Event): void {
   gap: 4px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
+}
+
+/* --- Шапка приложения: проект и действия -------------------------------- */
+
+/* Проект диалога — рядом с названием «Gena AI chat». Чип ужимается первым. */
+.chat-panel__project-slot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-panel__project-new {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-panel__project-new:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+/* Ряд действий в хедере. Прокрутки нет намеренно: overflow обрезал бы
+   выпадающие меню (серверы, скорость озвучки, md). На узком экране ряд
+   переносится на вторую строку — кнопки мелкие, это редко и не мешает. */
+.chat-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-tools__pick {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+/* Меню серверных сессий: тот же список, что был в модалке. */
+.chat-tools__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(60vh, 420px);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+
+.chat-tools__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 4px 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.chat-tools__field select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.chat-tools__new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-tools__new:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-tools__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-tools__list button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-tools__list button:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+
+.chat-tools__list small {
+  color: var(--muted);
+  font-size: 0.76rem;
 }
 
 .chat-panel__title {
@@ -6853,18 +6998,6 @@ function onRateChange(event: Event): void {
   max-height: 100%;
   border-radius: 8px;
   object-fit: contain;
-}
-/* Скорость озвучки: компактный select рядом с кнопкой динамика. */
-.chat-panel__rate {
-  flex: 0 0 auto;
-  width: auto;
-  height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.78rem;
 }
 
 /* Документы в истории сообщений: бейджи под текстом. */
@@ -8312,95 +8445,5 @@ function onRateChange(event: Event): void {
 
 .chat-panel__notice--error {
   color: var(--danger, #c0392b);
-}
-
-.server-sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.server-sheet__backdrop {
-  position: absolute;
-  inset: 0;
-  border: 0;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.server-sheet__panel {
-  position: relative;
-  width: min(460px, 100%);
-  max-height: min(560px, 80dvh);
-  overflow: auto;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
-}
-
-.server-sheet__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.server-sheet__close {
-  border: 0;
-  background: transparent;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  color: var(--muted);
-}
-
-.server-sheet__label {
-  display: block;
-  margin: 12px 0 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.server-sheet__label select {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-}
-
-.server-sheet__new {
-  width: 100%;
-  padding: 10px;
-  border: 1px dashed var(--border);
-  border-radius: 10px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.server-sheet__list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.server-sheet__list button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-2);
-  text-align: start;
-  cursor: pointer;
-}
-
-.server-sheet__list small {
-  color: var(--muted);
 }
 </style>
