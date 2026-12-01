@@ -377,20 +377,20 @@ onBeforeUnmount(() => {
           <p v-if="entry.note" class="token-card__note">{{ entry.note }}</p>
           <div v-if="openMenuId === entry.id" class="token-card__actions">
             <button type="button" class="token-card__action" @click="insertToken(entry.name)">
-              ↵ {{ t("tokens.sheet.insert") }}
+              {{ t("tokens.sheet.insert") }}
             </button>
             <button type="button" class="token-card__action" @click="copyToken(entry.name)">
-              ⧉ {{ t("tokens.sheet.copy") }}
+              {{ t("tokens.sheet.copy") }}
             </button>
             <button type="button" class="token-card__action" @click="editEntry(entry)">
-              ✎ {{ t("tokens.edit") }}
+              {{ t("tokens.edit") }}
             </button>
             <button
               type="button"
               class="token-card__action is-danger"
               @click="removeEntry(entry)"
             >
-              × {{ t("tokens.delete") }}
+              {{ t("tokens.delete") }}
             </button>
           </div>
         </li>
@@ -686,8 +686,8 @@ onBeforeUnmount(() => {
 
 .token-card__actions {
   grid-area: actions;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
   margin-top: 6px;
   padding-top: 6px;
@@ -695,15 +695,20 @@ onBeforeUnmount(() => {
 }
 
 .token-card__action {
-  flex: 1 1 auto;
-  min-height: 40px;
-  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
+  border-radius: 10px;
+  background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -833,6 +838,8 @@ onBeforeUnmount(() => {
 
 .token-sheet__link {
   margin-inline-start: auto;
+  text-align: right;
+  white-space: normal;
   padding: 8px 4px;
   border: none;
   background: none;
