@@ -18,7 +18,15 @@ import {
   updateProject,
 } from "./projects";
 import { activeProjectId, createSession, setActiveProject } from "./store";
-import { closeDb, listProjects, listSessions, putProject, putSession } from "@/storage/db";
+import {
+  closeDb,
+  listMessages,
+  listProjects,
+  listSessions,
+  putMessage,
+  putProject,
+  putSession,
+} from "@/storage/db";
 
 describe("projects: состав и канон projectId", () => {
   beforeEach(async () => {
@@ -119,6 +127,29 @@ describe("projects: состав и канон projectId", () => {
 
     const stored = (await listSessions()).find((item) => item.id === session.id);
     expect(stored?.projectId).toBeUndefined();
+    expect((await listProjects()).some((item) => item.id === project.id)).toBe(false);
+  });
+
+  it("удаление вместе с диалогами убирает их и сообщения, чужие не трогает", async () => {
+    const project = await createProject("С диалогами");
+    const other = await createProject("Соседний");
+    const doomed = await createSession("agent-p6", "Уйдёт", project.id);
+    const kept = await createSession("agent-p6", "Останется", other.id);
+    await putMessage({
+      id: "msg-doomed-1",
+      sessionId: doomed.id,
+      role: "user",
+      content: "привет",
+      createdAt: Date.now(),
+    });
+
+    const result = await removeProject(project.id, { withSessions: true });
+
+    expect(result.removedSessions).toBe(1);
+    const sessions = await listSessions();
+    expect(sessions.some((item) => item.id === doomed.id)).toBe(false);
+    expect(sessions.some((item) => item.id === kept.id)).toBe(true);
+    expect(await listMessages(doomed.id)).toEqual([]);
     expect((await listProjects()).some((item) => item.id === project.id)).toBe(false);
   });
 

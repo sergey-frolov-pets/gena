@@ -108,6 +108,7 @@ import { canCall, getCallCount, recordCall } from "@/storage/usage";
 import { listMessages, listProjects, listServers, listSessions, putSession } from "@/storage/db";
 import {
   createServerSession,
+  deleteServerSessionsRemote,
   serverSyncError,
   setSessionContinuation,
 } from "@/lib/server-sessions";
@@ -4798,6 +4799,31 @@ const projectModalOpen = ref(false);
 const projectEditing = ref<Project | null>(null);
 /** Проект, удаление которого ждёт подтверждения. */
 const confirmProjectDelete = ref<Project | null>(null);
+/** «Удалить вместе с диалогами» — по умолчанию выключено, диалоги остаются. */
+const projectDeleteChats = ref(false);
+/** «Удалить и на сервере» — только когда среди диалогов есть серверные, где мы инициатор. */
+const projectDeleteServerChats = ref(false);
+
+/** Диалоги проекта: сколько их и есть ли среди них серверные «свои». */
+const projectDeleteInfo = computed(() => {
+  const project = confirmProjectDelete.value;
+  const own = project ? sessions.value.filter((session) => session.projectId === project.id) : [];
+  return {
+    count: own.length,
+    server: own.some((session) => Boolean(session.serverId) && Boolean(session.serverOwned)),
+  };
+});
+
+/** Текст подтверждения меняется вместе с галочкой: что именно уйдёт. */
+const projectDeleteText = computed(() => {
+  const name = confirmProjectDelete.value?.name ?? "";
+  const count = projectDeleteInfo.value.count;
+  if (!projectDeleteChats.value) return t("project.deleteMessage", { name });
+  if (projectDeleteServerChats.value) {
+    return t("project.deleteMessageWithChatsServer", { name, count });
+  }
+  return t("project.deleteMessageWithChats", { name, count });
+});
 
 function openProjectCreate(): void {
   projectEditing.value = null;
@@ -4868,18 +4894,44 @@ function editChatProject(): void {
 }
 
 function askProjectDelete(id: string): void {  projectModalOpen.value = false;
+  projectDeleteChats.value = false;
+  projectDeleteServerChats.value = false;
   confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
 }
 
 async function confirmProjectRemoval(): Promise<void> {
   const project = confirmProjectDelete.value;
+  const withChats = projectDeleteChats.value;
   confirmProjectDelete.value = null;
+  projectDeleteChats.value = false;
+  projectDeleteServerChats.value = false;
   if (!project) return;
   try {
-    await removeProject(project.id);
+    const doomed = withChats
+      ? sessions.value.filter((session) => session.projectId === project.id)
+      : [];
+    const removedIds = doomed.map((session) => session.id);
+    // Сервер первым: если он недоступен, локальные копии всё равно уходят.
+    // Чужие серверные диалоги (не мы инициатор) остаются — их не трогаем.
+    const failedRemote =
+      withChats && projectDeleteServerChats.value
+        ? (await deleteServerSessionsRemote(doomed)).failed
+        : 0;
+    await removeProject(project.id, { withSessions: withChats });
+    if (removedIds.length > 0) {
+      // Диалогов больше нет: закрываем их вкладки и убираем ждавшие реплики.
+      for (const sessionId of removedIds) {
+        forgetTab(sessionId);
+        queue.value = queue.value.filter((item) => item.sessionId !== sessionId);
+      }
+      await loadSessions();
+    }
     if (activeProjectId.value === project.id) {
       setActiveProject(null);
-      newSession();
+      if (!activeSession.value || removedIds.includes(activeSession.value.id)) newSession();
+    }
+    if (failedRemote > 0) {
+      showNotice(t("project.deleteServerPartial", { count: failedRemote }), 6000);
     }
     await refreshHeaderProjects();
   } catch (error) {
@@ -6235,12 +6287,23 @@ function filesOf(message: Message): MessageAttachment[] {
     <ConfirmModal
       :open="Boolean(confirmProjectDelete)"
       :title="t('project.delete')"
-      :message="t('project.deleteMessage', { name: confirmProjectDelete?.name ?? '' })"
+      :message="projectDeleteText"
       :confirm-label="t('project.delete')"
       :cancel-label="t('chat.cancel')"
       @confirm="confirmProjectRemoval"
       @cancel="confirmProjectDelete = null"
-    />
+    >
+      <template #options>
+        <label v-if="projectDeleteInfo.count > 0">
+          <input v-model="projectDeleteChats" type="checkbox" />
+          {{ t('project.deleteWithChats') }}
+        </label>
+        <label v-if="projectDeleteChats && projectDeleteInfo.server">
+          <input v-model="projectDeleteServerChats" type="checkbox" />
+          {{ t('project.deleteWithChatsServer') }}
+        </label>
+      </template>
+    </ConfirmModal>
 
     <ConfirmModal
       :open="Boolean(confirmDeleteSession)"

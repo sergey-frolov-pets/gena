@@ -62,6 +62,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <div ref="cardEl" class="confirm-modal__card" :class="{ 'is-danger': danger }">
       <h3 class="confirm-modal__title">{{ title }}</h3>
       <p v-if="message" class="confirm-modal__message">{{ message }}</p>
+      <div v-if="$slots.options" class="confirm-modal__options">
+        <slot name="options" />
+      </div>
       <div class="confirm-modal__actions">
         <button type="button" class="confirm-modal__btn" @click="emit('cancel')">
           {{ cancelLabel }}
@@ -122,6 +125,32 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   color: var(--muted);
   font-size: 0.86rem;
   line-height: 1.4;
+}
+
+/* Дополнительные варианты действия (например, галочка «удалить с диалогами»). */
+.confirm-modal__options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.confirm-modal__options :deep(label) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.confirm-modal__options :deep(input) {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--danger);
+  cursor: pointer;
 }
 
 .confirm-modal__actions {
