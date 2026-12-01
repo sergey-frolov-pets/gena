@@ -79,7 +79,6 @@ import AttachmentTray from "@/components/AttachmentTray.vue";
 import ContextTray from "@/components/ContextTray.vue";
 import ContextPicker from "@/components/ContextPicker.vue";
 import { makeChip, type ContextChip } from "@/lib/context-bridge";
-import { resolveContext, withContext } from "@/lib/context-resolve";
 import {
   createProject,
   removeProject,
@@ -124,7 +123,7 @@ import {
   speechRate,
   toggleSpeech,
 } from "@/lib/speech";
-import { documentsToMessage, type PreparedDocument } from "@/lib/documents";
+import type { PreparedDocument } from "@/lib/documents";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/lib/images";
 import {
@@ -198,6 +197,7 @@ import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
 import { useChatQueue } from "@/views/chat/useChatQueue";
+import { useChatSend } from "@/views/chat/useChatSend";
 import { useServerSessions } from "@/views/chat/useServerSessions";
 /** Модалка проекта грузится по первому открытию: в основном бандле ей нечего делать. */
 const ProjectModal = defineAsyncComponent(() => import("@/components/ProjectModal.vue"));
@@ -2007,6 +2007,50 @@ const activeSession = computed<Session | undefined>(() =>
   sessions.value.find((s) => s.id === activeSessionId.value),
 );
 
+/**
+ * Доставка реплики агенту: проверки, создание диалога, история, ход.
+ * Список зависимостей длинный, но плоский — dispatch не держит своих ref'ов.
+ */
+const { dispatch } = useChatSend({
+  error,
+  contextStates,
+  activeSession,
+  activeSessionId,
+  sessions,
+  agents,
+  agentId,
+  activeProjectId,
+  privacySendTypes,
+  pendingTokenSendAck: () => pendingTokenSendAck,
+  clearPendingTokenSendAck: () => {
+    pendingTokenSendAck = false;
+  },
+  lifted,
+  t,
+  isTokenSession,
+  tokensReady,
+  loadTokens,
+  fixOutgoing,
+  withinLimit,
+  createSession,
+  claimPendingTokens,
+  applyPendingTokenMode,
+  ackTokenSend,
+  loadMessages,
+  getAgentKey,
+  showNotice,
+  appendMessage,
+  removeMessage,
+  listMessages,
+  messages,
+  visibleHistory,
+  historyFor,
+  storedContent,
+  keepForms,
+  collectAutoTokens,
+  exchange,
+});
+
 const {
   feedSelection,
   feedName,
@@ -2741,144 +2785,6 @@ async function sendNow(): Promise<void> {
   } catch (e) {
     error.value = describeError(e, t);
   }
-}
-
-/**
- * Отправить реплику: при необходимости создать сессию, показать сообщение
- * в истории и сходить к агенту. `persist=false` — текст уже в истории,
- * дублировать его не нужно. `replace` — сообщение, забранное в поле ввода:
- * оно уходит из истории, вместо него остаётся новое.
- */
-async function dispatch(
-  payload: ComposerPayload,
-  persist: boolean,
-  sessionId?: string,
-  replace?: Message,
-): Promise<boolean> {
-  let text = payload.text;
-  // Диалог выбираем строго: у реплики из очереди он свой, и если его уже нет —
-  // в чужой открытый диалог реплика не переезжает. Открытый диалог не переключаем.
-  let session =
-    sessionId === undefined
-      ? activeSession.value
-      : sessions.value.find((s) => s.id === sessionId);
-  const targetAgentId = session?.agentId || agentId.value;
-  const agent = agents.value.find((a) => a.id === targetAgentId);
-  if (!agent) {
-    error.value = t("chat.error.chooseAgent");
-    return false;
-  }
-  if (!agent.sealedKey) {
-    error.value = t("chat.error.noKey");
-    return false;
-  }
-  // Справочник подстановок должен быть прочитан: иначе нельзя гарантировать,
-  // что настоящие значения не уйдут агенту. Не прочитан — не отправляем.
-  if (!tokensReady()) {
-    await loadTokens().catch(() => undefined);
-    if (!tokensReady()) {
-      error.value = t("chat.tokenGuard");
-      return false;
-    }
-  }
-  if (!(await withinLimit(agent))) return false;
-
-  // M7: всё, что детектор видит в реплике, уходит токенами. Делаем это до
-  // создания диалога — иначе сумма попадёт ещё и в заголовок.
-  if (isTokenSession(session)) {
-    const fixed = await fixOutgoing(text, session?.id ?? null, privacySendTypes.value);
-    if (!fixed.ok) return false;
-    text = fixed.text;
-  }
-
-  if (!session) {
-    if (sessionId !== undefined) {
-      error.value = t("chat.error.noSession");
-      return false;
-    }
-    const title = sessionTitle(text);
-    session = await createSession(agent.id, title, activeProjectId.value ?? undefined);
-    // Намерение защищённого режима переносим в запись до первой записи истории.
-    await claimPendingTokens(session.id);
-    await applyPendingTokenMode(session.id, agent);
-    // Подтверждение отправки, данное на экране нового диалога, тоже переносим.
-    if (pendingTokenSendAck) {
-      await ackTokenSend(session.id);
-      pendingTokenSendAck = false;
-    }
-    // Экран «Нового диалога» остаётся тем же — просто открываем созданную запись.
-    if (activeSessionId.value === null) {
-      await loadMessages(session.id);
-    }
-  }
-  const attachments: MessageAttachment[] = [
-    ...payload.images.map((img) => ({
-      kind: "image" as const,
-      thumb: img.thumb,
-      width: img.width,
-      height: img.height,
-    })),
-    ...payload.docs.map((doc) => ({
-      kind: "file" as const,
-      name: doc.name,
-      bytes: doc.bytes,
-    })),
-  ];
-  // Контекст из других диалогов собираем до подстановки токенов: саммари
-  // считает тот же агент, а в защищённом режиме контекст тоже идёт токенами.
-  let contextParts: Awaited<ReturnType<typeof resolveContext>>["parts"] = [];
-  if (payload.context && payload.context.length > 0) {
-    const contextKey = await getAgentKey(agent);
-    const resolved = await resolveContext(payload.context, {
-      agent,
-      apiKey: contextKey,
-      peers: agents.value,
-      openKey: getAgentKey,
-      onState: (key, state) => {
-        contextStates.value = {
-        ...contextStates.value,
-        [key]: state === "done" ? undefined : state,
-      };
-      },
-    });
-    contextParts = resolved.parts;
-    if (resolved.errors.length > 0) {
-      const first = resolved.errors[0];
-      showNotice(t("chat.ctx.errorChip", { name: first.title }), 6000);
-    }
-  }
-  const textWithContext = withContext(text, contextParts);
-  // Агент получает только токены, настоящие значения остаются на устройстве.
-  // Полный текст документов тоже уходит агенту — через ту же подстановку.
-  const outgoing = documentsToMessage(
-    forAgent(textWithContext, { agent, sessionId: session.id }),
-    payload.docs.map((doc) => ({ ...doc, text: forAgent(doc.text, { agent, sessionId: session.id }) })),
-  );
-  if (persist) {
-    const stored = await appendMessage(
-      session.id,
-      "user",
-      storedContent(text, session),
-      undefined,
-      attachments,
-    );
-    // Реплику заберут обратно в поле — формы вхождений должны дождаться.
-    if (payload.forms && payload.forms.length > 0) keepForms(stored.id, payload.forms);
-  }
-  // Токены, которых нет ни в истории, ни в черновике, больше не нужны.
-  void collectAutoTokens(session.id);
-  // Прежняя реплика из поля ввода больше не нужна: в контекст пойдёт новая.
-  if (replace) {
-    if (lifted.value?.message.id === replace.id) lifted.value = null;
-    await removeMessage(replace);
-  }
-  const visible = session.id === activeSessionId.value;
-  const history = visibleHistory(
-    visible ? messages.value : await listMessages(session.id),
-  ).filter((m) => m.id !== replace?.id);
-  const agentHistory = historyFor(history);
-  await exchange(session, agent, outgoing, payload.images.map((img) => img.dataUrl), agentHistory);
-  return true;
 }
 
 /** Отправить реплику из очереди немедленно: текущий ход прерывается. */
