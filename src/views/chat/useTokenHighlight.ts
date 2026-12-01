@@ -137,6 +137,14 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
     ...candidateSpans.value,
   ]);
 
+  /**
+   * Подложка поля ввода: какие слова в нём — токены.
+   *
+   * У textarea нельзя покрасить часть текста, поэтому под полем лежит слой с тем
+   * же шрифтом и переносами; он рисует фон под ⟦токенами⟧ (в режиме значений —
+   * под их расшифровкой). Без этого в поле всё выглядит одинаково, и человек
+   * не видит, где кончается текст и начинается защищённое значение.
+   */
   const highlightParts = computed(() => {
     formRevision.value;
     return deps.isTokenSession(deps.session())
