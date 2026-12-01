@@ -8,8 +8,10 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import ChatToolbar from "./ChatToolbar.vue";
 
-/** В приложении директивы регистрирует main.ts; в тесте — пустые заглушки. */
-const global = { directives: { tip: {}, longpress: {} } };
+/** В приложении директивы регистрирует main.ts; в тесте — пустые заглушки.
+    Teleport заменён заглушкой: в приложении полоска кнопок уезжает в слот
+    панели чата, а тест проверяет её прямо в компоненте. */
+const global = { directives: { tip: {}, longpress: {} }, stubs: { teleport: true } };
 
 function mountToolbar(overrides: Record<string, unknown> = {}) {
   return mount(ChatToolbar, {
@@ -48,20 +50,10 @@ const tool = (wrapper: ReturnType<typeof mountToolbar>, name: string) =>
   wrapper.findAll(`[data-tool="${name}"]`);
 
 describe("ChatToolbar (smoke)", () => {
-  it("показывает заголовок диалога, когда вкладок нет", () => {
+  it("шапка держит проект и карандаш, без заголовка диалога", () => {
     const wrapper = mountToolbar();
-    expect(wrapper.get(".chat-panel__title-text").text()).toBe("Диалог");
-  });
-
-  it("без названия подписывает «Новый диалог»", () => {
-    const wrapper = mountToolbar({ title: null });
-    // Локаль теста — английская по умолчанию, поэтому сверяем оба перевода.
-    expect(wrapper.get(".chat-panel__title-text").text()).toMatch(/Новый диалог|New dialog/);
-  });
-
-  it("вкладки истории убирают заголовок из шапки", () => {
-    const wrapper = mountToolbar({ tabsCount: 2 });
     expect(wrapper.find(".chat-panel__title-text").exists()).toBe(false);
+    expect(wrapper.find(".chat-panel__project-new").exists()).toBe(true);
   });
 
   it("новый диалог эмитит своё событие", async () => {

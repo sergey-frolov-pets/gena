@@ -3611,6 +3611,10 @@ function filesOf(message: Message): MessageAttachment[] {
       />
     </Teleport>
 
+    <!-- Сюда ChatToolbar телепортирует полоску кнопок: она живёт над лентой,
+         а не в шапке приложения (как было до 0.2.175). -->
+    <div id="chat-tools-slot" class="chat-panel__tools"></div>
+
     <div v-if="limitLabel" class="chat-panel__agentbar">
       <span class="chat-panel__usage">{{ limitLabel }}</span>
     </div>

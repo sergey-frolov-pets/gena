@@ -86,14 +86,6 @@ defineExpose({ menuEl });
 
 <template>
   <div class="chat-panel__toolbar">
-    <span
-      v-if="tabsCount === 0"
-      class="chat-panel__title-text"
-      :aria-label="title || t('chat.selectOrCreate')"
-      v-longpress="() => emit('showTitle', title || '')"
-    >
-      {{ title || t("chat.newDialog") }}
-    </span>
     <ProjectSwitcher
       :projects="projects"
       :active-id="activeProjectId"
@@ -121,6 +113,11 @@ defineExpose({ menuEl });
         <path d="M4 20h4l10-10-4-4L4 16v4z" />
       </svg>
     </button>
+  </div>
+  <!-- Кнопки действий — своей полоской над лентой, как было до 0.2.175: в шапке
+       приложения живёт только проект, а инструменты не сжимают заголовок. -->
+  <Teleport to="#chat-tools-slot" defer>
+    <div class="chat-tools">
     <button
       type="button"
       class="chat-panel__tool"
@@ -312,7 +309,8 @@ defineExpose({ menuEl });
     >
       <option v-for="rate in SPEECH_RATES" :key="rate" :value="rate">{{ rate }}×</option>
     </select>
-  </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped src="../styles/chat/toolbar.css"></style>
