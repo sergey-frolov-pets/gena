@@ -36,7 +36,22 @@ const name = ref("");
 const description = ref("");
 const context = ref("");
 const color = ref("");
+/** Что набрано в поле hex: может быть недописано, поэтому отдельно от `color`. */
+const hex = ref("");
 const cardEl = ref<HTMLElement | null>(null);
+
+/** `#abc` → `#aabbcc`, регистр и пробелы не важны; не hex — null. */
+function normalizeHex(value: string): string | null {
+  const raw = value.trim().replace(/^#/, "").toLowerCase();
+  if (/^[0-9a-f]{3}$/.test(raw)) return `#${raw.replace(/./g, (ch) => ch + ch)}`;
+  if (/^[0-9a-f]{6}$/.test(raw)) return `#${raw}`;
+  return null;
+}
+
+/** Свой цвет — любой hex вне готовой палитры. */
+const isCustom = computed(() => color.value !== "" && !COLORS.includes(color.value));
+/** Поле hex пустое или дописано до верного значения. */
+const hexOk = computed(() => hex.value.trim() === "" || normalizeHex(hex.value) !== null);
 
 const isNew = computed(() => props.project === null);
 const tab = ref<"settings" | "artifacts">("settings");
@@ -57,6 +72,7 @@ watch(
     description.value = props.project?.description ?? "";
     context.value = props.project?.context ?? "";
     color.value = props.project?.color ?? "";
+    hex.value = color.value;
     window.addEventListener("keydown", onKeydown);
     void Promise.resolve().then(() => {
       const input = cardEl.value?.querySelector<HTMLInputElement>("input[type=text]");
@@ -77,6 +93,42 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+
+/** Клик по готовому цвету: повторный клик по тому же — обратно к «авто». */
+function pickPreset(option: string): void {
+  const next = color.value === option ? "" : option;
+  color.value = next;
+  hex.value = next;
+}
+
+function onHexInput(event: Event): void {
+  hex.value = (event.target as HTMLInputElement).value;
+  const next = normalizeHex(hex.value);
+  if (next) {
+    color.value = next;
+  } else if (hex.value.trim() === "") {
+    color.value = "";
+  }
+}
+
+/** Уход из поля: недописанный hex откатывается к последнему верному цвету. */
+function onHexBlur(): void {
+  const next = normalizeHex(hex.value);
+  if (next) {
+    color.value = next;
+    hex.value = next;
+  } else if (hex.value.trim() !== "") {
+    hex.value = color.value;
+  }
+}
+
+/** Системный пикер: всегда отдаёт `#rrggbb`. */
+function onPickColor(event: Event): void {
+  const next = normalizeHex((event.target as HTMLInputElement).value);
+  if (!next) return;
+  color.value = next;
+  hex.value = next;
+}
 
 function save(): void {
   if (tab.value !== "settings") return;
@@ -171,7 +223,7 @@ function remove(): void {
             role="radio"
             :aria-checked="color === option"
             :aria-label="option"
-            @click="color = color === option ? '' : option"
+            @click="pickPreset(option)"
           ></button>
           <button
             type="button"
@@ -179,11 +231,42 @@ function remove(): void {
             :class="{ 'is-on': color === '' }"
             role="radio"
             :aria-checked="color === ''"
-            @click="color = ''"
+            @click="pickPreset('')"
           >
             <span :style="{ background: preview }"></span>
           </button>
+          <label
+            class="pmodal__color pmodal__color--custom"
+            :class="{ 'is-on': isCustom }"
+            :style="{ background: isCustom ? color : undefined }"
+            role="radio"
+            :aria-checked="isCustom"
+            :aria-label="t('project.colorCustom')"
+            :title="t('project.colorCustom')"
+          >
+            <input
+              type="color"
+              class="pmodal__picker"
+              :value="preview"
+              :aria-label="t('project.colorCustom')"
+              @input="onPickColor"
+            />
+          </label>
         </div>
+        <input
+          class="pmodal__input pmodal__hex"
+          :class="{ 'is-bad': !hexOk }"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          maxlength="7"
+          placeholder="#a1b2c3"
+          :value="hex"
+          :aria-label="t('project.colorCustom')"
+          :aria-invalid="!hexOk"
+          @input="onHexInput"
+          @blur="onHexBlur"
+        />
       </div>
 
       </div>
@@ -352,6 +435,35 @@ function remove(): void {
   width: 12px;
   height: 12px;
   border-radius: 50%;
+}
+
+/* Свой цвет: радужный кружок, поверх него невидимый системный пикер. */
+.pmodal__color--custom {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--border);
+  background: conic-gradient(#ff5f5f, #ffd75f, #6bde8a, #5fd7ff, #7c5cff, #ff5fd7, #ff5f5f);
+}
+
+.pmodal__picker {
+  position: absolute;
+  inset: -8px;
+  width: 200%;
+  height: 200%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pmodal__hex {
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+.pmodal__hex.is-bad {
+  border-color: var(--danger);
 }
 
 .pmodal__actions {

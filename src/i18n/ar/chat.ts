@@ -25,6 +25,7 @@ export const chatMessages = {
   "project.context": "سياق المشروع",
   "project.contextHint": "يُضاف في بداية محادثة جديدة داخل المشروع",
   "project.color": "لون العلامة",
+  "project.colorCustom": "لون مخصص",
   "project.save": "حفظ",
   "project.cancel": "إلغاء",
   "project.delete": "حذف المشروع",
