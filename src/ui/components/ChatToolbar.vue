@@ -21,6 +21,12 @@ defineProps<{
   title?: string | null;
   projects: Project[];
   activeProjectId: string | null;
+  /** Открыт диалог: чип показывает его проект, а не фильтр списка. */
+  chatMode?: boolean;
+  /** Название открытого диалога — для подсказки в меню. */
+  chatTitle?: string;
+  /** Подключения Gena: серверный диалог создаётся выбором серверного проекта. */
+  servers?: { id: string; name: string }[];
   projectCounts: Record<string, number>;
   looseCount: number;
   /** Агентов нет — создавать диалог не из чего. */
@@ -50,7 +56,6 @@ defineProps<{
 
 const emit = defineEmits<{
   newSession: [];
-  serverSession: [];
   toggleGuestMode: [];
   toggleTokenMode: [];
   openDictionary: [];
@@ -67,6 +72,8 @@ const emit = defineEmits<{
   allProjects: [];
   createProject: [];
   editProject: [];
+  /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
+  server: [payload: { serverId: string; projectId: string | null }];
 }>();
 
 const { t } = useLocale();
@@ -92,11 +99,28 @@ defineExpose({ menuEl });
       :active-id="activeProjectId"
       :counts="projectCounts"
       :loose-count="looseCount"
+      :chat-mode="chatMode"
+      :chat-title="chatTitle"
+      :servers="servers"
       @select="(id) => emit('selectProject', id)"
+      @server="(payload) => emit('server', payload)"
       @all="emit('allProjects')"
       @create="emit('createProject')"
       @edit="emit('editProject')"
     />
+    <!-- Проекта у диалога нет — карандаш ведёт в создание, а не в правку. -->
+    <button
+      v-if="!activeProjectId"
+      type="button"
+      class="chat-panel__project-new"
+      v-tip="t('project.editTitle')"
+      :aria-label="t('project.editTitle')"
+      @click="emit('editProject')"
+    >
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 20h4l10-10-4-4L4 16v4z" />
+      </svg>
+    </button>
     <button
       type="button"
       class="chat-panel__tool"
@@ -108,21 +132,6 @@ defineExpose({ menuEl });
     >
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
         <path d="M12 5v14M5 12h14" />
-      </svg>
-    </button>
-    <button
-      type="button"
-      class="chat-panel__tool"
-      data-tool="server"
-      v-tip="t('chat.serverSession')"
-      :aria-label="t('chat.serverSession')"
-      :disabled="agentsCount === 0"
-      @click="emit('serverSession')"
-    >
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3.5" y="4" width="17" height="6" rx="1.6" />
-        <rect x="3.5" y="14" width="17" height="6" rx="1.6" />
-        <path d="M7 7h.01M7 17h.01" />
       </svg>
     </button>
     <button

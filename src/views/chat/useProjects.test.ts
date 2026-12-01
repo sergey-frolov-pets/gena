@@ -55,6 +55,10 @@ vi.mock("@/lib/projects", () => ({
 vi.mock("@/lib/empty-project", () => ({
   emptyProjectLabel: (_projects: unknown, session: { projectId?: string | null } | undefined) =>
     session?.projectId === "p1" ? { name: "Гена", color: "#111" } : null,
+  emptyContextLabel: (_projects: unknown, _servers: unknown, session: { projectId?: string | null } | undefined) =>
+    session?.projectId === "p1"
+      ? { project: { name: "Гена", color: "#111" }, server: "" }
+      : { project: null, server: "" },
 }));
 vi.mock("@/lib/errors", () => ({ describeError: (error: unknown) => String(error) }));
 
@@ -67,16 +71,29 @@ function setup(
   const newSession = vi.fn();
   const notice = vi.fn();
   const historyOpen = ref(false);
+  const servers = ref([]) as never;
+  const forgetTab = vi.fn();
+  const dropQueuedForSession = vi.fn();
   let api!: ReturnType<typeof useProjects>;
   const wrapper = mount(
     defineComponent({
       setup() {
-        api = useProjects({ historyOpen, activeSession: activeSession as never, newSession, notice });
+        api = useProjects({
+          historyOpen,
+          activeSession: activeSession as never,
+          newSession,
+          t: ((key: string) => key) as never,
+          servers,
+          chatProjectId: () => activeSession()?.projectId ?? null,
+          forgetTab,
+          dropQueuedForSession,
+          notice,
+        });
         return () => h("div");
       },
     }),
   );
-  return { api, newSession, notice, historyOpen, wrapper };
+  return { api, newSession, notice, historyOpen, wrapper, forgetTab, dropQueuedForSession };
 }
 
 beforeEach(() => {
@@ -203,7 +220,7 @@ describe("useProjects", () => {
 
     await api.confirmProjectRemoval();
 
-    expect(removeProject).toHaveBeenCalledWith("p1");
+    expect(removeProject).toHaveBeenCalledWith("p1", { withSessions: false });
     expect(store.activeProjectId.value).toBeNull();
     expect(newSession).toHaveBeenCalled();
     expect(api.confirmProjectDelete.value).toBeNull();
@@ -234,6 +251,6 @@ describe("useProjects", () => {
     const { api } = setup(() => ({ projectId: "p1" }));
     await flushPromises();
 
-    expect(api.emptyProject.value).toEqual({ name: "Гена", color: "#111" });
+    expect(api.emptyContext.value).toEqual({ project: { name: "Гена", color: "#111" }, server: "" });
   });
 });

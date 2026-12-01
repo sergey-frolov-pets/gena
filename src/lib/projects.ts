@@ -12,6 +12,7 @@ import { clientFor } from "@/lib/gena-server";
 import {
   deleteArtifactsByProject,
   deleteProject as dbDeleteProject,
+  deleteSession,
   getServer,
   getSession,
   listMessages,
@@ -206,18 +207,49 @@ export async function updateProject(
   return project;
 }
 
-/** Удаляет проект; сессии остаются, но теряют привязку. */
-export async function removeProject(id: string): Promise<void> {
-  const sessions = await listSessions();
-  for (const session of sessions) {
-    if (session.projectId !== id) continue;
-    const copy = { ...session };
-    delete copy.projectId;
-    await putSession(copy);
+/** Что делать с диалогами удаляемого проекта. */
+export interface RemoveProjectOptions {
+  /** Удалить диалоги проекта вместе с сообщениями, а не отвязать их. */
+  withSessions?: boolean;
+}
+
+export interface RemoveProjectResult {
+  /** Сколько диалогов удалено (0, если проект удаляли без диалогов). */
+  removedSessions: number;
+}
+
+/**
+ * Удаляет проект и его артефакты.
+ *
+ * С сервером здесь не работаем: удаление серверных копий — забота вызывающего
+ * (`ChatView` зовёт `deleteServerSessionsRemote` до этой функции), иначе
+ * получился бы цикл импортов `projects ↔ server-sessions`.
+ */
+export async function removeProject(
+  id: string,
+  options: RemoveProjectOptions = {},
+): Promise<RemoveProjectResult> {
+  let removedSessions = 0;
+  const sessions = (await listSessions()).filter((session) => session.projectId === id);
+
+  if (options.withSessions) {
+    for (const session of sessions) {
+      await deleteSession(session.id);
+      removedSessions += 1;
+    }
+  } else {
+    // Диалоги остаются: снимаем только привязку к проекту.
+    for (const session of sessions) {
+      const copy = { ...session };
+      delete copy.projectId;
+      await putSession(copy);
+    }
   }
+
   // Артефакты проекта уходят вместе с ним: без проекта они никому не видны.
   await deleteArtifactsByProject(id);
   await dbDeleteProject(id);
+  return { removedSessions };
 }
 
 /** Сохраняет саммари проекта локально и, если проект серверный, на сервере. */
@@ -277,6 +309,15 @@ export async function projectWithMessages(
     out.push({ session, messages: await listMessages(session.id) });
   }
   return out;
+}
+
+/** Проект по его id на сервере: так серверный диалог находит свой проект. */
+export async function projectByRemoteId(
+  serverId: string,
+  remoteId: string,
+): Promise<Project | undefined> {
+  const projects = await listProjects();
+  return projects.find((item) => item.serverId === serverId && item.remoteId === remoteId);
 }
 
 /** Синхронизация проекта с сервером: имя, состав (серверные id), саммари. */

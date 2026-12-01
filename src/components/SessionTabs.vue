@@ -9,6 +9,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 import { projectColors } from "@/lib/project-color";
+import { projectInitials, shortProjectName } from "@/lib/project-label";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{
@@ -183,10 +184,14 @@ onBeforeUnmount(() => {
             v-if="tabProject(s)"
             class="chat-panel__tab-project"
             :class="{ 'is-busy': busyIds.has(s.id) }"
-            :style="{ background: tabProject(s)!.color, '--dot-color': tabProject(s)!.color }"
-            :title="t('project.title') + ': ' + tabProject(s)!.name"
-            aria-hidden="true"
-          />
+            :style="{ color: tabProject(s)!.color, '--dot-color': tabProject(s)!.color }"
+            :title="t('project.ofChat') + ': ' + tabProject(s)!.name"
+          >
+            <span class="chat-panel__tab-project-name">{{ shortProjectName(tabProject(s)!.name, 8) }}</span>
+            <span class="chat-panel__tab-project-initials" aria-hidden="true">{{
+              projectInitials(tabProject(s)!.name)
+            }}</span>
+          </span>
           <span
             v-if="busyIds.has(s.id) && !tabProject(s)"
             class="chat-panel__busy-dot"
@@ -293,7 +298,7 @@ onBeforeUnmount(() => {
   align-items: flex-end;
   min-width: 0;
   gap: 2px;
-  padding: 6px 8px 0;
+  padding: 4px 6px 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -310,11 +315,11 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 1;
   align-items: center;
-  min-height: 2.2rem;
+  min-height: 1.95rem;
   max-width: 11.5rem;
   border: 1px solid transparent;
   border-bottom-color: var(--border);
-  border-radius: 8px 8px 0 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   color: var(--muted);
 }
@@ -393,7 +398,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   align-self: stretch;
   min-height: 2.2rem;
-  max-width: 9.2rem;
+  max-width: 11rem;
   padding: 0 4px 0 8px;
   border: 0;
   background: transparent;
@@ -447,7 +452,7 @@ onBeforeUnmount(() => {
    Очень узкий экран отдаёт ширину ленте — заголовки короче. */
 @media (max-width: 720px) {
   .chat-panel__tab {
-    min-height: 2.4rem;
+    min-height: 1.95rem;
     max-width: 10rem;
   }
   /* Шеврон — под палец, а не под курсор. */
@@ -455,14 +460,14 @@ onBeforeUnmount(() => {
     width: 28px;
   }
   .chat-panel__tab-open {
-    min-height: 2.4rem;
+    min-height: 1.95rem;
     max-width: 8.2rem;
     padding: 0 4px 0 8px;
-    font-size: 0.84rem;
+    font-size: 0.8rem;
   }
   .chat-panel__tab-close {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     margin-inline-end: 2px;
   }
 }
@@ -495,14 +500,14 @@ onBeforeUnmount(() => {
   flex: 1 1 0;
   min-width: 0;
   max-width: none;
-  min-height: 2.6rem;
+  min-height: 2.05rem;
 }
 
 .chat-panel__tabs.is-fitted .chat-panel__tab-open {
   flex: 1 1 auto;
   min-width: 0;
   max-width: none;
-  font-size: 0.92rem;
+  font-size: 0.86rem;
   font-weight: 600;
 }
 
@@ -512,10 +517,10 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .chat-panel__tabs.is-fitted .chat-panel__tab {
-    min-height: 2.8rem;
+    min-height: 2.15rem;
   }
   .chat-panel__tabs.is-fitted .chat-panel__tab-open {
-    font-size: 0.95rem;
+    font-size: 0.88rem;
   }
 }
 

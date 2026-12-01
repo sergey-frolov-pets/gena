@@ -44,4 +44,30 @@ describe("i18n словари", () => {
     const key = "errors.status.other";
     expect(translateForLocale("de", key, { status: 418 })).toContain("418");
   });
+
+  it("в словарях не осталось старых %s-подстановок", () => {
+    // formatMessage понимает только {имя}: с %s пользователь видел буквальный «%s».
+    const bad: string[] = [];
+    for (const [locale, dictionary] of Object.entries(messagesByLocale)) {
+      for (const [key, value] of Object.entries(dictionary)) {
+        if (value.includes("%s")) bad.push(`${locale}:${key}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("набор {параметров} у каждого ключа одинаков во всех словарях", () => {
+    const names = (value: string): string[] =>
+      [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+    const reference = Object.fromEntries(
+      Object.entries(messagesByLocale.en).map(([key, value]) => [key, names(value)]),
+    );
+    const bad: string[] = [];
+    for (const [locale, dictionary] of Object.entries(messagesByLocale)) {
+      for (const [key, value] of Object.entries(dictionary)) {
+        if (names(value).join(",") !== reference[key]?.join(",")) bad.push(`${locale}:${key}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
 });

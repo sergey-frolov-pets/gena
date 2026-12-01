@@ -24,6 +24,11 @@ export interface ServerSessionDeps {
   openSession: (id: string) => Promise<void>;
   /** Подписи из словаря. */
   t: TranslateFn;
+  /**
+   * Перенос только что созданного диалога в проект. Передаётся лениво:
+   * `useProjects` создаётся позже и ссылается на этот композабл.
+   */
+  moveDialogToProject?: (payload: { sessionId: string; projectId: string | null }) => Promise<void>;
 }
 
 /** Текст ошибки для человека: у промисов прилетает что угодно. */
@@ -33,7 +38,6 @@ function messageOf(e: unknown): string {
 
 export function useServerSessions(deps: ServerSessionDeps) {
   const { activeSession, agents, loadSessions, openSession, t } = deps;
-
   /** `agentId` для серверной сессии: модель текущего диалога или первая из списка. */
   const agentIdFor = (): string => activeSession()?.agentId ?? agents.value[0]?.id ?? "";
 
@@ -125,6 +129,52 @@ export function useServerSessions(deps: ServerSessionDeps) {
     }
   }
 
+  /**
+   * Новый диалог на сервере. Отдельной кнопки «Серверная сессия» в шапке нет:
+   * серверный диалог создаётся выбором серверного проекта (или «сервер без
+   * проекта») — тем же действием, что и обычный.
+   */
+  async function createDialogOnServer(
+    serverId: string,
+    projectId: string | null = null,
+  ): Promise<void> {
+    // Защита от двойного тапа: иначе на сервере появляются два пустых диалога.
+    if (serverDialogBusy.value) return;
+    if (!serverId) {
+      serverNotice.value = t("chat.serverSessionNeedServer");
+      return;
+    }
+    const agentId = agentIdFor();
+    serverDialogBusy.value = true;
+    serverNotice.value = "";
+    try {
+      const created = await createServerSession(serverId, t("chat.newDialog"), agentId);
+      // Серверный проект — сразу кладём копию в проект, иначе останется «без проекта».
+      if (projectId && deps.moveDialogToProject) {
+        await deps.moveDialogToProject({ sessionId: created.id, projectId });
+      }
+      await loadSessions();
+      await openSession(created.id);
+    } catch (e) {
+      serverNotice.value = messageOf(e);
+    } finally {
+      serverDialogBusy.value = false;
+    }
+  }
+
+  /** Выбор «серверного» пункта в переключателе проектов: список серверов лениво. */
+  async function chooseServerDialog(event: {
+    serverId: string;
+    projectId: string | null;
+  }): Promise<void> {
+    if (servers.value.length === 0) await loadGenaServers();
+    if (servers.value.length === 0) {
+      serverNotice.value = t("chat.serverSessionNeedServer");
+      return;
+    }
+    await createDialogOnServer(event.serverId, event.projectId);
+  }
+
   return {
     servers,
     serverSessions,
@@ -138,6 +188,8 @@ export function useServerSessions(deps: ServerSessionDeps) {
     addServerSession,
     onServerChoice,
     newServerSession,
+    createDialogOnServer,
+    chooseServerDialog,
     openRemoteSession,
   };
 }

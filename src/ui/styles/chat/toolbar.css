@@ -22,6 +22,27 @@
   font-size: 0.92rem;
 }
 
+/* Карандаш рядом с чипом, когда у диалога нет проекта: ведёт в создание. */
+.chat-panel__project-new {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-panel__project-new:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
 /* Скорость озвучки: компактный select рядом с кнопкой динамика. */
 .chat-panel__rate {
   flex: 0 0 auto;

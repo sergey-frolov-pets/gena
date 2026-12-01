@@ -23,9 +23,12 @@ import {
   removeSessionFromProject,
   updateProject,
 } from "@/lib/projects";
-import { emptyProjectLabel } from "@/lib/empty-project";
+import { emptyContextLabel } from "@/lib/empty-project";
+import { shouldStartDraft } from "@/lib/draft-session";
+import { deleteServerSessionsRemote } from "@/lib/server-sessions";
 import { describeError } from "@/lib/errors";
-import type { Project, Session } from "@/storage/types";
+import type { TranslateFn } from "@/i18n/types";
+import type { GenaServer, Project, Session } from "@/storage/types";
 
 export interface ProjectDeps {
   /** Шит истории: «Все проекты» открывает его. */
@@ -34,6 +37,16 @@ export interface ProjectDeps {
   activeSession: () => Session | undefined;
   /** Новый диалог в активном проекте. */
   newSession: () => void;
+  /** Подписи из словаря (подтверждение удаления собирается из ключей). */
+  t: TranslateFn;
+  /** Подписи пустого диалога: подключения Gena для серверных проектов. */
+  servers: Ref<GenaServer[]>;
+  /** Проект чипа: проект открытого диалога, иначе выбранный в шапке. */
+  chatProjectId: () => string | null;
+  /** Закрыть вкладку удалённого диалога. */
+  forgetTab: (id: string) => void;
+  /** Убрать ждавшие реплики удалённого диалога из очереди. */
+  dropQueuedForSession: (id: string) => void;
   notice: (text: string, ttl?: number) => void;
 }
 
@@ -45,8 +58,15 @@ export function useProjects(deps: ProjectDeps) {
   const headerCounts = ref<Record<string, number>>({});
   const headerLoose = ref(0);
 
-  /** Подпись пустого диалога: проект и его цвет, если диалог входит в проект. */
-  const emptyProject = computed(() => emptyProjectLabel(headerProjects.value, deps.activeSession()));
+  /** Подпись пустого диалога: проект и сервер, куда уйдёт первая реплика. */
+  const emptyContext = computed(() =>
+    emptyContextLabel(
+      headerProjects.value,
+      deps.servers.value,
+      deps.activeSession(),
+      deps.chatProjectId(),
+    ),
+  );
 
   /** Модалка проекта: null — создаём, иначе правим выбранный. */
   const projectModalOpen = ref(false);
@@ -78,15 +98,16 @@ export function useProjects(deps: ProjectDeps) {
   }
 
   /**
-   * Переключение проекта: если открытый диалог из другого проекта — уходим в
-   * «новый диалог», который поднимет черновик выбранного проекта.
+   * Переключение проекта в шапке: выбранный проект сразу становится контекстом
+   * для новых диалогов. Открытый диалог из другого проекта сменяем экраном
+   * «Новый диалог» — иначе выбранный проект молча оставался бы только фильтром.
    */
   function selectProject(id: string | null): void {
-    if (id === activeProjectId.value) return;
-    setActiveProject(id);
     const current = deps.activeSession();
-    if (current && (current.projectId ?? null) === id) return;
-    deps.newSession();
+    const startDraft = shouldStartDraft(current?.projectId ?? null, id, Boolean(current));
+    setActiveProject(id);
+    // Пустой экран уже готов, диалог того же проекта — остаёмся, иначе новый.
+    if (startDraft) deps.newSession();
   }
 
   function openAllProjects(): void {
@@ -148,20 +169,74 @@ export function useProjects(deps: ProjectDeps) {
     }
   }
 
+  /** «Удалить вместе с диалогами» — по умолчанию выключено, диалоги остаются. */
+  const projectDeleteChats = ref(false);
+  /** «Удалить и на сервере» — только когда среди диалогов есть серверные, где мы инициатор. */
+  const projectDeleteServerChats = ref(false);
+
+  /** Диалоги проекта: сколько их и есть ли среди них серверные «свои». */
+  const projectDeleteInfo = computed(() => {
+    const project = confirmProjectDelete.value;
+    const own = project ? sessions.value.filter((session) => session.projectId === project.id) : [];
+    return {
+      count: own.length,
+      server: own.some((session) => Boolean(session.serverId) && Boolean(session.serverOwned)),
+    };
+  });
+
+  /** Текст подтверждения меняется вместе с галочкой: что именно уйдёт. */
+  const projectDeleteText = computed(() => {
+    const name = confirmProjectDelete.value?.name ?? "";
+    const count = projectDeleteInfo.value.count;
+    if (!projectDeleteChats.value) return deps.t("project.deleteMessage", { name });
+    if (projectDeleteServerChats.value) {
+      return deps.t("project.deleteMessageWithChatsServer", { name, count });
+    }
+    return deps.t("project.deleteMessageWithChats", { name, count });
+  });
+
   function askProjectDelete(id: string): void {
     projectModalOpen.value = false;
+    projectDeleteChats.value = false;
+    projectDeleteServerChats.value = false;
     confirmProjectDelete.value = headerProjects.value.find((item) => item.id === id) ?? null;
   }
 
   async function confirmProjectRemoval(): Promise<void> {
     const project = confirmProjectDelete.value;
+    const withChats = projectDeleteChats.value;
     confirmProjectDelete.value = null;
+    projectDeleteChats.value = false;
+    projectDeleteServerChats.value = false;
     if (!project) return;
     try {
-      await removeProject(project.id);
+      const doomed = withChats
+        ? sessions.value.filter((session) => session.projectId === project.id)
+        : [];
+      const removedIds = doomed.map((session) => session.id);
+      // Сервер первым: если он недоступен, локальные копии всё равно уходят.
+      // Чужие серверные диалоги (не мы инициатор) остаются — их не трогаем.
+      const failedRemote =
+        withChats && projectDeleteServerChats.value
+          ? (await deleteServerSessionsRemote(doomed)).failed
+          : 0;
+      await removeProject(project.id, { withSessions: withChats });
+      if (removedIds.length > 0) {
+        // Диалогов больше нет: закрываем их вкладки и убираем ждавшие реплики.
+        for (const sessionId of removedIds) {
+          deps.forgetTab(sessionId);
+          deps.dropQueuedForSession(sessionId);
+        }
+        await loadSessions();
+      }
       if (activeProjectId.value === project.id) {
         setActiveProject(null);
-        deps.newSession();
+        if (!deps.activeSession() || removedIds.includes(deps.activeSession()?.id ?? "")) {
+          deps.newSession();
+        }
+      }
+      if (failedRemote > 0) {
+        deps.notice(deps.t("project.deleteServerPartial", { count: failedRemote }), 6000);
       }
       await refreshHeaderProjects();
     } catch (error) {
@@ -188,10 +263,14 @@ export function useProjects(deps: ProjectDeps) {
     headerProjects,
     headerCounts,
     headerLoose,
-    emptyProject,
+    emptyContext,
     projectModalOpen,
     projectEditing,
     confirmProjectDelete,
+    projectDeleteChats,
+    projectDeleteServerChats,
+    projectDeleteInfo,
+    projectDeleteText,
     refreshHeaderProjects,
     selectProject,
     openAllProjects,

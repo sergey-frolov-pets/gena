@@ -21,10 +21,24 @@ const props = defineProps<{
   counts: Record<string, number>;
   /** Диалогов без проекта — отдельная строка «Без проекта». */
   looseCount: number;
+  /**
+   * Чип показывает проект открытого диалога, а не фильтр списка: выбор строки
+   * переносит диалог в проект. Фильтр по проектам живёт в панели истории.
+   */
+  chatMode?: boolean;
+  /** Название открытого диалога — для подсказки в меню. */
+  chatTitle?: string;
+  /**
+   * Подключения к серверам Gena. Серверный диалог создаётся выбором серверного
+   * проекта или строки «сервер без проекта» — отдельной кнопки в шапке нет.
+   */
+  servers?: { id: string; name: string }[];
 }>();
 
 const emit = defineEmits<{
   select: [id: string | null];
+  /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
+  server: [payload: { serverId: string; projectId: string | null }];
   all: [];
   create: [];
   /** Правка активного проекта: имя, цвет, описание, контекст. */
@@ -41,6 +55,19 @@ const shiftX = ref(0);
 const active = computed(() => props.projects.find((project) => project.id === props.activeId) ?? null);
 const label = computed(() => active.value?.name ?? t("project.none"));
 const color = computed(() => (active.value ? colorOfProject(active.value) : "currentColor"));
+const description = computed(() => {
+  const own = active.value?.description ?? "";
+  if (own) return own;
+  // Проект на сервере: в чипе видно, где будет диалог.
+  const server = active.value ? serverNameOf(active.value) : "";
+  return server ? `⇅ ${server}` : "";
+});
+
+/** Имя сервера проекта: в меню понятнее стрелки, на каком сервере живёт диалог. */
+function serverNameOf(project: { serverId?: string }): string {
+  if (!project.serverId) return "";
+  return props.servers?.find((server) => server.id === project.serverId)?.name ?? "";
+}
 
 const sorted = computed(() =>
   [...props.projects].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
@@ -84,6 +111,11 @@ function onEdit(): void {
   emit("edit");
 }
 
+function onServer(serverId: string): void {
+  close();
+  emit("server", { serverId, projectId: null });
+}
+
 function onDocPointer(event: PointerEvent): void {
   const root = rootEl.value;
   if (!root || !open.value) return;
@@ -120,15 +152,30 @@ onBeforeUnmount(() => {
       type="button"
       class="psw__chip"
       :class="{ 'is-open': open, 'is-empty': !active }"
-      :aria-label="t('project.title') + ': ' + label"
+      :aria-label="(props.chatMode ? t('project.ofChat') : t('project.title')) + ': ' + label"
       aria-haspopup="listbox"
       :aria-expanded="open"
       @click="toggle"
     >
       <span class="psw__dot" :style="{ background: color }" aria-hidden="true"></span>
-      <span class="psw__name">{{ label }}</span>
+      <span class="psw__text">
+        <span class="psw__name">{{ label }}</span>
+        <span v-if="description" class="psw__desc">{{ description }}</span>
+      </span>
       <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+    <button
+      v-if="active"
+      type="button"
+      class="psw__edit"
+      :title="t('project.editTitle')"
+      :aria-label="t('project.editTitle')"
+      @click.stop="onEdit"
+    >
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 20h4l10-10-4-4L4 16v4z" />
       </svg>
     </button>
     <div
@@ -139,6 +186,9 @@ onBeforeUnmount(() => {
       :aria-label="t('project.title')"
       :style="{ transform: `translateX(${shiftX}px)` }"
     >
+      <div v-if="props.chatMode" class="psw__hint" role="none">
+        {{ t("project.ofChat") }}<template v-if="props.chatTitle"> · {{ props.chatTitle }}</template>
+      </div>
       <button
         type="button"
         class="psw__row"
@@ -163,8 +213,31 @@ onBeforeUnmount(() => {
       >
         <span class="psw__dot" :style="{ background: colorMap.get(project.id) }" aria-hidden="true"></span>
         <span class="psw__row-name">{{ project.name }}</span>
+        <!-- Серверный проект: диалог уйдёт на сервер, подписываем сервер. -->
+        <span v-if="project.serverId" class="psw__server">⇅ {{ serverNameOf(project) }}</span>
         <span class="psw__count">{{ counts[project.id] ?? 0 }}</span>
       </button>
+      <!-- Серверы: диалог создаётся там же, где и обычный — выбором строки. -->
+      <template v-if="servers && servers.length">
+        <div class="psw__sep" role="separator"></div>
+        <button
+          v-for="server in servers"
+          :key="server.id"
+          type="button"
+          class="psw__row"
+          role="option"
+          :aria-selected="false"
+          @click="onServer(server.id)"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="4" width="17" height="6" rx="1.6" />
+            <rect x="3.5" y="14" width="17" height="6" rx="1.6" />
+            <path d="M7 7h.01M7 17h.01" />
+          </svg>
+          <span class="psw__row-name">{{ t("project.serverNone") }}</span>
+          <span class="psw__count">{{ server.name }}</span>
+        </button>
+      </template>
       <div class="psw__sep" role="separator"></div>
       <button
         v-if="active"
@@ -196,8 +269,53 @@ onBeforeUnmount(() => {
 <style scoped>
 .psw {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   min-width: 0;
   max-width: 42vw;
+}
+
+.psw__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 30vw;
+}
+
+.psw__desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--muted, #6b7280);
+}
+
+.psw__edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel-2, transparent);
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+}
+
+.psw__edit:hover,
+.psw__edit:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.psw__edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .psw__chip {
@@ -247,6 +365,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Метка серверного проекта в строке списка: диалог создаётся на сервере. */
+.psw__server {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  color: var(--muted);
 }
 
 .psw__menu {
@@ -306,6 +431,16 @@ onBeforeUnmount(() => {
 
 .psw__row--action {
   color: var(--muted, #4b5563);
+}
+
+/* Заголовок меню: чей проект выбираем — диалога или весь список. */
+.psw__hint {
+  padding: 4px 8px 2px;
+  color: var(--muted, #6b7280);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .psw__sep {

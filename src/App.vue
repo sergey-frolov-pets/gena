@@ -227,6 +227,9 @@ onBeforeUnmount(() => {
           <span class="brand-sub">AI chat</span>
         </div>
       </div>
+      <!-- Слот для выбора проекта: сюда ChatView телепортирует ProjectSwitcher,
+           чтобы проект жил рядом с названием, а не в тулбаре над лентой. -->
+      <div id="topbar-project" class="topbar__project"></div>
       <button
         v-if="tab !== 'chat'"
         type="button"
@@ -314,7 +317,6 @@ onBeforeUnmount(() => {
       </div>
       </div>
     </header>
-
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
       <!-- Новая сборка уже управляет вкладкой: показываем плашку, а не ждём перезагрузки. -->
       <div v-if="updateReady" class="update-bar" role="status">
@@ -461,8 +463,15 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-  flex-wrap: nowrap;
+  /* Две строки: название с проектом и, если чат открыт, ряд действий.
+     Без действий ряд схлопывается, и хедер снова одной строкой. */
+  flex-wrap: wrap;
   min-width: 0;
+}
+
+/* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
+.topbar__project {
+  display: contents;
 }
 
 .back-btn {
@@ -643,11 +652,13 @@ onBeforeUnmount(() => {
 
 .brand-icon {
   /* Ровно высота иконочной кнопки: 32×32, рамка рисуется внутри (border-box). */
+  flex: 0 0 auto;
   width: var(--icon-btn-size);
   height: var(--icon-btn-size);
   box-sizing: border-box;
   display: block;
-  border-radius: 8px;
+  /* Скругление меньше стороны: иконка не «выпирает» углами за строку хедера. */
+  border-radius: 7px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
 }
@@ -759,12 +770,18 @@ onBeforeUnmount(() => {
    подпись бренда уступает место кнопке «назад». */
 @media (max-width: 720px) {
   .topbar {
-    --icon-btn-size: 40px;
-    gap: 8px;
-    padding: 6px 10px;
+    /* Компактная шапка: иконка и кнопки одного размера, две строки по 28 px. */
+    --icon-btn-size: 28px;
+    gap: 6px;
+    row-gap: 4px;
+    padding: 4px 8px;
   }
   .brand-name {
-    font-size: 1rem;
+    font-size: 0.95rem;
+  }
+  /* Подпись «AI chat» на телефоне отдаёт высоту: остаётся одно название. */
+  .brand-sub {
+    display: none;
   }
   .back-btn {
     padding: 8px 2px;

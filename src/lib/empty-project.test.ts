@@ -1,46 +1,73 @@
 import { describe, expect, it } from "vitest";
-import { emptyProjectLabel } from "./empty-project";
-import { colorOfProject } from "./project-color";
-import type { Project } from "@/storage/types";
+import { emptyContextLabel } from "./empty-project";
+import type { GenaServer, Project } from "@/domain/session";
 
-function project(overrides: Partial<Project> = {}): Project {
-  return {
-    id: "p1",
-    name: "Пенсионный портфель",
-    createdAt: 1,
-    updatedAt: 1,
-    sessionIds: [],
-    ...overrides,
-  };
-}
+const project = (patch: Partial<Project> = {}): Project =>
+  ({ id: "p1", name: "Афиша", color: "#ff8800", ...patch }) as Project;
 
-describe("emptyProjectLabel: подпись пустого диалога проекта", () => {
-  it("диалог без проекта — подписи нет", () => {
-    expect(emptyProjectLabel([project()], { projectId: undefined })).toBeNull();
-    expect(emptyProjectLabel([project()], null)).toBeNull();
-  });
+const serverProject = (patch: Partial<Project> = {}): Project =>
+  ({ id: "p2", name: "Серверный", color: "#00aa88", serverId: "s1", ...patch }) as Project;
 
-  it("проект удалён на другом устройстве — подписи нет", () => {
-    expect(emptyProjectLabel([], { projectId: "p1" })).toBeNull();
-  });
+const server = (patch: Partial<GenaServer> = {}): GenaServer =>
+  ({ id: "s1", name: "Gena Cloud", url: "https://example.test", ...patch }) as GenaServer;
 
-  it("берёт имя проекта и цвет, выведенный из id", () => {
-    expect(emptyProjectLabel([project()], { projectId: "p1" })).toEqual({
-      name: "Пенсионный портфель",
-      color: colorOfProject(project()),
+describe("emptyContextLabel: проект и сервер над «Сообщений пока нет»", () => {
+  it("диалог вне проекта и без сервера — «Без проекта»", () => {
+    expect(emptyContextLabel([], [], null)).toEqual({ project: null, server: "" });
+    expect(emptyContextLabel([project()], [], { projectId: undefined })).toEqual({
+      project: null,
+      server: "",
     });
   });
 
-  it("свой цвет проекта важнее выведенного", () => {
-    const label = emptyProjectLabel([project({ color: "#123456" })], { projectId: "p1" });
-    expect(label?.color).toBe("#123456");
+  it("новый диалог: проект выбран в шапке, в сессии его ещё нет", () => {
+    expect(emptyContextLabel([project()], [], null, "p1")).toEqual({
+      project: { name: "Афиша", color: "#ff8800" },
+      server: "",
+    });
   });
 
-  it("имя из пробелов не показывается", () => {
-    expect(emptyProjectLabel([project({ name: "   " })], { projectId: "p1" })).toBeNull();
+  it("проект из сессии важнее выбора в шапке", () => {
+    expect(
+      emptyContextLabel([project(), project({ id: "p3", name: "Другой" })], [], { projectId: "p1" }, "p3")
+        .project?.name,
+    ).toBe("Афиша");
   });
 
-  it("чужой projectId не подставляет первый проект списка", () => {
-    expect(emptyProjectLabel([project()], { projectId: "p2" })).toBeNull();
+  it("серверная сессия без проекта — сервер, а не «Без проекта»", () => {
+    expect(emptyContextLabel([], [server()], { serverId: "s1" })).toEqual({
+      project: null,
+      server: "Gena Cloud",
+    });
+  });
+
+  it("серверный проект — и проект, и сервер его сервера", () => {
+    expect(emptyContextLabel([serverProject()], [server()], null, "p2")).toEqual({
+      project: { name: "Серверный", color: "#00aa88" },
+      server: "Gena Cloud",
+    });
+    expect(emptyContextLabel([serverProject()], [server()], { projectId: "p2" }).server).toBe(
+      "Gena Cloud",
+    );
+  });
+
+  it("сервер проекта важнее сервера сессии", () => {
+    const other = server({ id: "s2", name: "Свой" });
+    expect(emptyContextLabel([serverProject()], [server(), other], { serverId: "s2" }, "p2").server).toBe(
+      "Gena Cloud",
+    );
+  });
+
+  it("проект удалён на другом устройстве — «Без проекта» без кружка", () => {
+    expect(emptyContextLabel([project()], [], { projectId: "p9" }).project).toBeNull();
+    expect(emptyContextLabel([project({ name: "   " })], [], { projectId: "p1" }).project).toBeNull();
+  });
+
+  it("старые записи: сервер ищется по serverRef", () => {
+    expect(emptyContextLabel([], [server()], { serverRef: "s1" }).server).toBe("Gena Cloud");
+  });
+
+  it("сервер исчез из справочника — подписи сервера нет", () => {
+    expect(emptyContextLabel([], [server()], { serverId: "s9" }).server).toBe("");
   });
 });

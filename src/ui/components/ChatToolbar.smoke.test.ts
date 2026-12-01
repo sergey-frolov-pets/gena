@@ -64,18 +64,23 @@ describe("ChatToolbar (smoke)", () => {
     expect(wrapper.find(".chat-panel__title-text").exists()).toBe(false);
   });
 
-  it("новый диалог и серверная сессия эмитят свои события", async () => {
+  it("новый диалог эмитит своё событие", async () => {
     const wrapper = mountToolbar();
     await tool(wrapper, "new")[0].trigger("click");
-    await tool(wrapper, "server")[0].trigger("click");
     expect(wrapper.emitted("newSession")).toHaveLength(1);
-    expect(wrapper.emitted("serverSession")).toHaveLength(1);
+    // Серверной кнопки в шапке больше нет: серверный диалог создаётся
+    // выбором серверного проекта (см. событие `server` у переключателя).
+    expect(tool(wrapper, "server")).toHaveLength(0);
   });
 
   it("без агентов создание диалога недоступно", () => {
     const wrapper = mountToolbar({ agentsCount: 0 });
     expect(tool(wrapper, "new")[0].attributes("disabled")).toBeDefined();
-    expect(tool(wrapper, "server")[0].attributes("disabled")).toBeDefined();
+  });
+
+  it("карандаш проекта появляется, когда у диалога нет проекта", () => {
+    expect(mountToolbar({ activeProjectId: null }).find(".chat-panel__project-new").exists()).toBe(true);
+    expect(mountToolbar({ activeProjectId: "p1" }).find(".chat-panel__project-new").exists()).toBe(false);
   });
 
   it("кнопка истории переключает состояние через update:historyOpen", async () => {

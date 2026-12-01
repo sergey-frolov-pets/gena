@@ -37,6 +37,7 @@ import {
 } from "@/lib/store";
 import { newId } from "@/lib/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
+import { draftProjectId } from "@/lib/draft-session";
 import { collectTags } from "@/lib/session-tags";
 import { composerButtonsSignature } from "@/lib/composerLayout";
 import {
@@ -83,6 +84,7 @@ import {
   createProject,
   removeProject,
   saveSessionSummary,
+  syncProjectToServer,
 } from "@/lib/projects";
 import { summarizeSession } from "@/lib/summary";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
@@ -98,6 +100,7 @@ import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
 import { listMessages, listProjects, listServers, putSession } from "@/storage/db";
 import {
+  createServerSession,
   serverSyncError,
   setSessionContinuation,
 } from "@/lib/server-sessions";
@@ -210,6 +213,16 @@ import TextModal from "@/components/TextModal.vue";
 import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
+
+/**
+ * Открытый диалог. Объявлен в самом начале намеренно: панель приватности и
+ * другие composables зовут `isTokenSession(activeSession)` из своих watcher'ов
+ * ещё до конца setup, и ниже по файлу это давало TDZ
+ * «Cannot access 'activeSession' before initialization» в консоли.
+ */
+const activeSession = computed<Session | undefined>(() =>
+  sessions.value.find((s) => s.id === activeSessionId.value),
+);
 
 const { t } = useLocale();
 const draft = ref("");
@@ -1154,7 +1167,6 @@ const {
   historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
 });
 
-
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
 const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
 /** Панель кнопок живёт в ComposerPanel: её корень нужен замеру ширины. */
@@ -1175,6 +1187,10 @@ watch(
 );
 /** Шит истории диалогов (как в AiChatPanel). */
 const historyOpen = ref(false);
+/** Ссылка на перенос диалога в проект: заполняется после `useProjects`. */
+let moveDialogToProjectRef:
+  | ((payload: { sessionId: string; projectId: string | null }) => Promise<void>)
+  | null = null;
 /** Серверы Gena и серверные сессии: кнопка «＋» в шапке. */
 const {
   servers,
@@ -1185,9 +1201,9 @@ const {
   serverChoice,
   serverNotice,
   loadGenaServers,
-  addServerSession,
   onServerChoice,
   newServerSession,
+  chooseServerDialog,
   openRemoteSession,
 } = useServerSessions({
   activeSession: () => activeSession.value,
@@ -1195,6 +1211,9 @@ const {
   loadSessions,
   openSession,
   t,
+  // Серверный проект создаётся выбором из шапки: копию сразу кладём в проект.
+  moveDialogToProject: (payload) =>
+    moveDialogToProjectRef ? moveDialogToProjectRef(payload) : Promise.resolve(),
 });
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
@@ -1987,9 +2006,46 @@ const deleteConfirmText = computed(() => {
   return t("chat.deleteConfirm", { title: session.title });
 });
 
-const activeSession = computed<Session | undefined>(() =>
-  sessions.value.find((s) => s.id === activeSessionId.value),
+/**
+ * Проект открытого диалога: именно его показывает чип в шапке.
+ * Пока диалога нет (экран «Новый диалог»), чип показывает выбранный проект —
+ * именно в него попадёт первая отправка. Иначе новый диалог выглядел как
+ * «Без проекта», хотя проект выбран сверху.
+ */
+const chatProjectId = computed<string | null>(() =>
+  activeSession.value ? activeSession.value.projectId ?? null : activeProjectId.value ?? null,
 );
+
+/** Новый диалог наследует проект открытого: писать в тот же контекст ожидаемо. */
+function newSessionProjectId(): string | undefined {
+  return draftProjectId(activeSession.value?.projectId, activeProjectId.value);
+}
+
+/** Активный проект на сервере: id сервера и проекта — диалог родится там же. */
+function activeServerProject(): { serverId: string; projectId: string } | null {
+  const id = activeProjectId.value;
+  if (!id) return null;
+  const project = headerProjects.value.find((item) => item.id === id);
+  if (!project?.serverId) return null;
+  return { serverId: project.serverId, projectId: project.id };
+}
+
+/**
+ * Запись под первую реплику. Локальный проект — как раньше; серверный —
+ * диалог создаётся на сервере и сразу кладётся копия в проект, чтобы
+ * серверный проект вёл себя ровно как локальный.
+ */
+async function createSessionForDraft(agentId: string, title: string): Promise<Session> {
+  const remote = activeServerProject();
+  if (!remote) return createSession(agentId, title, newSessionProjectId());
+  const created = await createServerSession(remote.serverId, title, agentId);
+  const linked: Session = { ...created, projectId: remote.projectId };
+  await putSession(linked);
+  // Привязка к проекту должна жить и на сервере: иначе диалог, созданный
+  // здесь, открывается с другого устройства как «Без проекта».
+  await syncProjectToServer(remote.projectId);
+  return linked;
+}
 
 const {
   feedSelection,
@@ -2317,7 +2373,6 @@ watch(displayValues, () => {
   syncComposerField();
   void autoGrow();
 });
-
 
 /** Облачко тапа стоит над словом: пересчитываем, когда поле или фрагмент меняются. */
 watch(fieldPick, () => void placeFieldPick(), { flush: "post" });
@@ -2680,7 +2735,7 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSession(agent.id, sessionTitle(text), activeProjectId.value ?? undefined);
+  const created = await createSessionForDraft(agent.id, sessionTitle(text));
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
   }
@@ -2729,8 +2784,6 @@ async function editQueued(id: string): Promise<void> {
 }
 
 /** Взять следующую реплику очереди и отправить. */
-
-
 
 /** Проверка дневного лимита вызовов; false — отправлять нельзя. */
 async function withinLimit(agent: Agent): Promise<boolean> {
@@ -3093,11 +3146,6 @@ async function copyText(id: string, text: string): Promise<void> {
   }
 }
 
-
-function toggleAutoSpeak(): void {
-  setAutoSpeak(!autoSpeak.value);
-}
-
 const CHAT_SPEECH_ID = "chat";
 
 /** Сообщение, внутри которого стоит курсор или выделение. */
@@ -3234,15 +3282,18 @@ const {
   headerProjects,
   headerCounts,
   headerLoose,
-  emptyProject,
+  emptyContext,
   projectModalOpen,
   projectEditing,
   confirmProjectDelete,
+  projectDeleteChats,
+  projectDeleteServerChats,
+  projectDeleteInfo,
+  projectDeleteText,
   selectProject,
   openAllProjects,
   openProjectCreate,
   openProjectEditById,
-  openProjectEdit,
   saveProject,
   moveDialogToProject,
   askProjectDelete,
@@ -3251,8 +3302,42 @@ const {
   historyOpen,
   activeSession: () => activeSession.value,
   newSession,
+  t,
+  servers,
+  chatProjectId: () => chatProjectId.value,
+  forgetTab,
+  dropQueuedForSession: (id) => {
+    queue.value = queue.value.filter((item) => item.sessionId !== id);
+  },
   notice: showNotice,
 });
+
+// Перенос диалога в проект нужен и `useServerSessions` — он создан выше,
+// поэтому ссылку заполняем здесь, когда оба композабла уже есть.
+moveDialogToProjectRef = moveDialogToProject;
+
+/** Озвучка: включить/выключить авто-проговаривание открытого диалога. */
+function toggleAutoSpeak(): void {
+  setAutoSpeak(!autoSpeak.value);
+}
+
+/** Смена скорости речи из меню тулбара. */
+function onRateChange(event: Event): void {
+  const value = Number((event.target as HTMLSelectElement).value);
+  if (Number.isFinite(value)) setSpeechRate(value);
+}
+
+/**
+ * Шестерёнка в шапке правит проект диалога, а не фильтр списка.
+ *
+ * Чип показывает проект диалога, а на экране «Новый диалог» — проект,
+ * выбранный в шапке. Карандаш должен править именно его.
+ */
+function editChatProject(): void {
+  const id = chatProjectId.value;
+  if (id) openProjectEditById(id);
+  else openProjectCreate();
+}
 
 /** Окно «к источнику» для серверного диалога без локальной копии. */
 const sourceOpen = ref(false);
@@ -3453,10 +3538,6 @@ function filesOf(message: Message): MessageAttachment[] {
   return (message.attachments ?? []).filter((item) => item.kind === "file");
 }
 
-function onRateChange(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
-  if (Number.isFinite(value)) setSpeechRate(value);
-}
 </script>
 
 <template>
@@ -3476,53 +3557,59 @@ function onRateChange(event: Event): void {
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- toolbar: только действия. Название диалога живёт в его вкладке, чтобы
-         не дублироваться; без вкладок (истории нет) заголовок остаётся здесь. -->
-    <ChatToolbar
-      ref="toolbarRef"
-      :tabs-count="recentTabs.length"
-      :title="activeSession?.title ?? null"
-      :projects="headerProjects"
-      :active-project-id="activeProjectId"
-      :project-counts="headerCounts"
-      :loose-count="headerLoose"
-      :agents-count="agents.length"
-      :guest-view="activeSession?.continuation === 'view'"
-      :can-toggle-guest-mode="canToggleGuestMode"
-      :guest-mode-busy="guestModeBusy"
-      :history-open="historyOpen"
-      :token-mode="isTokenSession(activeSession)"
-      :view-values="viewValues"
-      :privacy-model-on="privacyModelOn"
-      :privacy-model-down="privacyModelDown"
-      :privacy-shield-hint="privacyShieldHint"
-      :md-menu-open="mdMenuOpen"
-      :md-saved="mdSaved"
-      :md-with-thoughts="mdWithThoughts"
-      :speech-available="speechAvailable"
-      :speaking-chat="speakingId === 'chat'"
-      :auto-speak="autoSpeak"
-      :speech-rate="speechRate"
-      :can-speak="messages.length > 0 || !!liveStreaming"
-      @new-session="newSession"
-      @server-session="addServerSession"
-      @toggle-guest-mode="toggleGuestMode"
-      @toggle-token-mode="toggleTokenMode"
-      @open-dictionary="openDictionary"
-      @update:history-open="historyOpen = $event"
-      @update:view-values="viewValues = $event"
-      @update:md-with-thoughts="mdWithThoughts = $event"
-      @toggle-md-menu="toggleMdMenu"
-      @save-markdown="saveSessionMarkdown"
-      @speak-chat="speakChat"
-      @toggle-auto-speak="toggleAutoSpeak"
-      @rate-change="onRateChange"
-      @show-title="showTitle"
-      @select-project="selectProject"
-      @all-projects="openAllProjects"
-      @create-project="openProjectCreate"
-      @edit-project="openProjectEdit"
-    />
+    <!-- Действия и чип проекта живут в шапке приложения. Телепорт стоит на
+         безусловном уровне: внутри панели над лентой кнопки умирали вместе с
+         ней, и шапка оставалась без проекта и без действий. -->
+    <Teleport to="#topbar-project" defer>
+      <ChatToolbar
+        ref="toolbarRef"
+        :tabs-count="recentTabs.length"
+        :title="activeSession?.title ?? null"
+        :projects="headerProjects"
+        :active-project-id="chatProjectId"
+        :chat-mode="!!activeSession"
+        :chat-title="activeSession?.title ?? ''"
+        :servers="servers"
+        :project-counts="headerCounts"
+        :loose-count="headerLoose"
+        :agents-count="agents.length"
+        :guest-view="activeSession?.continuation === 'view'"
+        :can-toggle-guest-mode="canToggleGuestMode"
+        :guest-mode-busy="guestModeBusy"
+        :history-open="historyOpen"
+        :token-mode="isTokenSession(activeSession)"
+        :view-values="viewValues"
+        :privacy-model-on="privacyModelOn"
+        :privacy-model-down="privacyModelDown"
+        :privacy-shield-hint="privacyShieldHint"
+        :md-menu-open="mdMenuOpen"
+        :md-saved="mdSaved"
+        :md-with-thoughts="mdWithThoughts"
+        :speech-available="speechAvailable"
+        :speaking-chat="speakingId === 'chat'"
+        :auto-speak="autoSpeak"
+        :speech-rate="speechRate"
+        :can-speak="messages.length > 0 || !!liveStreaming"
+        @new-session="newSession"
+        @toggle-guest-mode="toggleGuestMode"
+        @toggle-token-mode="toggleTokenMode"
+        @open-dictionary="openDictionary"
+        @update:history-open="historyOpen = $event"
+        @update:view-values="viewValues = $event"
+        @update:md-with-thoughts="mdWithThoughts = $event"
+        @toggle-md-menu="toggleMdMenu"
+        @save-markdown="saveSessionMarkdown"
+        @speak-chat="speakChat"
+        @toggle-auto-speak="toggleAutoSpeak"
+        @rate-change="onRateChange"
+        @show-title="showTitle"
+        @select-project="selectProject"
+        @all-projects="openAllProjects"
+        @create-project="openProjectCreate"
+        @edit-project="editChatProject"
+        @server="chooseServerDialog"
+      />
+    </Teleport>
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
       <span class="chat-panel__usage">{{ limitLabel }}</span>
@@ -3727,16 +3814,24 @@ function onRateChange(event: Event): void {
           v-if="messages.length === 0 && !liveTyping && !liveStreaming"
           class="chat-panel__empty"
         >
-          <p v-if="emptyProject" class="chat-panel__empty-project">
+          <p class="chat-panel__empty-project">
             <span
+              v-if="emptyContext.project"
               class="chat-panel__empty-dot"
-              :style="{ background: emptyProject.color }"
+              :style="{ background: emptyContext.project.color }"
               aria-hidden="true"
             ></span>
-            <span>{{ t("project.title") }} «{{ emptyProject.name }}»</span>
+            <span v-if="emptyContext.project">
+              {{ t("project.title") }} «{{ emptyContext.project.name }}»
+            </span>
+            <span v-else-if="!emptyContext.server" class="chat-panel__empty-none">
+              {{ t("project.none") }}
+            </span>
+            <span v-if="emptyContext.server" class="chat-panel__empty-server">
+              <template v-if="emptyContext.project">· </template>{{ t("chat.serverSessionPick") }} «{{ emptyContext.server }}»
+            </span>
           </p>
           <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
-          <p class="chat-panel__empty-title">{{ t("chat.starters.title") }}</p>
           <div class="chat-panel__starters">
             <button
               v-for="n in 3"
@@ -4530,16 +4625,26 @@ function onRateChange(event: Event): void {
       @close="sourceOpen = false"
     />
 
-
     <ConfirmModal
       :open="Boolean(confirmProjectDelete)"
       :title="t('project.delete')"
-      :message="t('project.deleteMessage', { name: confirmProjectDelete?.name ?? '' })"
+      :message="projectDeleteText"
       :confirm-label="t('project.delete')"
       :cancel-label="t('chat.cancel')"
       @confirm="confirmProjectRemoval"
       @cancel="confirmProjectDelete = null"
-    />
+    >
+      <template #options>
+        <label v-if="projectDeleteInfo.count > 0">
+          <input v-model="projectDeleteChats" type="checkbox" />
+          {{ t('project.deleteWithChats') }}
+        </label>
+        <label v-if="projectDeleteChats && projectDeleteInfo.server">
+          <input v-model="projectDeleteServerChats" type="checkbox" />
+          {{ t('project.deleteWithChatsServer') }}
+        </label>
+      </template>
+    </ConfirmModal>
 
     <ConfirmModal
       :open="Boolean(confirmDeleteSession)"

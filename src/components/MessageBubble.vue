@@ -199,8 +199,9 @@ const canExport = computed(
         @click="emit('artifact')"
       >
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M5 4h10l4 4v12H5z" />
-          <path d="M9 13h6M9 17h6M9 9h3" />
+          <path d="M5 4h11l3 3v13H5z" />
+          <path d="M9 4v5h6V4" />
+          <path d="M8 14h8v6H8z" />
         </svg>
       </button>
       <button
