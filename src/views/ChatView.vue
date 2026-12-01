@@ -185,11 +185,6 @@ import {
   rememberForm,
 } from "@/lib/tokens/forms";
 import {
-  findOccurrences,
-  replaceAllInText,
-  replaceSpan,
-} from "@/lib/tokens/occurrences";
-import {
   draftOffsetForVisible,
   visibleOffsetForDraft,
   visibleText,
@@ -204,6 +199,7 @@ import { classifyFailure } from "@/domain/turn/failure";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
 import { useTokenMode } from "@/views/chat/useTokenMode";
+import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useAttachments } from "@/views/chat/useAttachments";
@@ -713,10 +709,7 @@ const {
     return range && name ? { text: range.text, name } : null;
   },
   t,
-  onFinish: () => {
-    pendingReplaceAll.value = false;
-    pendingReplaceAllCount.value = 0;
-  },
+  onFinish: () => cancelReplaceAll(),
 });
 
 const {
@@ -752,118 +745,44 @@ watch(activeSessionId, () => {
   clearFeedSelection();
 });
 
-/** Стрелки: по кругу от второго вхождения до последнего. */
-/** Заменить текущее вхождение и перейти к следующему. */
-async function replaceCurrentOccurrence(): Promise<void> {
-  if (!ensureOccurrenceState()) return;
-  const target = occurrenceCurrent.value;
-  const name = occurrenceToken.value;
-  if (!target || !name) return;
-  const insert = formatToken(name);
-  if (target.scope === "draft") {
-    // Исходная форма — чтобы снятие токенизации вернуло текст как был.
-    rememberForm(
-      tokenForms,
-      draft.value,
-      name,
-      target.start,
-      draft.value.slice(target.start, target.end),
-    );
-    draft.value = replaceSpan(draft.value, target.start, target.end, insert);
-    clearSelection();
-    await nextTick();
-    if (refreshOccurrences(occurrenceIndex.value) === 0) finishOccurrences();
-    return;
-  }
-  const message = messages.value.find((item) => item.id === target.messageId);
-  if (!message) return;
-  const updated = await editMessage(
-    message.id,
-    replaceSpan(message.content, target.start, target.end, insert),
-  );
-  if (!updated) return;
-  if (refreshOccurrences(occurrenceIndex.value) === 0) finishOccurrences();
-}
-
 /**
- * Заменить все вхождения фрагмента в черновике, запомнив исходные формы.
+ * Серия замен вхождений: шаг по плашке, «Заменить все N» с подтверждением.
  *
- * Идём с конца, чтобы позиции ещё не заменённых вхождений не сдвигались,
- * и запоминаем форму каждого — снятие токенизации вернёт текст как был.
+ * Зависимости — ссылками и геттерами: `selectionMatch` объявлен выше,
+ * `applySelectionToken` — ниже, но это объявление функции и оно поднимается.
  */
-function replaceDraftOccurrences(
-  needle: string,
-  name: string,
-  options: { caseSensitive?: boolean } = {},
-): number {
-  const hits = findOccurrences(draft.value, needle, options);
-  if (hits.length === 0) return 0;
-  let text = draft.value;
-  for (let i = hits.length - 1; i >= 0; i -= 1) {
-    const hit = hits[i];
-    rememberForm(tokenForms, text, name, hit.start, text.slice(hit.start, hit.end));
-    text = replaceSpan(text, hit.start, hit.end, formatToken(name));
-  }
-  draft.value = text;
-  return hits.length;
-}
-
-/** «Заменить все» ждёт подтверждения: сразу менять десяток вхождений нельзя. */
-const pendingReplaceAll = ref(false);
-/** Сколько вхождений будет заменено — число фиксируем на момент вопроса. */
-const pendingReplaceAllCount = ref(0);
-/** Диалог действительно в защищённом режиме: иначе серия по ленте запрещена. */
-const tokenSessionNow = computed(() => isTokenSession(activeSession.value));
-
-/** Спросить подтверждение перед «Заменить все N». */
-function askReplaceAll(): void {
-  if (!tokenSessionNow.value) return;
-  if (occurrenceTotal.value < 2) return;
-  pendingReplaceAllCount.value = occurrenceTotal.value;
-  pendingReplaceAll.value = true;
-}
-
-function cancelReplaceAll(): void {
-  pendingReplaceAll.value = false;
-  pendingReplaceAllCount.value = 0;
-}
-
-/** «Заменить все N»: поле ввода и ответы агента разом. */
-async function replaceAllOccurrences(): Promise<void> {
-  pendingReplaceAll.value = false;
-  if (!tokenSessionNow.value) return;
-  if (!ensureOccurrenceState()) return;
-  const name = occurrenceToken.value;
-  const needle = occurrenceNeedle.value;
-  if (!name || !needle) return;
-  const insert = formatToken(name);
-  const findOptions = { caseSensitive: occurrenceCaseSensitive.value };
-  let replaced = 0;
-  for (const message of messages.value) {
-    if ((message.kind && message.kind !== "text") || !message.content) continue;
-    const result = replaceAllInText(message.content, needle, insert, findOptions);
-    if (result.replaced === 0) continue;
-    if (await editMessage(message.id, result.text)) replaced += result.replaced;
-  }
-  const inDraft = replaceDraftOccurrences(needle, name, findOptions);
-  if (inDraft > 0) replaced += inDraft;
-  clearSelection();
-  finishOccurrences();
-  if (replaced > 0) notice.value = t("chat.tokens.replaced", { count: replaced });
-}
-
-/**
- * Клик по «галочке» в плашке.
- *
- * Одно вхождение — заменяем сразу, без вопроса: подтверждение нужно, когда
- * меняется несколько мест или значение уже было токеном в этом диалоге.
- * Несколько вхождений — серия замен, каждый шаг виден в тексте.
- */
-function onReplaceClick(): void {
-  if (occurrenceTotal.value > 1) void replaceCurrentOccurrence();
-  else if (selectionMatch.value) void applySelectionToken(selectionMatch.value.name);
-  else void replaceCurrentOccurrence();
-}
+const {
+  pendingReplaceAll,
+  pendingReplaceAllCount,
+  tokenSessionNow,
+  askReplaceAll,
+  cancelReplaceAll,
+  replaceAllOccurrences,
+  onReplaceClick,
+  settleOccurrences,
+} = useOccurrenceReplace({
+  draft,
+  messages,
+  tokenForms,
+  tokenSession: () => isTokenSession(activeSession.value),
+  series: {
+    current: occurrenceCurrent,
+    index: occurrenceIndex,
+    needle: occurrenceNeedle,
+    token: occurrenceToken,
+    total: occurrenceTotal,
+    caseSensitive: occurrenceCaseSensitive,
+    refresh: refreshOccurrences,
+    finish: finishOccurrences,
+    ensure: ensureOccurrenceState,
+  },
+  editMessage,
+  clearSelection,
+  selectionMatch: () => selectionMatch.value,
+  applySelectionToken: (name) => applySelectionToken(name),
+  notice,
+  t,
+});
 
 /** Вставить токен вместо выделенного фрагмента. */
 async function applySelectionToken(name: string): Promise<void> {
@@ -891,16 +810,6 @@ async function applySelectionToken(name: string): Promise<void> {
   }
   // Остальные вхождения того же значения — сразу под рукой.
   startOccurrences(needle, name);
-}
-
-/**
- * Токен поставлен, других вхождений нет — закрываем плашку сразу.
- *
- * Плашка нужна, чтобы заменить остальные вхождения; когда их нет, она
- * висела бы над полем без дела и закрывала текст.
- */
-function settleOccurrences(): void {
-  if (occurrenceTotal.value === 0) finishOccurrences();
 }
 
 /** Имя только для этого диалога: справочник остаётся со старым названием. */
