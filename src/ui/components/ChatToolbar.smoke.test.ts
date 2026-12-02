@@ -149,17 +149,30 @@ describe("ChatToolbar (smoke)", () => {
     expect(tool(wrapper, "markdown")[0].attributes("disabled")).toBeDefined();
   });
 
-  it("озвучка появляется при доступном синтезе: кнопки, галочка и скорость", () => {
+  it("озвучка при доступном синтезе: кнопка речи и единое меню скорости", () => {
     const wrapper = mountToolbar({ speechAvailable: true, canSpeak: false });
     expect(tool(wrapper, "speak")).toHaveLength(1);
-    expect(tool(wrapper, "autospeak")).toHaveLength(1);
-    expect(wrapper.get(".chat-panel__rate").findAll("option")).toHaveLength(9);
+    // Отдельной кнопки авто-озвучки больше нет — режим живёт в меню скорости.
+    expect(tool(wrapper, "autospeak")).toHaveLength(0);
+    // Меню-чип показывает текущую скорость; toggle и список скоростей — внутри.
+    expect(wrapper.get(".srm__chip").text()).toContain("1×");
     expect(tool(wrapper, "speak")[0].attributes("disabled")).toBeDefined();
   });
 
-  it("скорость речи уходит наверх событием rateChange", async () => {
+  it("скорость и авто-озвучка уходят наверх из меню", async () => {
     const wrapper = mountToolbar({ speechAvailable: true });
-    await wrapper.get(".chat-panel__rate").setValue("1.5");
-    expect(wrapper.emitted("rateChange")).toHaveLength(1);
+
+    // Скорость: раскрываем меню и выбираем 1.5× в списке.
+    await wrapper.get(".srm__chip").trigger("click");
+    const rateRow = wrapper
+      .findAll('[role="menuitemradio"]')
+      .find((r) => r.text().includes("1.5×"));
+    await rateRow!.trigger("click");
+    expect(wrapper.emitted("rateChange")).toEqual([[1.5]]);
+
+    // Авто-озвучка: переключатель в меню отдаёт значение наружу.
+    await wrapper.get(".srm__chip").trigger("click");
+    await wrapper.get(".srm__row--toggle").trigger("click");
+    expect(wrapper.emitted("toggleAutoSpeak")).toEqual([[true]]);
   });
 });

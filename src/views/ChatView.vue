@@ -3519,13 +3519,12 @@ const {
 moveDialogToProjectRef = moveDialogToProject;
 
 /** Озвучка: включить/выключить авто-проговаривание открытого диалога. */
-function toggleAutoSpeak(): void {
-  setAutoSpeak(!autoSpeak.value);
+function toggleAutoSpeak(value: boolean): void {
+  setAutoSpeak(value);
 }
 
 /** Смена скорости речи из меню тулбара. */
-function onRateChange(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
+function onRateChange(value: number): void {
   if (Number.isFinite(value)) setSpeechRate(value);
 }
 
