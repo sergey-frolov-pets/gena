@@ -132,6 +132,7 @@ export const chatMessages = {
   "chat.deleteConfirmServer": "حذف المحادثة «{title}»؟ ستُحذف من الخادم أيضًا، وستبقى نسخ الأجهزة الأخرى. لا يمكن التراجع.",
   "chat.deleteServerFailed": "تعذّر الحذف على الخادم: {message}",
   "chat.sessionOnServer": "على الخادم «{name}»",
+  "chat.sessionOnServerUnknown": "على خادم",
   "chat.confirm": "حذف",
   "chat.cancel": "إلغاء",
   "chat.starters.title": "من أين نبدأ",

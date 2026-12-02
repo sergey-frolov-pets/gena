@@ -132,6 +132,7 @@ export const chatMessages = {
   "chat.deleteConfirmServer": "「{title}」を削除しますか？サーバーからも削除され、他の端末のコピーは残ります。元に戻せません。",
   "chat.deleteServerFailed": "サーバーで削除できませんでした: {message}",
   "chat.sessionOnServer": "サーバー「{name}」",
+  "chat.sessionOnServerUnknown": "サーバー上",
   "chat.confirm": "削除",
   "chat.cancel": "キャンセル",
   "chat.starters.title": "どこから始める",
