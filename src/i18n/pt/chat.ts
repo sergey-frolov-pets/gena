@@ -132,6 +132,7 @@ export const chatMessages = {
   "chat.deleteConfirmServer": "Excluir o diálogo «{title}»? Ele também sai do servidor — outros dispositivos mantêm suas cópias. Não dá para desfazer.",
   "chat.deleteServerFailed": "Não foi possível excluir no servidor: {message}",
   "chat.sessionOnServer": "no servidor «{name}»",
+  "chat.sessionOnServerUnknown": "em um servidor",
   "chat.confirm": "Excluir",
   "chat.cancel": "Cancelar",
   "chat.starters.title": "Por onde começar",

@@ -132,6 +132,7 @@ export const chatMessages = {
   "chat.deleteConfirmServer": "Удалить диалог «{title}»? Он исчезнет и с сервера — у остальных останутся их копии. Действие необратимо.",
   "chat.deleteServerFailed": "На сервере удалить не удалось: {message}",
   "chat.sessionOnServer": "на сервере «{name}»",
+  "chat.sessionOnServerUnknown": "на сервере",
   "chat.confirm": "Удалить",
   "chat.cancel": "Отмена",
   "chat.starters.title": "С чего начать",

@@ -132,6 +132,7 @@ export const chatMessages = {
   "chat.deleteConfirmServer": "«{title}» बातचीत हटाएँ? यह सर्वर से भी हट जाएगी — दूसरे डिवाइसों की प्रतियाँ रहेंगी। इसे वापस नहीं लाया जा सकता।",
   "chat.deleteServerFailed": "सर्वर पर हटाया नहीं जा सका: {message}",
   "chat.sessionOnServer": "सर्वर «{name}» पर",
+  "chat.sessionOnServerUnknown": "सर्वर पर",
   "chat.confirm": "हटाना",
   "chat.cancel": "रद्द करें",
   "chat.starters.title": "कहाँ से शुरू करें",

@@ -153,3 +153,20 @@ describe("HistorySheet: строка истории", () => {
     expect(meta.find(".chat-panel__session-server").exists()).toBe(true);
   });
 });
+
+describe("HistorySheet: значок сервера", () => {
+  it("у серверного диалога значок есть, имя сервера — в title", () => {
+    const wrapper = mountServerSheet();
+    const badge = wrapper
+      .findAll(".chat-panel__session-server")
+      .find((node) => (node.attributes("title") ?? "").includes("Офис"));
+    expect(badge).toBeTruthy();
+    expect(badge!.attributes("aria-label")).toContain("Офис");
+    expect(badge!.text()).toBe("⇅");
+  });
+
+  it("у локального диалога значка сервера нет", () => {
+    const wrapper = mountSheet();
+    expect(wrapper.find(".chat-panel__session-server").exists()).toBe(false);
+  });
+});

@@ -132,6 +132,7 @@ export const chatMessages = {
   "chat.deleteConfirmServer": "Dialog «{title}» löschen? Er verschwindet auch vom Server — andere Geräte behalten ihre Kopien. Nicht umkehrbar.",
   "chat.deleteServerFailed": "Löschen auf dem Server fehlgeschlagen: {message}",
   "chat.sessionOnServer": "auf Server «{name}»",
+  "chat.sessionOnServerUnknown": "auf einem Server",
   "chat.confirm": "Löschen",
   "chat.cancel": "Abbrechen",
   "chat.starters.title": "Womit anfangen",
