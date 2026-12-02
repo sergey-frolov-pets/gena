@@ -48,7 +48,7 @@ import {
   useComposer,
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
-import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
+import { usePrivacyGuard, type HideResult } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
@@ -196,6 +196,10 @@ import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useCandidateCloud } from "@/ui/composables/useCandidateCloud";
 import CandidateCloud from "@/ui/components/CandidateCloud.vue";
+import PrivacyPeekBar from "@/ui/components/PrivacyPeekBar.vue";
+import MarkupSheet from "@/ui/components/MarkupSheet.vue";
+import { candidateAt, type Candidate } from "@/domain/privacy/candidates";
+import type { Finding } from "@/domain/privacy/detect";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
@@ -554,6 +558,19 @@ function onComposerSelect(): void {
       formLookup(tokenForms),
       dialogTokenLookup,
     );
+    const finding = candidateAt(privacyHighlightFindings.value, caret)
+      ?? candidateAt(privacyHighlightFindings.value, caret - 1);
+    // Телефон: тап по подсветке скрывает сразу. Игнор и «своё имя» —
+    // через облачко, там человек уже решает осознанно.
+    if (compact.value && finding) {
+      const raw = draft.value.slice(finding.start, finding.end);
+      if (!privacyIsIgnored(raw)) {
+        fieldPick.value = null;
+        fieldPickAnchor.value = null;
+        void hidePrivacyNow(finding, null);
+        return;
+      }
+    }
     if (openCandidateAt(caret)) {
       fieldPick.value = null;
       fieldPickAnchor.value = null;
@@ -1139,6 +1156,8 @@ const {
   highlightFindings: privacyHighlightFindings,
   isIgnored: privacyIsIgnored,
   applyCandidate: privacyApplyCandidate,
+  applyAllCandidates: privacyApplyAll,
+  undoHide: privacyUndoHide,
   ignoreForm: privacyIgnoreForm,
   restoreForm: privacyRestoreForm,
   resetCheck: resetPrivacyCheck,
@@ -1223,6 +1242,98 @@ function togglePrivacyAuto(): void {
   guardBlur();
   setPrivacyAutoOn(!privacyAutoOn.value);
   if (!privacyAutoOn.value) closeCandidateCloud();
+}
+
+/**
+ * Скрытие одним тапом (телефон): снимок для отката и таймер подписи.
+ *
+ * Облачко у слова на мобиле прыгает под пальцем, поэтому тап по подсветке
+ * сразу скрывает значение под предложенным именем. Передумать можно отсюда:
+ * полоска над полем держит «Отменить» семь секунд.
+ */
+const privacyHidden = ref<{ result: HideResult; count: number } | null>(null);
+const privacyMarkupOpen = ref(false);
+let privacyHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Имя в подписи «Скрыто: …»: у группы его нет, там счётчик. */
+const privacyHiddenName = computed(() => {
+  const snapshot = privacyHidden.value;
+  if (!snapshot) return null;
+  return snapshot.count > 1 ? "" : snapshot.result.name;
+});
+const privacyHiddenCount = computed(() => privacyHidden.value?.count ?? 0);
+
+function showPrivacyUndo(result: HideResult, count: number): void {
+  if (privacyHideTimer) clearTimeout(privacyHideTimer);
+  privacyHidden.value = { result, count };
+  privacyHideTimer = setTimeout(() => {
+    privacyHideTimer = null;
+    privacyHidden.value = null;
+  }, 7000);
+}
+
+function dropPrivacyUndo(): void {
+  if (privacyHideTimer) clearTimeout(privacyHideTimer);
+  privacyHideTimer = null;
+  privacyHidden.value = null;
+}
+
+/** Отправили реплику — откатывать уже нечего, подпись убираем. */
+watch(draft, (value) => {
+  if (!value && privacyHidden.value) dropPrivacyUndo();
+});
+
+/** Скрыть одну находку и оставить откат. */
+async function hidePrivacyNow(finding: Finding, name: string | null): Promise<void> {
+  const result = await privacyApplyCandidate(finding, name);
+  if (!result) return;
+  closeCandidateCloud();
+  showPrivacyUndo(result, 1);
+}
+
+/** «Скрыть всё» из полоски и листа. */
+async function hideAllPrivacyNow(): Promise<void> {
+  const count = privacyCandidates.value.filter((item) => !item.ignored).length;
+  const result = await privacyApplyAll();
+  if (!result) return;
+  privacyMarkupOpen.value = false;
+  showPrivacyUndo(result, Math.max(count, 2));
+}
+
+async function undoPrivacyHideNow(): Promise<void> {
+  const snapshot = privacyHidden.value;
+  if (!snapshot) return;
+  if (await privacyUndoHide(snapshot.result)) dropPrivacyUndo();
+}
+
+/** Строка листа «Скрыть»: замаскировать группу значений. */
+async function hideMarkupItem(item: Candidate): Promise<void> {
+  const result = await privacyApplyCandidate(
+    {
+      start: item.start,
+      end: item.end,
+      type: item.type,
+      value: item.value,
+      confidence: 1,
+    },
+    item.name,
+  );
+  if (!result) return;
+  showPrivacyUndo(result, 1);
+}
+
+async function ignoreMarkupItem(item: Candidate): Promise<void> {
+  await privacyIgnoreForm(item.value);
+}
+
+async function restoreMarkupItem(item: Candidate): Promise<void> {
+  await privacyRestoreForm(item.value);
+}
+
+/** «Выделить в поле»: закрыть лист и вернуть фокус — выделяет человек. */
+function addManualPrivacy(): void {
+  privacyMarkupOpen.value = false;
+  composerEl.value?.focus();
 }
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
@@ -4255,6 +4366,15 @@ function filesOf(message: Message): MessageAttachment[] {
             {{ t("chat.cancel") }}
           </button>
         </p>
+        <PrivacyPeekBar
+          v-if="isTokenSession(activeSession) && privacyAutoOn && (privacyCandidates.length > 0 || privacyHidden)"
+          :count="privacyCandidates.length"
+          :hidden="privacyHiddenName"
+          :hidden-count="privacyHiddenCount"
+          @hide-all="hideAllPrivacyNow"
+          @markup="privacyMarkupOpen = true"
+          @undo="undoPrivacyHideNow"
+        />
         <ComposerTokenBar
           v-if="isTokenSession(activeSession)"
           :pick-open="tokenPickOpen"
@@ -4760,6 +4880,17 @@ function filesOf(message: Message): MessageAttachment[] {
         confirmRegenerateId = ''
       "
       @cancel="confirmRegenerateId = ''"
+    />
+
+    <MarkupSheet
+      :open="privacyMarkupOpen"
+      :items="privacyCandidates"
+      @close="privacyMarkupOpen = false"
+      @hide="hideMarkupItem"
+      @ignore="ignoreMarkupItem"
+      @restore="restoreMarkupItem"
+      @hide-all="hideAllPrivacyNow"
+      @add-manual="addManualPrivacy"
     />
 
     <ServerSheet
