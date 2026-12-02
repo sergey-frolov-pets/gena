@@ -1,6 +1,6 @@
 /* Gena service worker: offline app shell + runtime cache for same-origin GET.
    Agent calls are cross-origin POST — they pass through untouched. */
-const CACHE = "gena-cache-v0.2.184";
+const CACHE = "gena-cache-v0.2.185";
 const CORE = [
   "./",
   "./index.html",
