@@ -44,7 +44,6 @@ const emit = defineEmits<{
   select: [id: string | null];
   /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
   server: [payload: { serverId: string; projectId: string | null }];
-  all: [];
   create: [];
   /** Правка активного проекта: имя, цвет, описание, контекст. */
   edit: [];
@@ -99,11 +98,6 @@ function close(): void {
 function choose(id: string | null): void {
   close();
   emit("select", id);
-}
-
-function onAll(): void {
-  close();
-  emit("all");
 }
 
 function onCreate(): void {
@@ -262,12 +256,6 @@ onBeforeUnmount(() => {
           <path d="M12 5v14M5 12h14" />
         </svg>
         <span class="psw__row-name">{{ t("project.new") }}</span>
-      </button>
-      <button type="button" class="psw__row psw__row--action" @click="onAll">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-        <span class="psw__row-name">{{ t("project.all") }}</span>
       </button>
     </div>
   </div>

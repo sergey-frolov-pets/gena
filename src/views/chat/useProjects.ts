@@ -32,8 +32,6 @@ import type { TranslateFn } from "@/i18n/types";
 import type { GenaServer, Project, Session } from "@/storage/types";
 
 export interface ProjectDeps {
-  /** Шит истории: «Все проекты» открывает его. */
-  historyOpen: Ref<boolean>;
   /** Открытый диалог; нужен, чтобы понять, остаёмся мы на месте или нет. */
   activeSession: () => Session | undefined;
   /** Новый диалог в активном проекте. */
@@ -114,10 +112,6 @@ export function useProjects(deps: ProjectDeps) {
     if (id === null) setActiveServer(null);
     // Пустой экран уже готов, диалог того же проекта — остаёмся, иначе новый.
     if (startDraft) deps.newSession();
-  }
-
-  function openAllProjects(): void {
-    deps.historyOpen.value = true;
   }
 
   function openProjectCreate(): void {
@@ -279,7 +273,6 @@ export function useProjects(deps: ProjectDeps) {
     projectDeleteText,
     refreshHeaderProjects,
     selectProject,
-    openAllProjects,
     openProjectCreate,
     openProjectEditById,
     openProjectEdit,

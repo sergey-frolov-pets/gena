@@ -71,7 +71,6 @@ const emit = defineEmits<{
   rateChange: [event: Event];
   showTitle: [title: string];
   selectProject: [id: string | null];
-  allProjects: [];
   createProject: [];
   editProject: [];
   /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
@@ -99,7 +98,6 @@ defineExpose({ menuEl });
       :chat-server="chatServer"
       @select="(id) => emit('selectProject', id)"
       @server="(payload) => emit('server', payload)"
-      @all="emit('allProjects')"
       @create="emit('createProject')"
       @edit="emit('editProject')"
     />
