@@ -20,7 +20,6 @@ import { forAgent } from "@/lib/tokens/outgoing";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/lib/images";
 import type { PreparedDocument } from "@/lib/documents";
-import type { FindingType } from "@/domain/privacy/detect";
 import type { MessageKind, MessageRole } from "@/storage/types";
 
 /** Что уходит в агента: текст, картинки, документы и соседние диалоги. */
@@ -42,7 +41,6 @@ export interface ChatSendState {
   agents: Ref<Agent[]>;
   agentId: Ref<string>;
   activeProjectId: Ref<string | null>;
-  privacySendTypes: Ref<ReadonlySet<FindingType> | null>;
   pendingTokenSendAck: () => boolean;
   clearPendingTokenSendAck: () => void;
 }
@@ -53,11 +51,7 @@ export interface ChatSendActions {
   isTokenSession: (session?: Session | null) => boolean;
   tokensReady: () => boolean;
   loadTokens: () => Promise<unknown>;
-  fixOutgoing: (
-    text: string,
-    sessionId: string | null,
-    types: ReadonlySet<FindingType> | null,
-  ) => Promise<{ ok: boolean; text: string }>;
+  fixOutgoing: (text: string, sessionId: string | null) => Promise<{ ok: boolean; text: string }>;
   withinLimit: (agent: Agent) => Promise<boolean>;
   createSession: (agentId: string, title: string, projectId?: string) => Promise<Session>;
   claimPendingTokens: (sessionId: string) => Promise<void>;
@@ -161,7 +155,6 @@ export function useChatSend(deps: ChatSendDeps) {
     agents,
     agentId,
     activeProjectId,
-    privacySendTypes,
     pendingTokenSendAck,
     clearPendingTokenSendAck,
   } = deps;
@@ -214,7 +207,7 @@ export function useChatSend(deps: ChatSendDeps) {
     // M7: всё, что детектор видит в реплике, уходит токенами. Делаем это до
     // создания диалога — иначе сумма попадёт ещё и в заголовок.
     if (deps.isTokenSession(session)) {
-      const fixed = await deps.fixOutgoing(text, session?.id ?? null, privacySendTypes.value);
+      const fixed = await deps.fixOutgoing(text, session?.id ?? null);
       if (!fixed.ok) return false;
       text = fixed.text;
     }

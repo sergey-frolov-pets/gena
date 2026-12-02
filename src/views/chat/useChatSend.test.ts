@@ -52,7 +52,6 @@ function setup(over: Partial<ChatSendDeps> = {}) {
     agents: ref<Agent[]>([agent()]),
     agentId: ref("a1"),
     activeProjectId: ref<string | null>(null),
-    privacySendTypes: ref(null),
     pendingTokenSendAck: vi.fn(() => false),
     clearPendingTokenSendAck: vi.fn(),
   };

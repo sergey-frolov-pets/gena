@@ -48,7 +48,7 @@ import {
   useComposer,
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
-import { usePrivacyPanel } from "@/ui/composables/usePrivacyPanel";
+import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
@@ -214,7 +214,6 @@ const SourceSessionView = defineAsyncComponent(() => import("@/components/Source
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
-import PrivacyCheckPanel from "@/components/PrivacyCheckPanel.vue";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -662,10 +661,8 @@ const {
   displayValues: () => displayValues.value,
   entries: () => sessionEntries.value,
   privacyText: () => privacyFindText.value,
-  // Синяя подсветка живёт под тумблером: включили автопоиск — она есть,
-  // открыта панель — тоже (там те же находки по строкам).
-  privacyFindings: () =>
-    privacyAutoOn.value || privacyPanelVisible.value ? privacyHighlightFindings.value : [],
+  // Синяя подсветка живёт под тумблером автопоиска.
+  privacyFindings: () => (privacyAutoOn.value ? privacyHighlightFindings.value : []),
   isTokenSession,
   displayContent,
   tokenEntryByName,
@@ -1129,15 +1126,10 @@ const {
 });
 
 // --- M3: проверка перед отправкой ---
-// Состояние, скан и обработчики панели — в `usePrivacyPanel`; здесь только
+// Состояние, скан и облачко — в `usePrivacyGuard`; здесь только
 // связка с черновиком, справочником и лентой.
 const {
-  findings: privacyFindings,
   foundText: privacyFindText,
-  sendTypes: privacySendTypes,
-  masked: privacyMasked,
-  autoTokens: privacyAutoTokens,
-  panelVisible: privacyPanelVisible,
   shieldHint: privacyShieldHint,
   modelOn: privacyModelOn,
   modelDown: privacyModelDown,
@@ -1152,14 +1144,7 @@ const {
   resetCheck: resetPrivacyCheck,
   fixOutgoing,
   collectAutoTokens,
-  onMask: onPrivacyMask,
-  onHide: onPrivacyHide,
-  onDecline: onPrivacyDecline,
-  onReturnToken: onPrivacyReturnToken,
-  onUndo: onPrivacyUndo,
-  onTypes: onPrivacyTypes,
-  onDismiss: onPrivacyDismiss,
-} = usePrivacyPanel({
+} = usePrivacyGuard({
   t,
   draft,
   isTokenSession: () => isTokenSession(activeSession.value),
@@ -1196,12 +1181,12 @@ const {
 });
 
 /**
- * Автоподсветка ПД: подписи над кандидатами и облачко решения.
+ * Автоподсветка ПД: синие кандидаты и облачко решения.
  *
  * Тумблер «робот» в панели токенов включает режим: детектор подсвечивает
- * найденное синим, над словом стоит имя будущего токена, тап по слову открывает
- * облачко с «Другое» и «Игнорировать». Всё состояние — в `useCandidateCloud`,
- * здесь только связка с черновиком, справочником и замером поля.
+ * найденное синим, тап по слову открывает облачко с именем будущего токена,
+ * «Другое» и «Игнорировать». Всё состояние — в `useCandidateCloud`, здесь
+ * только связка с черновиком, справочником и замером поля.
  */
 const candidateCloudRef = ref<unknown>(null);
 const {
@@ -1209,10 +1194,8 @@ const {
   pickedName: candidateName,
   pickedIgnored: candidateIgnored,
   anchor: candidateAnchor,
-  labels: candidateLabels,
   openAt: openCandidateAt,
   close: closeCandidateCloud,
-  applyCandidate: applyCandidateLabel,
   applyOther: applyCandidateOther,
   ignorePicked: ignoreCandidate,
   restorePicked: restoreCandidate,
@@ -1222,7 +1205,6 @@ const {
   enabled: () => isTokenSession(activeSession.value) && privacyAutoOn.value,
   findings: () => privacyHighlightFindings.value,
   candidates: () => privacyCandidates.value,
-  entries: () => entriesForSession(activeSessionId.value ?? null),
   taken: () => tokenEntries.value.map((entry) => entry.name),
   isIgnored: (raw) => privacyIsIgnored(raw),
   visibleOffset: (offset) => toVisibleOffset(draft.value, offset),
@@ -1241,14 +1223,6 @@ function togglePrivacyAuto(): void {
   guardBlur();
   setPrivacyAutoOn(!privacyAutoOn.value);
   if (!privacyAutoOn.value) closeCandidateCloud();
-}
-
-/** Подпись над кандидатом: скрыть все вхождения под предложенным именем. */
-function onCandidateLabel(index: number): void {
-  const label = candidateLabels.value[index];
-  if (!label) return;
-  closeCandidateCloud();
-  applyCandidateLabel(label.candidate);
 }
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
@@ -2321,7 +2295,6 @@ const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
   agents,
   agentId,
   activeProjectId,
-  privacySendTypes,
   pendingTokenSendAck: () => pendingTokenSendAck,
   clearPendingTokenSendAck: () => {
     pendingTokenSendAck = false;
@@ -4315,19 +4288,6 @@ function filesOf(message: Message): MessageAttachment[] {
           multiple
           @change="onFilesPicked"
         />
-        <PrivacyCheckPanel
-          v-if="privacyPanelVisible"
-          :findings="privacyFindings"
-          :masked="privacyMasked"
-          :auto-tokens="privacyAutoTokens"
-          @mask="onPrivacyMask"
-          @hide="onPrivacyHide"
-          @decline="onPrivacyDecline"
-          @return-token="onPrivacyReturnToken"
-          @update:types="onPrivacyTypes"
-          @undo="onPrivacyUndo"
-          @dismiss="onPrivacyDismiss"
-        />
           <ComposerPanel
             ref="composerPanelRef"
             :token-mode="isTokenSession(activeSession)"
@@ -4369,7 +4329,6 @@ function filesOf(message: Message): MessageAttachment[] {
               :parts="highlightParts"
               :scroll="marksScroll"
               :gutter="marksGutter"
-              :labels="candidateLabels"
               @input="onComposerInput"
               @keydown="onComposerKey"
               @pointerdown="onComposerPointerDown"
@@ -4380,7 +4339,6 @@ function filesOf(message: Message): MessageAttachment[] {
               @focus="onComposerSelectSoon"
               @paste="onPaste"
               @scroll="onComposerScroll"
-              @label-click="onCandidateLabel"
             />
             <template #popover>
             <CandidateCloud
