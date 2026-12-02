@@ -56,6 +56,16 @@ export interface PrivacyGuardDeps {
   historyText: () => string;
 }
 
+export interface HideResult {
+  /** Черновик до и после: откат возможен, только пока текст равен `after`. */
+  before: string;
+  after: string;
+  /** Записи справочника, созданные этим скрытием, — их уберёт откат. */
+  created: TokenEntry[];
+  /** Имя токена для подписи «Скрыто: …»; пусто — скрыто группой. */
+  name: string;
+}
+
 export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   const findings = ref<Finding[]>([]);
   /** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
@@ -307,11 +317,24 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
    * Скрыть значение из облачка: имя из подписи или своё, ко всем вхождениям.
    *
    * Маска ставится одним движением на всю группу: «1 200 ₽» и «1200 ₽» —
-   * одно значение, разное написание.
+   * одно значение, разное написание. Возвращает снимок для отката: на мобиле
+   * скрытие идёт одним тапом, и человеку нужна возможность передумать.
    */
-  async function applyCandidate(finding: Finding, name: string | null): Promise<void> {
+  async function applyCandidate(
+    finding: Finding,
+    name: string | null,
+  ): Promise<HideResult | null> {
     const text = deps.draft.value;
-    if (foundText.value !== text) return;
+    if (foundText.value !== text) return null;
+    return hideWithMask(finding, name, text);
+  }
+
+  /** Одна маска на группу значений — общая часть точечного скрытия. */
+  async function hideWithMask(
+    finding: Finding,
+    name: string | null,
+    text: string,
+  ): Promise<HideResult | null> {
     const spans = findingsOfValue(text, highlightFindings.value, finding).map((item) => ({
       start: item.start,
       end: item.end,
@@ -328,20 +351,83 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       entriesForSession(deps.activeSessionId()),
       deps.tokenEntries.value.map((entry) => entry.name),
     );
-    if (!plan.hidden) return;
-    if (plan.create.length) {
-      const saved = await deps.createAutoTokens(plan.create);
-      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
-      if (!saved) return;
-    }
-    deps.draft.value = plan.text;
+    if (!plan.hidden) return null;
+    const created = await createAutoPlan(plan.create);
+    // Справочник не записался — текст не трогаем, иначе значение пропадёт.
+    if (!created) return null;
+    applyHiddenText(plan.text);
+    return {
+      before: text,
+      after: plan.text,
+      created,
+      name: name ?? suggested ?? "",
+    };
+  }
+
+  /** Записать авто-токены; `null` — не удалось, вызывающий отменяет скрытие. */
+  async function createAutoPlan(create: readonly PlannedToken[]): Promise<TokenEntry[] | null> {
+    if (!create.length) return [];
+    return deps.createAutoTokens(create);
+  }
+
+  /** Черновик получил замаскированный текст: пересканируем с чистого листа. */
+  function applyHiddenText(text: string): void {
+    deps.draft.value = text;
     // Позиции сдвинулись: старые находки больше не годятся — сканируем заново.
     findings.value = [];
     highlightFindings.value = [];
     void nextTick(() => {
       void deps.autoGrow();
-      scheduleCheck(plan.text);
+      scheduleCheck(text);
     });
+  }
+
+  /**
+   * Скрыть всё найденное разом: одна маска на весь черновик.
+   *
+   * Имена берутся предложенные (`planAutoTokens`), игнор формы уважается:
+   * «8 999» можно не скрывать, даже если жмёшь «Скрыть все».
+   */
+  async function applyAllCandidates(): Promise<HideResult | null> {
+    const text = deps.draft.value;
+    if (foundText.value !== text) return null;
+    const allowed = highlightFindings.value.filter(
+      (finding) => !isIgnored(text.slice(finding.start, finding.end)),
+    );
+    if (!allowed.length) return null;
+    const plan = planAutoTokens(
+      text,
+      allowed,
+      null,
+      entriesForSession(deps.activeSessionId()),
+      deps.tokenEntries.value.map((entry) => entry.name),
+    );
+    if (!plan.hidden) return null;
+    const created = await createAutoPlan(plan.create);
+    if (!created) return null;
+    applyHiddenText(plan.text);
+    return { before: text, after: plan.text, created, name: "" };
+  }
+
+  /**
+   * Передумал: вернуть черновик как было и убрать созданные записи.
+   *
+   * Откат — только пока черновик ровно тот, что оставило скрытие: иначе
+   * человек уже продолжил печатать и вернуть старое значит потерять его текст.
+   */
+  async function undoHide(result: HideResult): Promise<boolean> {
+    if (deps.draft.value !== result.after) return false;
+    deps.draft.value = result.before;
+    if (result.created.length) {
+      await deps.removeTokens(result.created.map((entry) => entry.id));
+    }
+    findings.value = [];
+    highlightFindings.value = [];
+    void nextTick(() => {
+      void deps.autoGrow();
+      scheduleCheck(result.before);
+    });
+    return true;
   }
 
   return {
@@ -353,6 +439,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     candidates,
     isIgnored,
     applyCandidate,
+    applyAllCandidates,
+    undoHide,
     ignoreForm,
     restoreForm,
     shieldHint,
