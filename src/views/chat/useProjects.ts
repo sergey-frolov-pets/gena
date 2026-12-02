@@ -12,6 +12,7 @@ import {
   loadSessions,
   sessions,
   setActiveProject,
+  setActiveServer,
 } from "@/lib/store";
 import { listProjects, listSessions } from "@/storage/db";
 import {
@@ -43,6 +44,8 @@ export interface ProjectDeps {
   servers: Ref<GenaServer[]>;
   /** Проект чипа: проект открытого диалога, иначе выбранный в шапке. */
   chatProjectId: () => string | null;
+  /** Сервер черновика: «сервер без проекта», выбранный в шапке. */
+  chatServerId: () => string | null;
   /** Закрыть вкладку удалённого диалога. */
   forgetTab: (id: string) => void;
   /** Убрать ждавшие реплики удалённого диалога из очереди. */
@@ -65,6 +68,7 @@ export function useProjects(deps: ProjectDeps) {
       deps.servers.value,
       deps.activeSession(),
       deps.chatProjectId(),
+      deps.chatServerId(),
     ),
   );
 
@@ -106,6 +110,8 @@ export function useProjects(deps: ProjectDeps) {
     const current = deps.activeSession();
     const startDraft = shouldStartDraft(current?.projectId ?? null, id, Boolean(current));
     setActiveProject(id);
+    // «Без проекта» в меню — локальный контекст: серверный черновик снимаем.
+    if (id === null) setActiveServer(null);
     // Пустой экран уже готов, диалог того же проекта — остаёмся, иначе новый.
     if (startDraft) deps.newSession();
   }

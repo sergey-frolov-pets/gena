@@ -33,6 +33,11 @@ const props = defineProps<{
    * проекта или строки «сервер без проекта» — отдельной кнопки в шапке нет.
    */
   servers?: { id: string; name: string }[];
+  /**
+   * Серверный черновик: диалога ещё нет, но первая реплика уйдёт на этот
+   * сервер. Чип показывает «Без проекта» и сервер второй строкой.
+   */
+  chatServer?: string;
 }>();
 
 const emit = defineEmits<{
@@ -58,8 +63,8 @@ const color = computed(() => (active.value ? colorOfProject(active.value) : "cur
 const description = computed(() => {
   const own = active.value?.description ?? "";
   if (own) return own;
-  // Проект на сервере: в чипе видно, где будет диалог.
-  const server = active.value ? serverNameOf(active.value) : "";
+  // Проект на сервере или серверный черновик: в чипе видно, где будет диалог.
+  const server = active.value ? serverNameOf(active.value) : (props.chatServer ?? "");
   return server ? `⇅ ${server}` : "";
 });
 
@@ -199,6 +204,8 @@ onBeforeUnmount(() => {
       >
         <span class="psw__dot psw__dot--none" aria-hidden="true"></span>
         <span class="psw__row-name">{{ t("project.none") }}</span>
+        <!-- Серверный черновик: диалог появится на сервере с первой репликой. -->
+        <span v-if="props.chatServer && activeId === null" class="psw__server">⇅ {{ props.chatServer }}</span>
         <span class="psw__count">{{ looseCount }}</span>
       </button>
       <button

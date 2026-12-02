@@ -35,7 +35,14 @@ describe("emptyContextLabel: проект и сервер над «Сообще�
   });
 
   it("серверная сессия без проекта — сервер, а не «Без проекта»", () => {
-    expect(emptyContextLabel([], [server()], { serverId: "s1" })).toEqual({
+    expect(emptyContextLabel([], [server()], { serverRef: "s1" })).toEqual({
+      project: null,
+      server: "Gena Cloud",
+    });
+  });
+
+  it("серверный черновик из шапки подписывает сервер", () => {
+    expect(emptyContextLabel([], [server()], null, null, "s1")).toEqual({
       project: null,
       server: "Gena Cloud",
     });
@@ -53,7 +60,7 @@ describe("emptyContextLabel: проект и сервер над «Сообще�
 
   it("сервер проекта важнее сервера сессии", () => {
     const other = server({ id: "s2", name: "Свой" });
-    expect(emptyContextLabel([serverProject()], [server(), other], { serverId: "s2" }, "p2").server).toBe(
+    expect(emptyContextLabel([serverProject()], [server(), other], { serverRef: "s2" }, "p2").server).toBe(
       "Gena Cloud",
     );
   });
@@ -68,6 +75,11 @@ describe("emptyContextLabel: проект и сервер над «Сообще�
   });
 
   it("сервер исчез из справочника — подписи сервера нет", () => {
-    expect(emptyContextLabel([], [server()], { serverId: "s9" }).server).toBe("");
+    expect(emptyContextLabel([], [server()], { serverRef: "s9" }).server).toBe("");
+  });
+
+  it("id диалога на сервере не путается с id подключения", () => {
+    // serverId — id удалённой сессии; имя сервера по нему искать нельзя.
+    expect(emptyContextLabel([], [server()], { serverId: "s1" } as never).server).toBe("");
   });
 });

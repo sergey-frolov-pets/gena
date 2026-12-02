@@ -27,6 +27,8 @@ defineProps<{
   chatTitle?: string;
   /** Подключения Gena: серверный диалог создаётся выбором серверного проекта. */
   servers?: { id: string; name: string }[];
+  /** Сервер черновика: «Без проекта» + имя сервера второй строкой. */
+  chatServer?: string;
   projectCounts: Record<string, number>;
   looseCount: number;
   /** Агентов нет — создавать диалог не из чего. */
@@ -94,6 +96,7 @@ defineExpose({ menuEl });
       :chat-mode="chatMode"
       :chat-title="chatTitle"
       :servers="servers"
+      :chat-server="chatServer"
       @select="(id) => emit('selectProject', id)"
       @server="(payload) => emit('server', payload)"
       @all="emit('allProjects')"

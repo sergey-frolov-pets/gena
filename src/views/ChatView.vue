@@ -7,6 +7,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import {
   activeProjectId,
+  activeServerId,
   activeSessionId,
   agents,
   appendMessage,
@@ -23,6 +24,7 @@ import {
   messages,
   pinSession,
   setActiveProject,
+  setActiveServer,
   setSessionTags,
   removeMessage,
   removeMessageByServerId,
@@ -1296,6 +1298,11 @@ const {
   // Серверный проект создаётся выбором из шапки: копию сразу кладём в проект.
   moveDialogToProject: (payload) =>
     moveDialogToProjectRef ? moveDialogToProjectRef(payload) : Promise.resolve(),
+  // «Сервер без проекта» — контекст нового диалога, а не мгновенная сессия.
+  startServerDraft: (serverId) => {
+    setActiveServer(serverId);
+    newSession();
+  },
 });
 /** Что только что скопировали — для галочки «Скопировано». */
 const copiedId = ref("");
@@ -2105,6 +2112,17 @@ const chatProjectId = computed<string | null>(() =>
   activeSession.value ? activeSession.value.projectId ?? null : activeProjectId.value ?? null,
 );
 
+/**
+ * Сервер черновика: «сервер без проекта» из шапки или serverRef открытой
+ * серверной сессии без проекта. По нему чип подписывает сервер, а первая
+ * реплика создаёт диалог на сервере, а не локально.
+ */
+const chatServerId = computed<string | null>(() => {
+  const session = activeSession.value;
+  if (session) return session.projectId ? null : session.serverRef ?? null;
+  return activeServerId.value ?? null;
+});
+
 /** Новый диалог наследует проект открытого: писать в тот же контекст ожидаемо. */
 function newSessionProjectId(): string | undefined {
   return draftProjectId(activeSession.value?.projectId, activeProjectId.value);
@@ -2122,11 +2140,16 @@ function activeServerProject(): { serverId: string; projectId: string } | null {
 /**
  * Запись под первую реплику. Локальный проект — как раньше; серверный —
  * диалог создаётся на сервере и сразу кладётся копия в проект, чтобы
- * серверный проект вёл себя ровно как локальный.
+ * серверный проект вёл себя ровно как локальный. Сервер без проекта —
+ * диалог тоже на сервере, просто без projectId.
  */
 async function createSessionForDraft(agentId: string, title: string): Promise<Session> {
   const remote = activeServerProject();
-  if (!remote) return createSession(agentId, title, newSessionProjectId());
+  if (!remote) {
+    const serverRef = chatServerId.value;
+    if (serverRef) return createServerSession(serverRef, title, agentId);
+    return createSession(agentId, title, newSessionProjectId());
+  }
   const created = await createServerSession(remote.serverId, title, agentId);
   const linked: Session = { ...created, projectId: remote.projectId };
   await putSession(linked);
@@ -2553,7 +2576,12 @@ async function openSession(id: string): Promise<void> {
   if (target && target.agentId !== agentId.value) agentId.value = target.agentId;
   // Активный проект следует за открытым диалогом: шапка и «+» показывают,
   // где мы находимся, а диалог без проекта честно переключает на «Без проекта».
-  if (target) setActiveProject(target.projectId ?? null);
+  if (target) {
+    setActiveProject(target.projectId ?? null);
+    // Серверный диалог без проекта: «+» и первая реплика остаются на том же
+    // сервере. Локальный диалог снимает серверный контекст.
+    setActiveServer(target.projectId ? null : target.serverRef ?? null);
+  }
   restoreDraft(id);
   rememberTab(id);
   historyOpen.value = false;
@@ -3394,6 +3422,7 @@ const {
   t,
   servers,
   chatProjectId: () => chatProjectId.value,
+  chatServerId: () => chatServerId.value,
   forgetTab,
   dropQueuedForSession: (id) => {
     queue.value = queue.value.filter((item) => item.sessionId !== id);
@@ -3659,6 +3688,7 @@ function filesOf(message: Message): MessageAttachment[] {
         :chat-mode="!!activeSession"
         :chat-title="activeSession?.title ?? ''"
         :servers="servers"
+        :chat-server="emptyContext.server"
         :project-counts="headerCounts"
         :loose-count="headerLoose"
         :agents-count="agents.length"

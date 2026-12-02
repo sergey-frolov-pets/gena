@@ -29,6 +29,12 @@ export interface ServerSessionDeps {
    * `useProjects` создаётся позже и ссылается на этот композабл.
    */
   moveDialogToProject?: (payload: { sessionId: string; projectId: string | null }) => Promise<void>;
+  /**
+   * Выбран «сервер без проекта»: запомнить сервер как контекст нового диалога
+   * и открыть пустой экран. Диалог на сервере появится с первой репликой —
+   * иначе каждая смена сервера плодила бы пустые «Новый диалог».
+   */
+  startServerDraft: (serverId: string) => void;
 }
 
 /** Текст ошибки для человека: у промисов прилетает что угодно. */
@@ -167,12 +173,24 @@ export function useServerSessions(deps: ServerSessionDeps) {
     serverId: string;
     projectId: string | null;
   }): Promise<void> {
+    // Серверный проект: диалог создаётся сразу, он уже принадлежит проекту.
+    if (event.projectId) {
+      if (servers.value.length === 0) await loadGenaServers();
+      if (servers.value.length === 0) {
+        serverNotice.value = t("chat.serverSessionNeedServer");
+        return;
+      }
+      await createDialogOnServer(event.serverId, event.projectId);
+      return;
+    }
+    // «Сервер без проекта» — только контекст нового диалога: сама сессия
+    // появится на сервере при первой реплике.
     if (servers.value.length === 0) await loadGenaServers();
     if (servers.value.length === 0) {
       serverNotice.value = t("chat.serverSessionNeedServer");
       return;
     }
-    await createDialogOnServer(event.serverId, event.projectId);
+    deps.startServerDraft(event.serverId);
   }
 
   return {

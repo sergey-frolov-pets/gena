@@ -52,10 +52,19 @@ export const sessions = ref<Session[]>([]);
 export const messages = ref<Message[]>([]);
 export const activeSessionId = ref<string | null>(null);
 const ACTIVE_PROJECT_KEY = "gena.chat.project";
+const ACTIVE_SERVER_KEY = "gena.chat.server";
 
 function savedProjectId(): string | null {
   try {
     return localStorage.getItem(ACTIVE_PROJECT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function savedServerId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_SERVER_KEY) || null;
   } catch {
     return null;
   }
@@ -67,6 +76,13 @@ function savedProjectId(): string | null {
  */
 export const activeProjectId = ref<string | null>(savedProjectId());
 
+/**
+ * Сервер черновика: выбран пункт «сервер без проекта» — первая реплика
+ * создаёт диалог на нём, а не локально. Проект и сервер — взаимоисключающие
+ * контексты: проект сам знает свой сервер.
+ */
+export const activeServerId = ref<string | null>(savedServerId());
+
 export function setActiveProject(id: string | null): void {
   activeProjectId.value = id;
   try {
@@ -74,6 +90,34 @@ export function setActiveProject(id: string | null): void {
     else localStorage.removeItem(ACTIVE_PROJECT_KEY);
   } catch {
     // Приватный режим или отключённое хранилище — не критично.
+  }
+  // Проект несёт свой сервер: отдельный серверный контекст сбрасываем.
+  if (id) {
+    activeServerId.value = null;
+    try {
+      localStorage.removeItem(ACTIVE_SERVER_KEY);
+    } catch {
+      // см. выше
+    }
+  }
+}
+
+export function setActiveServer(id: string | null): void {
+  activeServerId.value = id;
+  try {
+    if (id) localStorage.setItem(ACTIVE_SERVER_KEY, id);
+    else localStorage.removeItem(ACTIVE_SERVER_KEY);
+  } catch {
+    // см. выше
+  }
+  // «Сервер без проекта» и проект одновременно не выбираются.
+  if (id) {
+    activeProjectId.value = null;
+    try {
+      localStorage.removeItem(ACTIVE_PROJECT_KEY);
+    } catch {
+      // см. выше
+    }
   }
 }
 

@@ -21,15 +21,19 @@ export interface EmptyContextLabel {
 export function emptyContextLabel(
   projects: readonly Project[],
   servers: readonly GenaServer[],
-  session: Pick<Session, "projectId" | "serverId" | "serverRef"> | undefined | null,
+  session: Pick<Session, "projectId" | "serverRef"> | undefined | null,
   /** Проект, выбранный в шапке для нового диалога. */
   draftProjectId?: string | null,
+  /** Сервер, выбранный в шапке для нового диалога («сервер без проекта»). */
+  draftServerId?: string | null,
 ): EmptyContextLabel {
   const projectId = session?.projectId ?? draftProjectId ?? "";
   const project = projectId ? projects.find((item) => item.id === projectId) : undefined;
   const name = project?.name.trim();
 
-  const serverId = project?.serverId || session?.serverId || session?.serverRef || "";
+  // `session.serverId` — id диалога на сервере, а не подключение: имя сервера
+  // ищется по `serverRef`. Черновик берёт сервер из шапки.
+  const serverId = project?.serverId || session?.serverRef || draftServerId || "";
   const server = serverId
     ? (servers.find((item) => item.id === serverId)?.name ?? "").trim()
     : "";
