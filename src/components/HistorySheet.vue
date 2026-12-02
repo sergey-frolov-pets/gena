@@ -263,6 +263,12 @@ function serverNameOf(session: Session): string {
   if (!session.serverId || !session.serverRef) return "";
   return props.servers.find((server) => server.id === session.serverRef)?.name?.trim() || "";
 }
+
+/** Подпись значка сервера: имя по наведению, если подключение ещё известно. */
+function serverTitleOf(session: Session): string {
+  const name = serverNameOf(session);
+  return name ? t("chat.sessionOnServer", { name }) : t("chat.sessionOnServerUnknown");
+}
 </script>
 
 <template>
@@ -463,9 +469,14 @@ function serverNameOf(session: Session): string {
                 >{{ shortProjectName(rowProject(s)!.name, 18) }}</span
               >
               <span v-if="!agentFilter" class="chat-panel__session-agent">{{ agentNameOf(s.agentId) }}</span>
-              <span v-if="serverNameOf(s)" class="chat-panel__session-server">{{
-                t("chat.sessionOnServer", { name: serverNameOf(s) })
-              }}</span>
+              <span
+                v-if="s.serverRef"
+                class="chat-panel__session-server"
+                :title="serverTitleOf(s)"
+                :aria-label="serverTitleOf(s)"
+                role="img"
+                >⇅</span
+              >
               <span v-if="s.tags && s.tags.length > 0" class="chat-panel__session-tags">
                 <span v-for="tag in s.tags" :key="tag" class="chat-panel__session-tag">{{ tag }}</span>
               </span>
@@ -729,12 +740,13 @@ function serverNameOf(session: Session): string {
   white-space: nowrap;
 }
 
-/* Серверное происхождение диалога: чуть тише имени агента. */
+/* Значок серверного происхождения диалога: имя — в title, не в строке. */
 .chat-panel__session-server {
-  font-size: 0.7rem;
-  opacity: 0.7;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  line-height: 1;
+  opacity: 0.65;
+  cursor: default;
 }
 
 /* Теги диалога: мелкие метки в той же строке, после сервера. */
