@@ -3381,7 +3381,6 @@ const {
   projectDeleteInfo,
   projectDeleteText,
   selectProject,
-  openAllProjects,
   openProjectCreate,
   openProjectEditById,
   saveProject,
@@ -3389,7 +3388,6 @@ const {
   askProjectDelete,
   confirmProjectRemoval,
 } = useProjects({
-  historyOpen,
   activeSession: () => activeSession.value,
   newSession,
   t,
@@ -3696,7 +3694,6 @@ function filesOf(message: Message): MessageAttachment[] {
         @rate-change="onRateChange"
         @show-title="showTitle"
         @select-project="selectProject"
-        @all-projects="openAllProjects"
         @create-project="openProjectCreate"
         @edit-project="editChatProject"
         @server="chooseServerDialog"

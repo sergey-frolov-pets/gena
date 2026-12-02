@@ -77,7 +77,6 @@ function setup(
 ) {
   const newSession = vi.fn();
   const notice = vi.fn();
-  const historyOpen = ref(false);
   const servers = ref([]) as never;
   const forgetTab = vi.fn();
   const dropQueuedForSession = vi.fn();
@@ -86,7 +85,6 @@ function setup(
     defineComponent({
       setup() {
         api = useProjects({
-          historyOpen,
           activeSession: activeSession as never,
           newSession,
           t: ((key: string) => key) as never,
@@ -101,7 +99,7 @@ function setup(
       },
     }),
   );
-  return { api, newSession, notice, historyOpen, wrapper, forgetTab, dropQueuedForSession };
+  return { api, newSession, notice, wrapper, forgetTab, dropQueuedForSession };
 }
 
 beforeEach(() => {
@@ -188,13 +186,6 @@ describe("useProjects", () => {
     api.selectProject("p2");
 
     expect(newSession).not.toHaveBeenCalled();
-  });
-
-  it("«Все проекты» открывает шит истории", async () => {
-    const { api, historyOpen } = setup();
-    api.openAllProjects();
-
-    expect(historyOpen.value).toBe(true);
   });
 
   it("новый проект создаётся, правится и становится активным", async () => {
