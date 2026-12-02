@@ -16,6 +16,7 @@ import { projectColors } from "@/lib/project-color";
 import { shortProjectName } from "@/lib/project-label";
 import { visibleSessions } from "@/lib/session-list";
 import { collectTags } from "@/lib/session-tags";
+import { agentRequiresTokens, type PrivacyAwareAgent } from "@/lib/tokens/agent-lock";
 import { useLocale } from "@/i18n";
 import type { Project, Session } from "@/storage/types";
 
@@ -24,8 +25,8 @@ const props = defineProps<{
   open: boolean;
   /** Все диалоги. */
   sessions: Session[];
-  /** Все агенты — для подписей строк и чипов фильтра. */
-  agents: { id: string; name: string }[];
+  /** Все агенты — для подписей строк и чипов фильтра, и для замка защиты. */
+  agents: (PrivacyAwareAgent & { id: string; name: string })[];
   /** Подключения к серверам Gena — чтобы подписать, где лежит диалог. */
   servers: { id: string; name: string }[];
   /** Открытый диалог. */
@@ -256,6 +257,16 @@ function agentNameOf(id: string): string {
 }
 
 /**
+ * Диалог в защищённом режиме: флаг записи или требование подключения.
+ * Агент в режиме `tokens` закрывает все свои диалоги, даже если у самой сессии
+ * флага нет — в истории это должно быть видно так же, как в открытом чате.
+ */
+function isProtectedRow(session: Session): boolean {
+  if (session.tokenMode) return true;
+  return agentRequiresTokens(props.agents.find((agent) => agent.id === session.agentId));
+}
+
+/**
  * Имя сервера, на котором лежит диалог. Нет `serverRef` (записи до 27.11.2026)
  * или сервер удалён из справочника — просто не подписываем вторую строку.
  */
@@ -453,6 +464,26 @@ function serverTitleOf(session: Session): string {
         >
           <span class="chat-panel__session-main">
             <span class="chat-panel__session-title">
+              <span
+                v-if="isProtectedRow(s)"
+                class="chat-panel__session-lock"
+                :title="t('chat.tokenMode')"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="11"
+                  height="11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="4" y="10" width="16" height="10" rx="2" />
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                </svg>
+              </span>
               <span
                 v-if="busyIds.has(s.id) && !rowProject(s)"
                 class="chat-panel__busy-dot"
@@ -956,6 +987,16 @@ function serverTitleOf(session: Session): string {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.86rem;
+}
+
+/* Замок защищённого режима: та же метка, что на вкладках недавних диалогов. */
+.chat-panel__session-lock {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-inline-end: 3px;
+  vertical-align: -2px;
+  color: var(--accent);
 }
 
 .chat-panel__session-count {
