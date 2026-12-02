@@ -77,4 +77,29 @@ describe("ProjectSwitcher: серверные диалоги", () => {
       .find((item) => item.text().includes("Работа"));
     expect(localRow!.find(".psw__server").exists()).toBe(false);
   });
+
+  it("серверный черновик: «Без проекта» и сервер второй строкой", async () => {
+    const wrapper = mountSwitcher({ servers, chatServer: "Gena Cloud" });
+
+    // Чип: имя сервера видно, не открывая меню.
+    expect(wrapper.find(".psw__name").text()).not.toBe("Gena Cloud");
+    expect(wrapper.find(".psw__desc").text()).toBe("⇅ Gena Cloud");
+
+    await wrapper.find(".psw__chip").trigger("click");
+    const looseRow = wrapper
+      .findAll(".psw__row")
+      .find((item) => item.find(".psw__dot--none").exists());
+    expect(looseRow!.find(".psw__server").text()).toBe("⇅ Gena Cloud");
+  });
+
+  it("без серверного черновика подписи сервера у «Без проекта» нет", async () => {
+    const wrapper = mountSwitcher({ servers });
+    await wrapper.find(".psw__chip").trigger("click");
+
+    const looseRow = wrapper
+      .findAll(".psw__row")
+      .find((item) => item.find(".psw__dot--none").exists());
+    expect(looseRow!.find(".psw__server").exists()).toBe(false);
+    expect(wrapper.find(".psw__desc").exists()).toBe(false);
+  });
 });

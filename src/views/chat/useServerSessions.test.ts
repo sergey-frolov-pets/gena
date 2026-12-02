@@ -46,6 +46,7 @@ function setup(options: { activeSession?: Session | null; agents?: { id: string 
   const agents = ref((options.agents ?? [{ id: "agent-first" }]) as never);
   const loadSessions = vi.fn(async () => {});
   const openSession = vi.fn(async (_id: string) => {});
+  const startServerDraft = vi.fn();
   const t = (key: string) => key;
 
   const api = useServerSessions({
@@ -54,9 +55,10 @@ function setup(options: { activeSession?: Session | null; agents?: { id: string 
     loadSessions,
     openSession,
     t,
+    startServerDraft,
   });
 
-  return { api, activeSession, agents, loadSessions, openSession };
+  return { api, activeSession, agents, loadSessions, openSession, startServerDraft };
 }
 
 beforeEach(() => {
@@ -235,5 +237,27 @@ describe("useServerSessions", () => {
     await s.api.newServerSession();
 
     expect(s.api.serverDialogError.value).toBe("строка вместо ошибки");
+  });
+
+  it("«сервер без проекта» — контекст, а не пустая сессия на сервере", async () => {
+    const s = setup();
+    listServers.mockResolvedValue([server("srv1")]);
+
+    await s.api.chooseServerDialog({ serverId: "srv1", projectId: null });
+
+    expect(s.startServerDraft).toHaveBeenCalledWith("srv1");
+    expect(createServerSession).not.toHaveBeenCalled();
+    expect(s.openSession).not.toHaveBeenCalled();
+  });
+
+  it("серверный проект по-прежнему создаёт диалог сразу", async () => {
+    const s = setup();
+    listServers.mockResolvedValue([server("srv1")]);
+    createServerSession.mockResolvedValue(session("[FILTERED]-new"));
+
+    await s.api.chooseServerDialog({ serverId: "srv1", projectId: "p2" });
+
+    expect(createServerSession).toHaveBeenCalledWith("srv1", "chat.newDialog", "agent-chat");
+    expect(s.startServerDraft).not.toHaveBeenCalled();
   });
 });

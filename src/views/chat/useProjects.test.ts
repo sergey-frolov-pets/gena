@@ -30,12 +30,19 @@ const loadSessions = vi.fn(async () => undefined);
 vi.mock("@/lib/store", async () => {
   const { ref: makeRef } = await import("vue");
   const activeProjectId = makeRef<string | null>(null);
+  const activeServerId = makeRef<string | null>(null);
   return {
     activeProjectId,
+    activeServerId,
     sessions: makeRef<{ id: string; projectId?: string | null }[]>([]),
     loadSessions: (...args: unknown[]) => loadSessions(...(args as [])),
     setActiveProject: (id: string | null) => {
       activeProjectId.value = id;
+      if (id) activeServerId.value = null;
+    },
+    setActiveServer: (id: string | null) => {
+      activeServerId.value = id;
+      if (id) activeProjectId.value = null;
     },
   };
 });
@@ -85,6 +92,7 @@ function setup(
           t: ((key: string) => key) as never,
           servers,
           chatProjectId: () => activeSession()?.projectId ?? null,
+          chatServerId: () => null,
           forgetTab,
           dropQueuedForSession,
           notice,
@@ -155,6 +163,24 @@ describe("useProjects", () => {
 
     expect(store.activeProjectId.value).toBe("p2");
     expect(newSession).toHaveBeenCalled();
+  });
+
+  it("«Без проекта» снимает серверный черновик", () => {
+    store.activeServerId.value = "srv1";
+    const { api } = setup();
+    api.selectProject(null);
+
+    expect(store.activeProjectId.value).toBeNull();
+    expect(store.activeServerId.value).toBeNull();
+  });
+
+  it("выбор проекта снимает серверный черновик", () => {
+    store.activeServerId.value = "srv1";
+    const { api } = setup();
+    api.selectProject("p1");
+
+    expect(store.activeProjectId.value).toBe("p1");
+    expect(store.activeServerId.value).toBeNull();
   });
 
   it("диалог уже из целевого проекта — остаёмся на месте", async () => {
