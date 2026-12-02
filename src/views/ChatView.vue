@@ -184,6 +184,7 @@ import {
 import { contextForms, restoreValuesWithCase } from "@/lib/tokens/context-case";
 import { tokenModeActive } from "@/lib/tokens/mode-intent";
 import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
+import { canAutoSend, type VoiceSendState } from "@/lib/tokens/voice-send";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
@@ -3266,6 +3267,16 @@ const SILENCE_MS = 3_000;
 let voiceAutoSend = false;
 let silenceTimer = 0;
 
+/** Снимок для правила автоотправки: режим, диктовка, текст. */
+function voiceSendState(): VoiceSendState {
+  return {
+    protectedMode: isTokenSession(activeSession.value),
+    listening: dictationListening.value,
+    armed: voiceAutoSend,
+    hasText: draft.value.trim().length > 0,
+  };
+}
+
 function clearSilenceTimer(): void {
   window.clearTimeout(silenceTimer);
   silenceTimer = 0;
@@ -3279,12 +3290,12 @@ function holdVoiceSend(): void {
 
 function armSilenceSend(): void {
   clearSilenceTimer();
-  if (!voiceAutoSend || !dictationListening.value) return;
-  if (!draft.value.trim()) return;
+  if (!canAutoSend(voiceSendState())) return;
   silenceTimer = window.setTimeout(() => {
     silenceTimer = 0;
-    if (!voiceAutoSend || !dictationListening.value) return;
-    if (!draft.value.trim()) return;
+    // Состояние читаем заново: режим могли включить или текст стереть,
+    // пока шла пауза.
+    if (!canAutoSend(voiceSendState())) return;
     voiceAutoSend = false;
     stopDictation();
     void send();
@@ -3517,13 +3528,12 @@ const {
 moveDialogToProjectRef = moveDialogToProject;
 
 /** Озвучка: включить/выключить авто-проговаривание открытого диалога. */
-function toggleAutoSpeak(): void {
-  setAutoSpeak(!autoSpeak.value);
+function toggleAutoSpeak(value: boolean): void {
+  setAutoSpeak(value);
 }
 
 /** Смена скорости речи из меню тулбара. */
-function onRateChange(event: Event): void {
-  const value = Number((event.target as HTMLSelectElement).value);
+function onRateChange(value: number): void {
   if (Number.isFinite(value)) setSpeechRate(value);
 }
 
