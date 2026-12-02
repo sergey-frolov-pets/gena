@@ -2,6 +2,14 @@
 import { computed, ref } from "vue";
 import type { HighlightSegment } from "@/lib/tokens/highlight";
 
+/** Подпись над кандидатом ПД: имя токена и точка в поле. */
+export interface CandidateBadge {
+  left: number;
+  top: number;
+  text: string;
+  below: boolean;
+}
+
 const props = defineProps<{
   /** Видимый текст поля (значения или токены — решает родитель). */
   modelValue: string;
@@ -12,6 +20,8 @@ const props = defineProps<{
   parts?: HighlightSegment[];
   scroll?: { left: number; top: number };
   gutter?: number;
+  /** Подписи кандидатов автоподсветки: рисуются поверх поля. */
+  labels?: CandidateBadge[];
 }>();
 
 const emit = defineEmits<{
@@ -26,6 +36,7 @@ const emit = defineEmits<{
   focus: [FocusEvent];
   paste: [ClipboardEvent];
   scroll: [Event];
+  "label-click": [number];
 }>();
 
 const el = ref<HTMLTextAreaElement | null>(null);
@@ -60,6 +71,21 @@ function onInput(event: Event): void {
           >{{ part.text }}</span
         >
       </div>
+    </div>
+    <div v-if="tokenMode && (props.labels?.length ?? 0) > 0" class="chat-panel__badges">
+      <button
+        v-for="(label, i) in props.labels"
+        :key="i"
+        type="button"
+        class="chat-panel__badge"
+        :class="{ 'is-below': label.below }"
+        :style="{ left: `${label.left}px`, top: `${label.top}px` }"
+        :aria-label="label.text"
+        @click.stop="emit('label-click', i)"
+        @pointerdown.stop
+      >
+        ⟦{{ label.text }}⟧
+      </button>
     </div>
     <textarea
       ref="el"
@@ -142,6 +168,35 @@ function onInput(event: Event): void {
 .chat-panel__marks .is-candidate {
   border-radius: 3px;
   background: var(--token-candidate);
+}
+
+/* Подписи кандидатов: поверх поля, но тапы ловят только сами плашки —
+   иначе они перекрывали бы набор текста. */
+.chat-panel__badges {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.chat-panel__badge {
+  position: absolute;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.62rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateY(-2px);
+}
+
+.chat-panel__badge.is-below {
+  transform: translateY(1px);
 }
 
 .chat-panel__input {

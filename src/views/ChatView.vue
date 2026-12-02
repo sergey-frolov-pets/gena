@@ -192,6 +192,8 @@ import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
 import { useSelectionToken } from "@/views/chat/useSelectionToken";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
+import { useCandidateCloud } from "@/ui/composables/useCandidateCloud";
+import CandidateCloud from "@/ui/components/CandidateCloud.vue";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
@@ -542,7 +544,20 @@ function onComposerSelect(): void {
     if (isPointerDown()) return;
     // Выделения нет — закрываем серию только если плашка и была про серию.
     if (occurrenceTotal.value === 0) clearSelection();
-    // Тап по полю без выделения: что под пальцем — токен или значение?
+    // Тап по полю без выделения: что под пальцем — токен, значение или ПД?
+    // Автоподсветка важнее справочника: синее подсвечено именно для решения.
+    const caret = draftOffsetForVisible(
+      draft.value,
+      el.selectionStart ?? 0,
+      displayValues.value,
+      formLookup(tokenForms),
+      dialogTokenLookup,
+    );
+    if (openCandidateAt(caret)) {
+      fieldPick.value = null;
+      fieldPickAnchor.value = null;
+      return;
+    }
     void pickComposerFragment();
     return;
   }
@@ -645,7 +660,10 @@ const {
   displayValues: () => displayValues.value,
   entries: () => sessionEntries.value,
   privacyText: () => privacyFindText.value,
-  privacyFindings: () => privacyFindings.value,
+  // Синяя подсветка живёт под тумблером: включили автопоиск — она есть,
+  // открыта панель — тоже (там те же находки по строкам).
+  privacyFindings: () =>
+    privacyAutoOn.value || privacyPanelVisible.value ? privacyHighlightFindings.value : [],
   isTokenSession,
   displayContent,
   tokenEntryByName,
@@ -1121,6 +1139,14 @@ const {
   shieldHint: privacyShieldHint,
   modelOn: privacyModelOn,
   modelDown: privacyModelDown,
+  autoOn: privacyAutoOn,
+  setAutoOn: setPrivacyAutoOn,
+  candidates: privacyCandidates,
+  highlightFindings: privacyHighlightFindings,
+  isIgnored: privacyIsIgnored,
+  applyCandidate: privacyApplyCandidate,
+  ignoreForm: privacyIgnoreForm,
+  restoreForm: privacyRestoreForm,
   resetCheck: resetPrivacyCheck,
   fixOutgoing,
   collectAutoTokens,
@@ -1166,6 +1192,62 @@ const {
   declinedKey: (sessionId) => declinedKey(sessionId ?? activeSessionId.value ?? ""),
   historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
 });
+
+/**
+ * Автоподсветка ПД: подписи над кандидатами и облачко решения.
+ *
+ * Тумблер «робот» в панели токенов включает режим: детектор подсвечивает
+ * найденное синим, над словом стоит имя будущего токена, тап по слову открывает
+ * облачко с «Другое» и «Игнорировать». Всё состояние — в `useCandidateCloud`,
+ * здесь только связка с черновиком, справочником и замером поля.
+ */
+const candidateCloudRef = ref<unknown>(null);
+const {
+  picked: candidatePicked,
+  pickedName: candidateName,
+  pickedIgnored: candidateIgnored,
+  anchor: candidateAnchor,
+  labels: candidateLabels,
+  openAt: openCandidateAt,
+  close: closeCandidateCloud,
+  applyCandidate: applyCandidateLabel,
+  applyOther: applyCandidateOther,
+  ignorePicked: ignoreCandidate,
+  restorePicked: restoreCandidate,
+} = useCandidateCloud({
+  draft,
+  composerEl: () => composerEl.value,
+  enabled: () => isTokenSession(activeSession.value) && privacyAutoOn.value,
+  findings: () => privacyHighlightFindings.value,
+  candidates: () => privacyCandidates.value,
+  entries: () => entriesForSession(activeSessionId.value ?? null),
+  taken: () => tokenEntries.value.map((entry) => entry.name),
+  isIgnored: (raw) => privacyIsIgnored(raw),
+  visibleOffset: (offset) => toVisibleOffset(draft.value, offset),
+  scroll: () => marksScroll.value,
+  el: () => candidateCloudRef.value,
+  compact: () => compact.value,
+  apply: (finding, name) => void privacyApplyCandidate(finding, name),
+  ignore: (finding) =>
+    void privacyIgnoreForm(draft.value.slice(finding.start, finding.end)),
+  restore: (finding) =>
+    void privacyRestoreForm(draft.value.slice(finding.start, finding.end)),
+});
+
+/** Тумблер автоподсветки: включили — сразу сканируем, выключили — гасим. */
+function togglePrivacyAuto(): void {
+  guardBlur();
+  setPrivacyAutoOn(!privacyAutoOn.value);
+  if (!privacyAutoOn.value) closeCandidateCloud();
+}
+
+/** Подпись над кандидатом: скрыть все вхождения под предложенным именем. */
+function onCandidateLabel(index: number): void {
+  const label = candidateLabels.value[index];
+  if (!label) return;
+  closeCandidateCloud();
+  applyCandidateLabel(label.candidate);
+}
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
 const composerFieldRef = ref<{ el: HTMLTextAreaElement | null } | null>(null);
@@ -1447,6 +1529,9 @@ function onQuickOutside(event: Event): void {
   if ((fieldPick.value || chatPick.value) && !target.closest(".chat-panel__pick")) {
     hideTokenPicks();
   }
+  if (candidatePicked.value && !target.closest(".chat-panel__pick")) {
+    closeCandidateCloud();
+  }
 }
 
 useEscapeKey((event) => {
@@ -1456,6 +1541,10 @@ useEscapeKey((event) => {
   if (fieldPick.value || chatPick.value) {
     event.preventDefault();
     hideTokenPicks();
+  }
+  if (candidatePicked.value) {
+    event.preventDefault();
+    closeCandidateCloud();
   }
 });
 
@@ -4170,9 +4259,11 @@ function filesOf(message: Message): MessageAttachment[] {
           v-if="isTokenSession(activeSession)"
           :pick-open="tokenPickOpen"
           :view-values="viewValues"
+          :auto-on="privacyAutoOn"
           @dictionary="openDictionary"
           @toggle-pick="toggleTokenPick"
           @toggle-values="viewValues = !viewValues"
+          @toggle-auto="togglePrivacyAuto"
           @exit="leaveTokenMode"
         />
         <AttachmentTray
@@ -4248,6 +4339,7 @@ function filesOf(message: Message): MessageAttachment[] {
               :parts="highlightParts"
               :scroll="marksScroll"
               :gutter="marksGutter"
+              :labels="candidateLabels"
               @input="onComposerInput"
               @keydown="onComposerKey"
               @pointerdown="onComposerPointerDown"
@@ -4258,8 +4350,20 @@ function filesOf(message: Message): MessageAttachment[] {
               @focus="onComposerSelectSoon"
               @paste="onPaste"
               @scroll="onComposerScroll"
+              @label-click="onCandidateLabel"
             />
             <template #popover>
+            <CandidateCloud
+              v-if="candidatePicked"
+              ref="candidateCloudRef"
+              :name="candidateName"
+              :ignored="candidateIgnored"
+              :anchor="candidateAnchor"
+              @apply="applyCandidateOther"
+              @ignore="ignoreCandidate"
+              @restore="restoreCandidate"
+              @close="closeCandidateCloud"
+            />
             <div
               v-if="fieldPick"
               ref="fieldPickEl"

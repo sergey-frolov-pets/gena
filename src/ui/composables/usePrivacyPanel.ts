@@ -15,13 +15,25 @@ import type { TranslateFn } from "@/i18n/types";
 import type { Finding, FindingType } from "@/domain/privacy/detect";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
-import { planAutoTokens, type PlannedToken } from "@/domain/privacy/autotoken";
+import { planAutoTokens, valueKey, type PlannedToken } from "@/domain/privacy/autotoken";
+import {
+  buildCandidates,
+  candidateTokenType,
+  findingsOfValue,
+  planCandidateMask,
+} from "@/domain/privacy/candidates";
 import { restoreTokenValue, tokenUsedInHistory } from "@/domain/privacy/panel";
-import { keepDeclinedAway, readDeclinedSet, valueHash, writeDeclinedSet } from "@/domain/privacy/declined";
+import {
+  formHash,
+  keepDeclinedAway,
+  readDeclinedSet,
+  valueHash,
+  writeDeclinedSet,
+} from "@/domain/privacy/declined";
 import { gcAutoTokens } from "@/domain/privacy/gc";
 import { entriesForSession, type TokenEntry } from "@/lib/tokens/registry";
 import { listMessages } from "@/storage/db";
-import { draftKey, readStoredText } from "@/domain/turn/draft";
+import { draftKey, readStoredText, writeStoredText } from "@/domain/turn/draft";
 import { formatToken, parseTokens, tokenNameKey } from "@/domain/token/format";
 
 export interface PrivacyPanelDeps {
@@ -49,6 +61,16 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
   const sendTypes = ref<Set<FindingType> | null>(null);
   /** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
   const foundText = ref("");
+  /** Находки без учёта игнора форм: подсветка показывает и отвергнутое. */
+  const highlightFindings = ref<Finding[]>([]);
+  /** Тумблер автоподсветки: кандидаты синим и подписи с именами токенов. */
+  const autoOn = ref(false);
+  /** Хеши форм, которые человек проигнорировал в облачке. */
+  const ignoredForms = ref<Set<string>>(new Set());
+  /** Форма → хеш: считается при скане, потому что хеш асинхронный. */
+  const formHashes = ref<Map<string, string>>(new Map());
+  /** Пересчёт кандидатов после того, как хеши форм досчитались. */
+  const formsRevision = ref(0);
   const masked = ref(0);
   const undoText = ref<string | null>(null);
   /** Записи, созданные последним автоскрытием: откат снимает их одним пакетом. */
@@ -58,6 +80,67 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
   const panelOpen = ref(false);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let masking = false;
+
+  /** Ключи автоподсветки — рядом с ключом отказов, на диалог. */
+  function autoKeys(sessionId: string | null): { on: string; forms: string } {
+    const base = deps.declinedKey(sessionId);
+    return { on: `${base}:auto`, forms: `${base}:forms` };
+  }
+
+  /** Тумблер и игнор живут на диалог: в одном он нужен, в другом мешает. */
+  function loadAutoState(): void {
+    const keys = autoKeys(deps.activeSessionId());
+    autoOn.value = readStoredText(window.localStorage, keys.on) === "1";
+    ignoredForms.value = readDeclinedSet(window.localStorage, keys.forms);
+    formHashes.value = new Map();
+    formsRevision.value += 1;
+  }
+
+  watch(() => deps.activeSessionId(), () => loadAutoState(), { immediate: true });
+
+  function setAutoOn(value: boolean): void {
+    autoOn.value = value;
+    writeStoredText(
+      window.localStorage,
+      autoKeys(deps.activeSessionId()).on,
+      value ? "1" : "0",
+    );
+    if (value) scheduleCheck(deps.draft.value);
+    else {
+      highlightFindings.value = [];
+      formsRevision.value += 1;
+    }
+  }
+
+  /**
+   * Досчитать хеши форм текущего скана.
+   *
+   * Игнор — про конкретное написание («8 999», а не «8999»), поэтому хеш
+   * считается по сырому тексту и только для тех форм, что реально в черновике.
+   */
+  async function indexForms(findingsToIndex: readonly Finding[], text: string): Promise<void> {
+    const next = new Map(formHashes.value);
+    let added = false;
+    for (const finding of findingsToIndex) {
+      const raw = text.slice(finding.start, finding.end);
+      if (!raw || next.has(raw)) continue;
+      const hash = await formHash(raw);
+      if (!hash) continue;
+      next.set(raw, hash);
+      added = true;
+    }
+    if (!added) return;
+    formHashes.value = next;
+    formsRevision.value += 1;
+  }
+
+  /** Эта форма уже отвергнута: подсветка остаётся, предложения — нет. */
+  function isIgnored(raw: string): boolean {
+    formsRevision.value;
+    if (!raw) return false;
+    const hash = formHashes.value.get(raw);
+    return !!hash && ignoredForms.value.has(hash);
+  }
 
   /** Модель поиска ПД настроена в «Подключениях» — щит выглядит иначе. */
   const modelOn = computed(() => isPrivacyModelReady(privacyModel.value));
@@ -89,10 +172,16 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
         const allowed = await keepDeclinedAway(outcome.findings, declined);
         // Текст успел измениться — результат устарел.
         if (seq !== scanSeq) return;
-        findings.value = allowed;
+        await indexForms(outcome.findings, text);
+        if (seq !== scanSeq) return;
+        // Подсветка знает про все находки, панель — только про неотвергнутые.
+        highlightFindings.value = allowed;
+        findings.value = allowed.filter(
+          (finding) => !isIgnored(text.slice(finding.start, finding.end)),
+        );
         foundText.value = text;
-        // Нашли что скрыть — панель открывается и дальше держится сама.
-        if (allowed.length) panelOpen.value = true;
+        // Нашли что скрыть — панель открывается сама, если автоподсветка выключена.
+        if (allowed.length && !autoOn.value) panelOpen.value = true;
         modelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
       });
     }, 250);
@@ -127,6 +216,7 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
     // Ответ скана, запущенного до сброса, больше не нужен.
     scanSeq += 1;
     findings.value = [];
+    highlightFindings.value = [];
     foundText.value = "";
     masked.value = 0;
     undoText.value = null;
@@ -338,6 +428,102 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
     }
   }
 
+  /**
+   * Кандидаты автоподсветки: имя, вхождения, игнор. Считаются только на том
+   * тексте, который сканировали, — иначе подписи сели бы на чужие слова.
+   */
+  const candidates = computed(() => {
+    formsRevision.value;
+    if (!autoOn.value || !deps.isTokenSession()) return [];
+    const text = deps.draft.value;
+    if (foundText.value !== text) return [];
+    return buildCandidates(
+      text,
+      highlightFindings.value,
+      entriesForSession(deps.activeSessionId()),
+      deps.tokenEntries.value.map((entry) => entry.name),
+      isIgnored,
+    );
+  });
+
+  /** «Игнорировать» в облачке: это написание больше не предлагаем. */
+  async function ignoreForm(raw: string): Promise<void> {
+    const hash = await formHash(raw);
+    if (!hash) return;
+    const next = new Set(ignoredForms.value);
+    next.add(hash);
+    ignoredForms.value = next;
+    writeDeclinedSet(window.localStorage, autoKeys(deps.activeSessionId()).forms, next);
+    const text = foundText.value;
+    findings.value = findings.value.filter(
+      (finding) => text.slice(finding.start, finding.end) !== raw,
+    );
+    formsRevision.value += 1;
+  }
+
+  /** «Вернуть»: то же написание снова решает человек. */
+  async function restoreForm(raw: string): Promise<void> {
+    const hash = await formHash(raw);
+    if (!hash || !ignoredForms.value.has(hash)) {
+      formsRevision.value += 1;
+      return;
+    }
+    const next = new Set(ignoredForms.value);
+    next.delete(hash);
+    ignoredForms.value = next;
+    writeDeclinedSet(window.localStorage, autoKeys(deps.activeSessionId()).forms, next);
+    formsRevision.value += 1;
+  }
+
+  /**
+   * Скрыть значение из облачка: имя из подписи или своё, ко всем вхождениям.
+   *
+   * Маска ставится одним движением на всю группу: «1 200 ₽» и «1200 ₽» —
+   * одно значение, разное написание.
+   */
+  async function applyCandidate(finding: Finding, name: string | null): Promise<void> {
+    const text = deps.draft.value;
+    if (foundText.value !== text) return;
+    const spans = findingsOfValue(text, highlightFindings.value, finding).map((item) => ({
+      start: item.start,
+      end: item.end,
+      type: item.type,
+    }));
+    const suggested = candidates.value.find(
+      (item) => item.key === valueKey(text.slice(finding.start, finding.end)),
+    )?.name;
+    const plan = planCandidateMask(
+      text,
+      spans,
+      name ?? suggested ?? "",
+      candidateTokenType(finding),
+      entriesForSession(deps.activeSessionId()),
+      deps.tokenEntries.value.map((entry) => entry.name),
+    );
+    if (!plan.hidden) return;
+    let created: TokenEntry[] = [];
+    if (plan.create.length) {
+      const saved = await deps.createAutoTokens(plan.create);
+      // Справочник не записался — текст не трогаем, иначе значение пропадёт.
+      if (!saved) return;
+      created = saved;
+    }
+    panelOpen.value = true;
+    undoText.value = text;
+    autoIds.value = created.map((entry) => entry.id);
+    masking = true;
+    deps.draft.value = plan.text;
+    masked.value = plan.hidden;
+    // Позиции сдвинулись: старые находки больше не годятся — сканируем заново.
+    findings.value = [];
+    highlightFindings.value = [];
+    void nextTick(() => {
+      masking = false;
+      void deps.autoGrow();
+      scheduleCheck(plan.text);
+    });
+  }
+
   function onTypes(types: FindingType[] | null): void {
     sendTypes.value = types ? new Set(types) : null;
   }
@@ -351,6 +537,7 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
     // Скан, запущенный до «×», не должен открыть панель заново.
     scanSeq += 1;
     findings.value = [];
+    highlightFindings.value = [];
     foundText.value = "";
     masked.value = 0;
     undoText.value = null;
@@ -360,7 +547,15 @@ export function usePrivacyPanel(deps: PrivacyPanelDeps) {
 
   return {
     findings,
+    highlightFindings,
     foundText,
+    autoOn,
+    setAutoOn,
+    candidates,
+    isIgnored,
+    applyCandidate,
+    ignoreForm,
+    restoreForm,
     sendTypes,
     masked,
     undoText,

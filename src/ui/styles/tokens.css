@@ -37,8 +37,8 @@
   /* Токен, поставленный автоскрытием: другой цвет, чтобы человек видел,
      что защиту включила программа, а не он. */
   --token-auto: rgba(90, 150, 220, 0.30);
-  /* Находка щита ПД ещё открытым текстом: решение не принято. */
-  --token-candidate: rgba(150, 120, 220, 0.34);
+  /* Находка автопоиска ПД ещё открытым текстом: синим, решение не принято. */
+  --token-candidate: rgba(64, 140, 235, 0.34);
   font-family: var(--ui-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
   color-scheme: dark;
   /* Иконки шапки блоков кода (markdown): копировать и «скопировано». */
@@ -67,6 +67,6 @@
   --token-mark: rgba(207, 34, 46, 0.14);
   --token-offer: rgba(180, 120, 10, 0.28);
   --token-auto: rgba(40, 110, 190, 0.18);
-  --token-candidate: rgba(110, 80, 190, 0.20);
+  --token-candidate: rgba(40, 110, 220, 0.24);
   color-scheme: light;
 }
