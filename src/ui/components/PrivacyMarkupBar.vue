@@ -36,6 +36,12 @@ const emit = defineEmits<{
 
 const { t } = useLocale();
 const nameEl = ref<HTMLInputElement | null>(null);
+
+/** Кнопки не отбирают фокус у поля ввода — иначе на телефоне прыгает клавиатура. */
+function keepFocus(event: PointerEvent): void {
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('button')) event.preventDefault();
+}
 /** «Другое»: человек вводит своё имя вместо предложенного. */
 const custom = ref(!!props.word);
 const draftName = ref("");
@@ -76,7 +82,7 @@ function submitOther(): void {
 </script>
 
 <template>
-  <div class="privacy-bar" role="group" :aria-label="t('chat.privacy.candidate')">
+  <div class="privacy-bar" @pointerdown="keepFocus" role="group" :aria-label="t('chat.privacy.candidate')">
     <div class="privacy-bar__row">
       <span class="privacy-bar__value" :title="props.value">{{ props.value }}</span>
       <button

@@ -1305,6 +1305,8 @@ watch(
  */
 const privacyHidden = ref<{ result: HideResult; count: number } | null>(null);
 const privacyMarkupOpen = ref(false);
+/** Полоску закрыли крестиком: сами её не убираем, только по явному нажатию. */
+const privacyPeekClosed = ref(false);
 let privacyHideTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Имя в подписи «Скрыто: …»: у группы его нет, там счётчик. */
@@ -1317,12 +1319,24 @@ const privacyHiddenCount = computed(() => privacyHidden.value?.count ?? 0);
 
 function showPrivacyUndo(result: HideResult, count: number): void {
   if (privacyHideTimer) clearTimeout(privacyHideTimer);
+  privacyHideTimer = null;
+  privacyPeekClosed.value = false;
   privacyHidden.value = { result, count };
-  privacyHideTimer = setTimeout(() => {
-    privacyHideTimer = null;
-    privacyHidden.value = null;
-  }, 7000);
+  // Не гасим по таймеру: полоска уходит только по крестику или после отправки.
 }
+
+/** Крестик на полоске: убрать её и не возвращать до новой находки. */
+function dismissPrivacyPeek(): void {
+  privacyPeekClosed.value = true;
+}
+
+// Новая находка в черновике — полоска снова нужна.
+watch(
+  () => privacyCandidates.value.length,
+  (next, prev) => {
+    if (next !== prev) privacyPeekClosed.value = false;
+  },
+);
 
 function dropPrivacyUndo(): void {
   if (privacyHideTimer) clearTimeout(privacyHideTimer);
@@ -4439,13 +4453,18 @@ function filesOf(message: Message): MessageAttachment[] {
           </button>
         </p>
         <PrivacyPeekBar
-          v-if="isTokenSession(activeSession) && (privacyCandidates.length > 0 || privacyHidden)"
+          v-if="
+            isTokenSession(activeSession) &&
+            !privacyPeekClosed &&
+            (privacyCandidates.length > 0 || privacyHidden)
+          "
           :count="privacyCandidates.length"
           :hidden="privacyHiddenName"
           :hidden-count="privacyHiddenCount"
           @hide-all="hideAllPrivacyNow"
           @markup="privacyMarkupOpen = true"
           @undo="undoPrivacyHideNow"
+          @dismiss="dismissPrivacyPeek"
         />
         <PrivacyMarkupBar
           v-if="candidatePicked"

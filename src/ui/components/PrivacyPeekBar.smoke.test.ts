@@ -15,15 +15,29 @@ describe("PrivacyPeekBar (smoke)", () => {
     expect(wrapper.find(".privacy-peek").exists()).toBe(false);
   });
 
-  it("показывает счётчик и две кнопки решения", async () => {
+  it("показывает счётчик, две кнопки решения и крестик", async () => {
     const wrapper = mount(PrivacyPeekBar, { props: { count: 3, hidden: null, hiddenCount: 0 } });
     expect(wrapper.text()).toContain("3");
-    const buttons = wrapper.findAll("button");
+    const buttons = wrapper.findAll(".privacy-peek__btn");
     expect(buttons).toHaveLength(2);
     await buttons[0]!.trigger("click");
     await buttons[1]!.trigger("click");
     expect(wrapper.emitted("hideAll")).toHaveLength(1);
     expect(wrapper.emitted("markup")).toHaveLength(1);
+    await wrapper.get(".privacy-peek__close").trigger("click");
+    expect(wrapper.emitted("dismiss")).toHaveLength(1);
+  });
+
+  it("крестик закрывает полоску и не забирает фокус у поля", async () => {
+    const wrapper = mount(PrivacyPeekBar, {
+      props: { count: 0, hidden: "телефон1", hiddenCount: 1 },
+    });
+    await wrapper.get(".privacy-peek__close").trigger("click");
+    expect(wrapper.emitted("dismiss")).toHaveLength(1);
+    // pointerdown по кнопке отменяем: иначе клавиатура схлопывается и экран прыгает.
+    const press = new Event("pointerdown", { bubbles: true, cancelable: true });
+    wrapper.get(".privacy-peek__close").element.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
   });
 
   it("после скрытия зовёт откат", async () => {

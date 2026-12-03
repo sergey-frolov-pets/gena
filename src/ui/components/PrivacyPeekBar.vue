@@ -22,13 +22,28 @@ const emit = defineEmits<{
   hideAll: [];
   markup: [];
   undo: [];
+  dismiss: [];
 }>();
+
+/**
+ * Кнопки не забирают фокус у поля ввода: иначе клавиатура схлопывается,
+ * экран прыгает, и приходится снова тыкать в поле.
+ */
+function keepFocus(event: PointerEvent): void {
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('button')) event.preventDefault();
+}
 
 const { t } = useLocale();
 </script>
 
 <template>
-  <div v-if="props.hidden !== null" class="privacy-peek is-hidden" role="status">
+  <div
+    v-if="props.hidden !== null"
+    class="privacy-peek is-hidden"
+    role="status"
+    @pointerdown="keepFocus"
+  >
     <span class="privacy-peek__text">
       {{
         props.hiddenCount > 1
@@ -39,8 +54,16 @@ const { t } = useLocale();
     <button type="button" class="privacy-peek__link" @click="emit('undo')">
       {{ t("chat.privacy.undo") }}
     </button>
+    <button
+      type="button"
+      class="privacy-peek__close"
+      :aria-label="t('chat.close')"
+      @click="emit('dismiss')"
+    >
+      ✕
+    </button>
   </div>
-  <div v-else-if="props.count > 0" class="privacy-peek" role="status">
+  <div v-else-if="props.count > 0" class="privacy-peek" role="status" @pointerdown="keepFocus">
     <span class="privacy-peek__text">{{ t("chat.privacy.found", { count: props.count }) }}</span>
     <div class="privacy-peek__actions">
       <button type="button" class="privacy-peek__btn" @click="emit('hideAll')">
@@ -50,6 +73,14 @@ const { t } = useLocale();
         {{ t("chat.privacy.markup") }}
       </button>
     </div>
+    <button
+      type="button"
+      class="privacy-peek__close"
+      :aria-label="t('chat.close')"
+      @click="emit('dismiss')"
+    >
+      ✕
+    </button>
   </div>
 </template>
 
@@ -79,6 +110,24 @@ const { t } = useLocale();
   white-space: nowrap;
   font-size: 13px;
   color: var(--text);
+}
+
+.privacy-peek__close {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.privacy-peek__close:hover {
+  background: rgba(127, 127, 127, 0.16);
 }
 
 .privacy-peek__actions {
