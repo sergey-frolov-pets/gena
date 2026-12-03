@@ -4460,7 +4460,6 @@ function filesOf(message: Message): MessageAttachment[] {
         />
         <PrivacyMarkupBar
           v-else-if="candidateWord"
-          :key="`word-${candidateWord.start}`"
           :value="candidateWord.value"
           :name="candidateWordName"
           :word="!candidateName"
@@ -4549,7 +4548,7 @@ function filesOf(message: Message): MessageAttachment[] {
             />
             <template #popover>
             <div
-              v-if="fieldPick"
+              v-if="fieldPick && !compact"
               ref="fieldPickEl"
               class="chat-panel__pick"
               :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"

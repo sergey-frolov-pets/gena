@@ -8,7 +8,7 @@
  * Сама полоска ничего не считает: имена приходят готовыми, действия уходят
  * событиями в ChatView, как у облачка кандидата.
  */
-import { nextTick, onMounted, ref, watch } from "vue";
+import { nextTick, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 
 const props = defineProps<{
@@ -52,13 +52,11 @@ watch(
 watch(
   () => props.value,
   () => {
+    const typing = nameEl.value !== null && document.activeElement === nameEl.value;
+    if (typing) return;
     custom.value = false;
   },
 );
-
-onMounted(() => {
-  if (props.word) void nextTick(() => nameEl.value?.focus());
-});
 
 function startOther(): void {
   custom.value = true;

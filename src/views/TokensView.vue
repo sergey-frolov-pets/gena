@@ -445,7 +445,8 @@ function setDecision(key: string, policy: MergePolicy): void {
     </form>
 
     <p v-if="tokensLoaded && tokenEntries.length === 0" class="muted">{{ t("tokens.empty") }}</p>
-    <table v-else class="tokens-table">
+    <div v-else class="tokens-table-wrap">
+    <table class="tokens-table">
       <thead>
         <tr>
           <th scope="col">{{ t("tokens.name") }}</th>
@@ -491,6 +492,7 @@ function setDecision(key: string, policy: MergePolicy): void {
         </tr>
       </tbody>
     </table>
+    </div>
 
     <h3 class="tokens-subtitle">{{ t("tokens.transfer.title") }}</h3>
     <p class="muted small">{{ t("tokens.transfer.intro", { min: TRANSFER_MIN_PASSWORD }) }}</p>
@@ -684,9 +686,22 @@ function setDecision(key: string, policy: MergePolicy): void {
   background: var(--accent-soft, rgb(47 143 91 / 14%));
 }
 
+.tokens-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
 .tokens-table {
   width: 100%;
+  min-width: 560px;
   border-collapse: collapse;
+}
+
+@media (max-width: 640px) {
+  .tokens-mini {
+    padding: 7px 11px;
+  }
 }
 
 .tokens-table th,
