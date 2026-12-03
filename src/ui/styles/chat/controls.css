@@ -1,3 +1,25 @@
+/* Ряд ⟨N⟩ + кнопки токенов над полем: absolute, чтобы лента шла под ними. */
+.chat-panel__token-row {
+  position: absolute;
+  z-index: 6;
+  bottom: calc(100% + 6px);
+  inset-inline: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+}
+
+.chat-panel__token-row > * {
+  pointer-events: auto;
+}
+
+.chat-panel__token-row .chat-panel__tokenbar {
+  margin-inline-start: auto;
+}
+
 .chat-panel__tokenbar {
   display: flex;
   flex-direction: column;
@@ -16,6 +38,12 @@
   inset-inline-end: 6px;
   max-width: calc(100% - 12px);
   pointer-events: none;
+}
+
+.chat-panel__tokenbar.is-inline {
+  position: static;
+  inset: auto;
+  max-width: none;
 }
 
 /* Подпись режима: видно, что диалог защищённый, ещё до нажатия кнопок. */

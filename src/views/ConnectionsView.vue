@@ -47,6 +47,7 @@ import {
   privacyModel,
   savePrivacyModel,
 } from "@/lib/privacy/model-settings";
+import { confirmPlainSend, setConfirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { scanWithModel } from "@/lib/privacy/model-scan";
 import {
   parseTrustedProvidersInput,
@@ -288,6 +289,11 @@ const privacyModelHasKey = computed(() => privacyModel.value.sealedKey !== "");
 const privacyModelStatus = ref<"" | "checking" | "ok" | "error">("");
 const privacyModelStatusText = ref("");
 const privacyModelSaved = ref(false);
+
+function onConfirmPlainSendChange(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  setConfirmPlainSend(input.checked);
+}
 
 async function savePrivacyModelSettings(): Promise<void> {
   const typedKey = privacyModelKeyInput.value.trim();
@@ -1585,6 +1591,15 @@ function addMixRoute(): void {
       <label class="check">
         <input v-model="privacyModelForm.enabled" type="checkbox" />
         {{ t("connections.privacy.enabled") }}
+      </label>
+
+      <label class="check">
+        <input
+          type="checkbox"
+          :checked="confirmPlainSend"
+          @change="onConfirmPlainSendChange"
+        />
+        {{ t("connections.privacy.confirmPlainSend") }}
       </label>
 
       <div class="actions">

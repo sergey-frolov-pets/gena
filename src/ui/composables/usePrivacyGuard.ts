@@ -1,242 +1,419 @@
 /**
- * Щит приватности в поле ввода (M3, M6, M7).
+ * Щит приватности: разовая проверка ПД по клику, хиты, игнор в сессии.
  *
- * Тумблер автопоиска включает подсказки: находки подсвечиваются синим, тап по
- * слову открывает облачко с именем токена. Панели над полем нет — решение
- * принимается точечно, по слову, и не отвлекает от набора. Перед отправкой
- * всё найденное скрывается само: открытый текст агенту не уходит.
- *
- * Найденные значения становятся токенами справочника `source: "auto"`,
- * поэтому «показать значения» и подсветка работают общим кодом справочника.
- * Работает только в защищённом режиме (решение Сергея 26.11.2026):
- * в обычном чате подсказка не появляется, текст уходит как есть.
- *
- * Зависимости чата приходят через `deps`: модуль не знает ни про стор,
- * ни про шаблон — это позволяет проверять его отдельно от ChatView.
+ * Непрерывный autoOn и молчаливый fixOutgoing убраны (план rev.4).
+ * Щит включает защищённый режим (снаружи) и вызывает `runCheck` по корпусу
+ * LLM (черновик + сообщения). Open-хиты блокируют send через модалку.
  */
+
 import { computed, nextTick, ref, watch, type Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
 import type { Finding } from "@/domain/privacy/detect";
-import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
-import { scanPrivacy } from "@/lib/privacy/scan";
-import { planAutoTokens, valueKey, wordOccurrences, type PlannedToken } from "@/domain/privacy/autotoken";
+import { formHash } from "@/domain/privacy/declined";
 import {
-  buildCandidates,
+  buildHitsFromFindings,
+  mergeManualHit,
+  nextOpenIndex,
+  openCount,
+  openHits,
+  panelChips,
+  prevOpenIndex,
+  setHitStatus,
+  type FindingHit,
+} from "@/domain/privacy/session-findings";
+import {
+  autoTokenName,
+  planAutoTokens,
+  valueKey,
+  type PlannedToken,
+} from "@/domain/privacy/autotoken";
+import {
   candidateTokenType,
   findingsOfValue,
   planCandidateMask,
 } from "@/domain/privacy/candidates";
-import {
-  formHash,
-  keepDeclinedAway,
-  readDeclinedSet,
-  writeDeclinedSet,
-} from "@/domain/privacy/declined";
 import { gcAutoTokens } from "@/domain/privacy/gc";
+import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
+import { scanPrivacy } from "@/lib/privacy/scan";
+import { loadNameBases } from "@/domain/token/name-bases";
 import { entriesForSession, type TokenEntry } from "@/lib/tokens/registry";
 import { listMessages } from "@/storage/db";
-import { draftKey, readStoredText, writeStoredText } from "@/domain/turn/draft";
+import { draftKey, readStoredText } from "@/domain/turn/draft";
+import type { Session } from "@/domain/session";
 
 export interface PrivacyGuardDeps {
   t: TranslateFn;
-  /** Черновик чата: щит правит его напрямую. */
   draft: Ref<string>;
-  /** Защищённый режим включён для этого диалога. */
   isTokenSession: () => boolean;
   activeSessionId: () => string | null;
+  /** Активная сессия: игноры и scope живут на ней. */
+  session: () => Session | null | undefined;
   tokenEntries: Ref<TokenEntry[]>;
-  messages: Ref<{ content?: string }[]>;
+  messages: Ref<{ id: string; content?: string; role?: string }[]>;
   pendingSessionTokenIds: Ref<string[]>;
   autoGrow: () => void | Promise<void>;
-  /** Записать авто-токены; `null` — справочник не записался, ошибку показал чат. */
   createAutoTokens: (items: readonly PlannedToken[]) => Promise<TokenEntry[] | null>;
   removeTokens: (ids: string[]) => Promise<void | number>;
-  /** Ключ отказов по диалогу: хеши, не значения. */
-  declinedKey: (sessionId: string | null) => string;
+  /** Сохранить хеши игноров в сессии (без значений ПД). */
+  saveIgnoredForms: (sessionId: string, hashes: readonly string[]) => Promise<void>;
   historyText: () => string;
 }
 
 export interface HideResult {
-  /** Черновик до и после: откат возможен, только пока текст равен `after`. */
   before: string;
   after: string;
-  /** Записи справочника, созданные этим скрытием, — их уберёт откат. */
   created: TokenEntry[];
-  /** Имя токена для подписи «Скрыто: …»; пусто — скрыто группой. */
   name: string;
 }
 
 export function usePrivacyGuard(deps: PrivacyGuardDeps) {
-  const findings = ref<Finding[]>([]);
-  /** Текст, на котором эти находки найдены: позиции подсветки верны только для него. */
+  const hits = ref<FindingHit[]>([]);
+  /** Текст композера, на котором построены composer-хиты. */
   const foundText = ref("");
-  /** Находки без учёта игнора форм: подсветка показывает и отвергнутое. */
-  const highlightFindings = ref<Finding[]>([]);
-  /** Тумблер автопоиска: кандидаты синим и облачко по тапу. */
-  const autoOn = ref(false);
-  /** Хеши форм, которые человек проигнорировал в облачке. */
-  const ignoredForms = ref<Set<string>>(new Set());
-  /** Форма → хеш: считается при скане, потому что хеш асинхронный. */
+  const activeHitId = ref<string | null>(null);
+  const panelName = ref("");
+  const modelDown = ref(false);
+  let scanSeq = 0;
+
+  const ignoredHashes = computed(() => {
+    const session = deps.session();
+    return new Set(session?.privacyIgnoredForms ?? []);
+  });
+
+  /** Сырая форма → уже проиндексированный хеш (для sync isIgnored). */
   const formHashes = ref<Map<string, string>>(new Map());
-  /** Пересчёт кандидатов после того, как хеши форм досчитались. */
   const formsRevision = ref(0);
-  let timer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Ключи автопоиска — рядом с ключом отказов, на диалог. */
-  function autoKeys(sessionId: string | null): { on: string; forms: string } {
-    const base = deps.declinedKey(sessionId);
-    return { on: `${base}:auto`, forms: `${base}:forms` };
-  }
-
-  /** Тумблер и игнор живут на диалог: в одном он нужен, в другом мешает. */
-  function loadAutoState(): void {
-    const keys = autoKeys(deps.activeSessionId());
-    autoOn.value = readStoredText(window.localStorage, keys.on) === "1";
-    ignoredForms.value = readDeclinedSet(window.localStorage, keys.forms);
-    formHashes.value = new Map();
-    formsRevision.value += 1;
-  }
-
-  watch(() => deps.activeSessionId(), () => loadAutoState(), { immediate: true });
-
-  function setAutoOn(value: boolean): void {
-    autoOn.value = value;
-    writeStoredText(
-      window.localStorage,
-      autoKeys(deps.activeSessionId()).on,
-      value ? "1" : "0",
-    );
-    if (value) scheduleCheck(deps.draft.value);
-    else {
-      highlightFindings.value = [];
-      formsRevision.value += 1;
-    }
-  }
-
-  /**
-   * Досчитать хеши форм текущего скана.
-   *
-   * Игнор — про конкретное написание («8 999», а не «8999»), поэтому хеш
-   * считается по сырому тексту и только для тех форм, что реально в черновике.
-   */
-  async function indexForms(findingsToIndex: readonly Finding[], text: string): Promise<void> {
-    const next = new Map(formHashes.value);
-    let added = false;
-    for (const finding of findingsToIndex) {
-      const raw = text.slice(finding.start, finding.end);
-      if (!raw || next.has(raw)) continue;
-      const hash = await formHash(raw);
-      if (!hash) continue;
-      next.set(raw, hash);
-      added = true;
-    }
-    if (!added) return;
-    formHashes.value = next;
-    formsRevision.value += 1;
-  }
-
-  /** Эта форма уже отвергнута: подсветка остаётся, предложения — нет. */
   function isIgnored(raw: string): boolean {
     formsRevision.value;
-    if (!raw) return false;
     const hash = formHashes.value.get(raw);
-    return !!hash && ignoredForms.value.has(hash);
+    return !!hash && ignoredHashes.value.has(hash);
   }
 
-  /** Модель поиска ПД настроена в «Подключениях» — щит выглядит иначе. */
+  async function indexForm(raw: string): Promise<string> {
+    if (!raw) return "";
+    const known = formHashes.value.get(raw);
+    if (known) return known;
+    const hash = await formHash(raw);
+    if (!hash) return "";
+    const next = new Map(formHashes.value);
+    next.set(raw, hash);
+    formHashes.value = next;
+    formsRevision.value += 1;
+    return hash;
+  }
+
   const modelOn = computed(() => isPrivacyModelReady(privacyModel.value));
-  /** Модель настроена, но скан шёл локально: последняя попытка не удалась. */
-  const modelDown = ref(false);
   const shieldHint = computed(() => {
     if (!modelOn.value) return deps.t("chat.tokenMode");
     return modelDown.value ? deps.t("chat.privacy.modelFallback") : deps.t("chat.privacy.modelOn");
   });
 
-  /** Номер скана: ответ модели от устаревшего текста не должен перебивать свежий. */
-  let scanSeq = 0;
-
-  function scheduleCheck(text: string): void {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      if (!text.trim() || !deps.isTokenSession()) {
-        findings.value = [];
-        foundText.value = "";
-        return;
-      }
-      const seq = ++scanSeq;
-      void scanPrivacy(text, { model: modelOn.value }).then(async (outcome) => {
-        const declined = readDeclinedSet(
-          window.localStorage,
-          deps.declinedKey(deps.activeSessionId()),
-        );
-        const allowed = await keepDeclinedAway(outcome.findings, declined);
-        // Текст успел измениться — результат устарел.
-        if (seq !== scanSeq) return;
-        await indexForms(outcome.findings, text);
-        if (seq !== scanSeq) return;
-        // Подсветка знает про все находки, облачко — только про неотвергнутые.
-        highlightFindings.value = allowed;
-        findings.value = allowed.filter(
-          (finding) => !isIgnored(text.slice(finding.start, finding.end)),
-        );
-        foundText.value = text;
-        modelDown.value = outcome.modelError === "network" || outcome.modelError === "bad_response";
-      });
-    }, 250);
-  }
-
-  watch(deps.draft, (value) => {
-    scheduleCheck(value);
+  const openList = computed(() => openHits(hits.value));
+  const openHitCount = computed(() => openCount(hits.value));
+  const activeHit = computed(
+    () => hits.value.find((hit) => hit.id === activeHitId.value) ?? null,
+  );
+  const activeOpenIndex = computed(() => {
+    const id = activeHitId.value;
+    if (!id) return -1;
+    return openList.value.findIndex((hit) => hit.id === id);
   });
 
-  // Переключили защищённый режим — подсветка либо появляется сразу, либо исчезает.
-  watch(
-    () => deps.isTokenSession(),
-    (on) => {
-      resetCheck();
-      if (on) scheduleCheck(deps.draft.value);
-    },
-  );
+  const chips = computed(() => {
+    const hit = activeHit.value;
+    const dialogNames = entriesForSession(deps.activeSessionId()).map((entry) => entry.name);
+    return panelChips({
+      suggestedName: hit && hit.status !== "ignored" ? panelName.value || hit.value : panelName.value,
+      nameBases: loadNameBases().map((base) => base),
+      dialogTokenNames: dialogNames,
+    });
+  });
+
+  /** Composer-хиты как спаны для подсветки (open + ignored). */
+  const highlightFindings = computed(() => {
+    formsRevision.value;
+    if (foundText.value !== deps.draft.value) return [];
+    return hits.value
+      .filter((hit) => hit.source === "composer" && hit.status !== "tokenized")
+      .map((hit) => ({
+        start: hit.start,
+        end: hit.end,
+        origin: hit.origin,
+        status: hit.status,
+      }));
+  });
+
+  function suggestNameFor(finding: Finding, taken: string[]): string {
+    return autoTokenName(finding.type, taken);
+  }
+
+  async function runCheck(): Promise<void> {
+    if (!deps.isTokenSession()) {
+      hits.value = [];
+      foundText.value = "";
+      activeHitId.value = null;
+      return;
+    }
+    const seq = ++scanSeq;
+    const draft = deps.draft.value;
+    const texts: Array<{ source: "composer" | "message"; messageId?: string; text: string }> = [
+      { source: "composer", text: draft },
+    ];
+    for (const message of deps.messages.value) {
+      const content = message.content ?? "";
+      if (!content.trim()) continue;
+      texts.push({ source: "message", messageId: message.id, text: content });
+    }
+
+    const nextHits: FindingHit[] = [];
+    let anyModelDown = false;
+    const taken = deps.tokenEntries.value.map((entry) => entry.name);
+
+    for (const item of texts) {
+      if (!item.text.trim()) continue;
+      const outcome = await scanPrivacy(item.text, { model: modelOn.value });
+      if (seq !== scanSeq) return;
+      if (outcome.modelError === "network" || outcome.modelError === "bad_response") {
+        anyModelDown = true;
+      }
+      for (const finding of outcome.findings) {
+        const raw = item.text.slice(finding.start, finding.end) || finding.value;
+        await indexForm(raw);
+      }
+      if (seq !== scanSeq) return;
+      const built = buildHitsFromFindings(item.text, outcome.findings, {
+        source: item.source,
+        messageId: item.messageId,
+        isIgnored,
+        origin: "auto",
+      });
+      // Предложенное имя — из типа (PII/локальный autoTokenName).
+      for (const hit of built) {
+        if (hit.status === "open" && hit.type) {
+          const finding = outcome.findings.find(
+            (itemFinding) => itemFinding.start === hit.start && itemFinding.end === hit.end,
+          );
+          if (finding) {
+            const name = suggestNameFor(finding, taken);
+            taken.push(name);
+            if (!panelName.value && item.source === "composer") panelName.value = name;
+          }
+        }
+      }
+      nextHits.push(...built);
+    }
+
+    if (seq !== scanSeq) return;
+    modelDown.value = anyModelDown;
+    hits.value = nextHits;
+    foundText.value = draft;
+    const firstOpen = openHits(nextHits)[0];
+    activeHitId.value = firstOpen?.id ?? null;
+    if (firstOpen) {
+      const finding = { type: firstOpen.type ?? "person", start: firstOpen.start, end: firstOpen.end, value: firstOpen.value, confidence: 1 };
+      panelName.value = firstOpen.type
+        ? suggestNameFor(finding as Finding, deps.tokenEntries.value.map((e) => e.name))
+        : firstOpen.value.slice(0, 24);
+    } else {
+      panelName.value = "";
+    }
+  }
 
   function resetCheck(): void {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    // Ответ скана, запущенного до сброса, больше не нужен.
     scanSeq += 1;
-    findings.value = [];
-    highlightFindings.value = [];
+    hits.value = [];
     foundText.value = "";
+    activeHitId.value = null;
+    panelName.value = "";
+  }
+
+  function selectHit(id: string | null): void {
+    activeHitId.value = id;
+    const hit = hits.value.find((item) => item.id === id);
+    if (!hit) {
+      panelName.value = "";
+      return;
+    }
+    if (hit.status === "open" && hit.type) {
+      panelName.value = suggestNameFor(
+        {
+          type: hit.type,
+          start: hit.start,
+          end: hit.end,
+          value: hit.value,
+          confidence: 1,
+        },
+        deps.tokenEntries.value.map((entry) => entry.name),
+      );
+    } else {
+      panelName.value = hit.value.slice(0, 40);
+    }
+  }
+
+  function goNext(): void {
+    const idx = nextOpenIndex(hits.value, hits.value.findIndex((h) => h.id === activeHitId.value));
+    if (idx < 0) return;
+    selectHit(hits.value[idx]!.id);
+  }
+
+  function goPrev(): void {
+    const idx = prevOpenIndex(hits.value, hits.value.findIndex((h) => h.id === activeHitId.value));
+    if (idx < 0) return;
+    selectHit(hits.value[idx]!.id);
+  }
+
+  function pickManual(range: { start: number; end: number; text: string }): void {
+    const text = deps.draft.value;
+    if (range.end <= range.start) return;
+    const value = range.text || text.slice(range.start, range.end);
+    hits.value = mergeManualHit(hits.value, {
+      source: "composer",
+      start: range.start,
+      end: range.end,
+      value,
+    });
+    foundText.value = text;
+    const id = hits.value.find(
+      (hit) =>
+        hit.source === "composer" &&
+        hit.start === range.start &&
+        hit.end === range.end &&
+        hit.origin === "manual",
+    )?.id;
+    if (id) selectHit(id);
+  }
+
+  async function ignoreActive(): Promise<void> {
+    const hit = activeHit.value;
+    if (!hit) return;
+    const hash = await indexForm(hit.value);
+    if (!hash) return;
+    const sessionId = deps.activeSessionId();
+    const next = new Set(ignoredHashes.value);
+    next.add(hash);
+    if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
+    hits.value = setHitStatus(hits.value, hit.id, "ignored");
+    const first = openHits(hits.value)[0];
+    activeHitId.value = first?.id ?? hit.id;
+  }
+
+  async function restoreActive(): Promise<void> {
+    const hit = activeHit.value;
+    if (!hit) return;
+    const hash = await indexForm(hit.value);
+    if (!hash) return;
+    const sessionId = deps.activeSessionId();
+    const next = new Set(ignoredHashes.value);
+    next.delete(hash);
+    if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
+    hits.value = setHitStatus(hits.value, hit.id, "open");
+    activeHitId.value = hit.id;
+  }
+
+  async function createAutoPlan(create: readonly PlannedToken[]): Promise<TokenEntry[] | null> {
+    if (!create.length) return [];
+    return deps.createAutoTokens(create);
+  }
+
+  function applyHiddenText(text: string): void {
+    deps.draft.value = text;
+    void nextTick(() => void deps.autoGrow());
   }
 
   /**
-   * Закрыть перед отправкой всё, что видит локальный детектор (M7).
-   *
-   * Скан идёт по самому тексту, а не по прошлым находкам: пока человек собирал
-   * реплику, он мог вставить новое. Модель здесь не зовём — отправка не должна
-   * ждать сеть. Не удалось записать справочник — отправку отменяем: открытый
-   * текст агенту не уходит.
+   * Подтвердить имя для активного хита (и всех точных вхождений формы по умолчанию).
    */
-  async function fixOutgoing(
-    text: string,
-    sessionId: string | null,
-  ): Promise<{ text: string; ok: boolean }> {
-    if (!text.trim()) return { text, ok: true };
-    const outcome = await scanPrivacy(text, { model: false });
-    if (!outcome.findings.length) return { text, ok: true };
-    const declined = readDeclinedSet(
-      window.localStorage,
-      deps.declinedKey(sessionId ?? deps.activeSessionId()),
+  async function confirmActive(name: string, scope: "all" | "one" = "all"): Promise<HideResult | null> {
+    const hit = activeHit.value;
+    if (!hit || hit.source !== "composer") return null;
+    const text = deps.draft.value;
+    if (foundText.value !== text) return null;
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+
+    const finding = {
+      start: hit.start,
+      end: hit.end,
+      type: hit.type ?? ("person" as const),
+      value: hit.value,
+      confidence: 1,
+    };
+    const spans =
+      scope === "one"
+        ? [{ start: hit.start, end: hit.end, type: finding.type }]
+        : findingsOfValue(text, [{ start: hit.start, end: hit.end, type: finding.type, value: hit.value, confidence: 1 }], finding).map(
+            (item) => ({ start: item.start, end: item.end, type: item.type }),
+          );
+
+    // Для manual без type — все точные совпадения строки.
+    const effectiveSpans =
+      spans.length > 0
+        ? spans
+        : scope === "one"
+          ? [{ start: hit.start, end: hit.end, type: finding.type }]
+          : collectExact(text, hit.value);
+
+    const plan = planCandidateMask(
+      text,
+      effectiveSpans,
+      trimmed,
+      candidateTokenType(finding),
+      entriesForSession(deps.activeSessionId()),
+      deps.tokenEntries.value.map((entry) => entry.name),
     );
-    const allowed = await keepDeclinedAway(outcome.findings, declined);
-    if (!allowed.length) return { text, ok: true };
+    if (!plan.hidden) return null;
+    const created = await createAutoPlan(plan.create);
+    if (!created) return null;
+    applyHiddenText(plan.text);
+    hits.value = setHitStatus(hits.value, hit.id, "tokenized");
+    foundText.value = plan.text;
+    const first = openHits(hits.value)[0];
+    activeHitId.value = first?.id ?? null;
+    return { before: text, after: plan.text, created, name: trimmed };
+  }
+
+  function collectExact(
+    text: string,
+    value: string,
+  ): Array<{ start: number; end: number; type: Finding["type"] }> {
+    const spans: Array<{ start: number; end: number; type: Finding["type"] }> = [];
+    if (!value) return spans;
+    let from = 0;
+    while (from <= text.length) {
+      const at = text.indexOf(value, from);
+      if (at < 0) break;
+      spans.push({ start: at, end: at + value.length, type: "person" });
+      from = at + value.length;
+    }
+    return spans;
+  }
+
+  /** Скрыть все open composer-хиты перед отправкой (кнопка модалки). */
+  async function hideOpenOutgoing(text: string): Promise<{ text: string; ok: boolean }> {
+    const openComposer = hits.value.filter(
+      (hit) => hit.source === "composer" && hit.status === "open",
+    );
+    // Пересканируем текст локально — черновик мог измениться.
+    const outcome = await scanPrivacy(text, { model: false });
+    const allowed = outcome.findings.filter((finding) => {
+      const raw = text.slice(finding.start, finding.end);
+      return !isIgnored(raw);
+    });
+    // Если хитов сессии нет — всё равно маскируем свежий локальный скан.
+    const toMask = allowed.length ? allowed : [];
+    if (!toMask.length && !openComposer.length) return { text, ok: true };
     const plan = planAutoTokens(
       text,
-      allowed,
+      toMask.length ? toMask : openComposer.map((hit) => ({
+        start: hit.start,
+        end: hit.end,
+        type: hit.type ?? "person",
+        value: hit.value,
+        confidence: 1,
+      })),
       null,
-      entriesForSession(sessionId),
+      entriesForSession(deps.activeSessionId()),
       deps.tokenEntries.value.map((entry) => entry.name),
     );
     if (!plan.hidden) return { text, ok: true };
@@ -244,14 +421,14 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       const created = await deps.createAutoTokens(plan.create);
       if (!created) return { text, ok: false };
     }
+    hits.value = hits.value.map((hit) =>
+      hit.source === "composer" && hit.status === "open"
+        ? { ...hit, status: "tokenized" as const }
+        : hit,
+    );
     return { text: plan.text, ok: true };
   }
 
-  /**
-   * Убрать авто-записи диалога, которых больше нет ни в истории, ни в черновике
-   * (M6). История читается из базы целиком: окно ленты обрезано, и по нему
-   * старый токен выглядел бы сиротой, а его сообщения перестали бы раскрываться.
-   */
   async function collectAutoTokens(sessionId: string): Promise<void> {
     try {
       const history = await listMessages(sessionId);
@@ -262,225 +439,103 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       ]);
       if (ids.length) await deps.removeTokens(ids);
     } catch {
-      // Уборка не критична: следующая отправка попробует снова.
+      // Уборка не критична.
     }
   }
 
-  /**
-   * Кандидаты автоподсветки: имя, вхождения, игнор. Считаются только на том
-   * тексте, который сканировали, — иначе облачко село бы на чужое слово.
-   */
+  watch(
+    () => deps.activeSessionId(),
+    () => {
+      resetCheck();
+      formHashes.value = new Map();
+    },
+  );
+
+  // Совместимость со старыми вызовами ChatView: candidates из open composer hits.
   const candidates = computed(() => {
     formsRevision.value;
-    if (!autoOn.value || !deps.isTokenSession()) return [];
-    const text = deps.draft.value;
-    if (foundText.value !== text) return [];
-    return buildCandidates(
-      text,
-      highlightFindings.value,
-      entriesForSession(deps.activeSessionId()),
-      deps.tokenEntries.value.map((entry) => entry.name),
-      isIgnored,
-    );
+    if (foundText.value !== deps.draft.value) return [];
+    const byKey = new Map<string, { key: string; value: string; name: string; start: number; end: number; count: number; ignored: boolean; type: Finding["type"] }>();
+    for (const hit of hits.value) {
+      if (hit.source !== "composer" || hit.status === "tokenized") continue;
+      const key = valueKey(hit.value) || hit.value;
+      const known = byKey.get(key);
+      if (known) {
+        known.count += 1;
+        continue;
+      }
+      byKey.set(key, {
+        key,
+        value: hit.value,
+        name: panelName.value || hit.value.slice(0, 24),
+        start: hit.start,
+        end: hit.end,
+        count: 1,
+        ignored: hit.status === "ignored",
+        type: hit.type ?? "person",
+      });
+    }
+    return [...byKey.values()];
   });
 
-  /** «Игнорировать» в облачке: это написание больше не предлагаем. */
-  async function ignoreForm(raw: string): Promise<void> {
-    const hash = await formHash(raw);
-    if (!hash) return;
-    const next = new Set(ignoredForms.value);
-    next.add(hash);
-    ignoredForms.value = next;
-    writeDeclinedSet(window.localStorage, autoKeys(deps.activeSessionId()).forms, next);
-    const text = foundText.value;
-    findings.value = findings.value.filter(
-      (finding) => text.slice(finding.start, finding.end) !== raw,
-    );
-    formsRevision.value += 1;
-  }
-
-  /** «Вернуть»: то же написание снова решает человек. */
-  async function restoreForm(raw: string): Promise<void> {
-    const hash = await formHash(raw);
-    if (!hash || !ignoredForms.value.has(hash)) {
-      formsRevision.value += 1;
-      return;
-    }
-    const next = new Set(ignoredForms.value);
-    next.delete(hash);
-    ignoredForms.value = next;
-    writeDeclinedSet(window.localStorage, autoKeys(deps.activeSessionId()).forms, next);
-    formsRevision.value += 1;
-  }
-
-  /**
-   * Скрыть значение из облачка: имя из подписи или своё, ко всем вхождениям.
-   *
-   * Маска ставится одним движением на всю группу: «1 200 ₽» и «1200 ₽» —
-   * одно значение, разное написание. Возвращает снимок для отката: на мобиле
-   * скрытие идёт одним тапом, и человеку нужна возможность передумать.
-   */
-  async function applyCandidate(
-    finding: Finding,
-    name: string | null,
-  ): Promise<HideResult | null> {
-    const text = deps.draft.value;
-    if (foundText.value !== text) return null;
-    return hideWithMask(finding, name, text);
-  }
-
-  /** Одна маска на группу значений — общая часть точечного скрытия. */
-  async function hideWithMask(
-    finding: Finding,
-    name: string | null,
-    text: string,
-  ): Promise<HideResult | null> {
-    const spans = findingsOfValue(text, highlightFindings.value, finding).map((item) => ({
-      start: item.start,
-      end: item.end,
-      type: item.type,
-    }));
-    const suggested = candidates.value.find(
-      (item) => item.key === valueKey(text.slice(finding.start, finding.end)),
-    )?.name;
-    const plan = planCandidateMask(
-      text,
-      spans,
-      name ?? suggested ?? "",
-      candidateTokenType(finding),
-      entriesForSession(deps.activeSessionId()),
-      deps.tokenEntries.value.map((entry) => entry.name),
-    );
-    if (!plan.hidden) return null;
-    const created = await createAutoPlan(plan.create);
-    // Справочник не записался — текст не трогаем, иначе значение пропадёт.
-    if (!created) return null;
-    applyHiddenText(plan.text);
-    return {
-      before: text,
-      after: plan.text,
-      created,
-      name: name ?? suggested ?? "",
-    };
-  }
-
-  /**
-   * Скрыть обычное слово: тап по тексту, где ПД не нашлось.
-   *
-   * Тип записи — `generic`: справочник не должен выдавать такое слово за
-   * найденную персону или сумму. Вхождения ищем по границам слова: находок
-   * у него нет, а «кот» внутри «который» скрывать нельзя.
-   */
-  async function hideWord(
-    span: { start: number; end: number },
-    name: string,
-  ): Promise<HideResult | null> {
-    const text = deps.draft.value;
-    if (foundText.value !== text) return null;
-    const raw = text.slice(span.start, span.end);
-    if (!raw.trim()) return null;
-    const spans = wordOccurrences(text, raw);
-    if (!spans.length) return null;
-    const plan = planCandidateMask(
-      text,
-      spans,
-      name,
-      "generic",
-      entriesForSession(deps.activeSessionId()),
-      deps.tokenEntries.value.map((entry) => entry.name),
-    );
-    if (!plan.hidden) return null;
-    const created = await createAutoPlan(plan.create);
-    if (!created) return null;
-    applyHiddenText(plan.text);
-    return { before: text, after: plan.text, created, name: plan.name };
-  }
-
-  /** Записать авто-токены; `null` — не удалось, вызывающий отменяет скрытие. */  async function createAutoPlan(create: readonly PlannedToken[]): Promise<TokenEntry[] | null> {
-    if (!create.length) return [];
-    return deps.createAutoTokens(create);
-  }
-
-  /** Черновик получил замаскированный текст: пересканируем с чистого листа. */
-  function applyHiddenText(text: string): void {
-    deps.draft.value = text;
-    // Позиции сдвинулись: старые находки больше не годятся — сканируем заново.
-    findings.value = [];
-    highlightFindings.value = [];
-    void nextTick(() => {
-      void deps.autoGrow();
-      scheduleCheck(text);
-    });
-  }
-
-  /**
-   * Скрыть всё найденное разом: одна маска на весь черновик.
-   *
-   * Имена берутся предложенные (`planAutoTokens`), игнор формы уважается:
-   * «8 999» можно не скрывать, даже если жмёшь «Скрыть все».
-   */
-  async function applyAllCandidates(): Promise<HideResult | null> {
-    const text = deps.draft.value;
-    if (foundText.value !== text) return null;
-    const allowed = highlightFindings.value.filter(
-      (finding) => !isIgnored(text.slice(finding.start, finding.end)),
-    );
-    if (!allowed.length) return null;
-    const plan = planAutoTokens(
-      text,
-      allowed,
-      null,
-      entriesForSession(deps.activeSessionId()),
-      deps.tokenEntries.value.map((entry) => entry.name),
-    );
-    if (!plan.hidden) return null;
-    const created = await createAutoPlan(plan.create);
-    if (!created) return null;
-    applyHiddenText(plan.text);
-    return { before: text, after: plan.text, created, name: "" };
-  }
-
-  /**
-   * Передумал: вернуть черновик как было и убрать созданные записи.
-   *
-   * Откат — только пока черновик ровно тот, что оставило скрытие: иначе
-   * человек уже продолжил печатать и вернуть старое значит потерять его текст.
-   */
-  async function undoHide(result: HideResult): Promise<boolean> {
-    if (deps.draft.value !== result.after) return false;
-    deps.draft.value = result.before;
-    if (result.created.length) {
-      await deps.removeTokens(result.created.map((entry) => entry.id));
-    }
-    findings.value = [];
-    highlightFindings.value = [];
-    void nextTick(() => {
-      void deps.autoGrow();
-      scheduleCheck(result.before);
-    });
-    return true;
-  }
-
   return {
-    findings,
+    hits,
     highlightFindings,
     foundText,
-    autoOn,
-    setAutoOn,
+    openHitCount,
+    activeHit,
+    activeOpenIndex,
+    activeHitId,
+    panelName,
+    chips,
     candidates,
     isIgnored,
-    applyCandidate,
-    hideWord,
-    applyAllCandidates,
-    undoHide,
-    ignoreForm,
-    restoreForm,
+    runCheck,
+    resetCheck,
+    selectHit,
+    goNext,
+    goPrev,
+    pickManual,
+    ignoreActive,
+    restoreActive,
+    confirmActive,
+    hideOpenOutgoing,
     shieldHint,
     modelOn,
     modelDown,
-    scheduleCheck,
-    resetCheck,
-    fixOutgoing,
     collectAutoTokens,
+    // Устаревшие имена — тонкие обёртки, пока ChatView не вычищен полностью.
+    autoOn: computed(() => deps.isTokenSession()),
+    setAutoOn: (_value: boolean) => undefined,
+    scheduleCheck: () => undefined,
+    fixOutgoing: hideOpenOutgoing,
+    applyCandidate: async () => null as HideResult | null,
+    hideWord: async () => null as HideResult | null,
+    applyAllCandidates: async () => null as HideResult | null,
+    undoHide: async () => false,
+    ignoreForm: async (raw: string) => {
+      const hash = await indexForm(raw);
+      if (!hash) return;
+      const sessionId = deps.activeSessionId();
+      const next = new Set(ignoredHashes.value);
+      next.add(hash);
+      if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
+      hits.value = hits.value.map((hit) =>
+        hit.value === raw ? { ...hit, status: "ignored" as const } : hit,
+      );
+    },
+    restoreForm: async (raw: string) => {
+      const hash = await indexForm(raw);
+      if (!hash) return;
+      const sessionId = deps.activeSessionId();
+      const next = new Set(ignoredHashes.value);
+      next.delete(hash);
+      if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
+      hits.value = hits.value.map((hit) =>
+        hit.value === raw && hit.status === "ignored"
+          ? { ...hit, status: "open" as const }
+          : hit,
+      );
+    },
   };
 }

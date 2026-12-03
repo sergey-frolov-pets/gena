@@ -171,6 +171,7 @@ export const connectionsMessages = {
   "connections.privacy.checkFail": "Failed: {reason}",
   "connections.privacy.badgeOn": "model",
   "connections.privacy.badgeOff": "local only",
+  "connections.privacy.confirmPlainSend": "Confirm again before sending open personal data",
   "balances.title": "Provider balance",
   "balances.lead": "How much money is left with providers and what the models cost. Prices and balances are refreshed by calling the provider API with the saved key.",
   "balances.note": "The balance snapshot stays until the next refresh. Keys never leave the browser.",

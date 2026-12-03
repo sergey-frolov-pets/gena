@@ -21,6 +21,10 @@ export interface HighlightSegment {
   offer?: boolean;
   /** Найденное моделью/правилами ПД: решение ещё не принято, подсветка отдельная. */
   candidate?: boolean;
+  /** Ручная пометка фрагмента (выделение), ещё не скрыт. */
+  manual?: boolean;
+  /** Игнор сессии: третий цвет, в ⟨N⟩ и в блокировку send не входит. */
+  ignored?: boolean;
   /** Токен создан автоскрытием (`source: "auto"`), а не человеком. */
   auto?: boolean;
 }
@@ -33,6 +37,10 @@ export interface MarkSpan {
   kind?: "offer" | "candidate";
   /** Имя записи справочника (у находки щита его нет). */
   name?: string;
+  /** Ручное выделение (другой цвет). */
+  manual?: boolean;
+  /** Игнор сессии (третий цвет). */
+  ignored?: boolean;
 }
 
 /**
@@ -56,12 +64,28 @@ export function highlightSegments(
 ): HighlightSegment[] {
   const source = String(tokenText ?? "");
   const tokens = tokenSpans(source);
-  const spans: { start: number; end: number; token: boolean; candidate: boolean }[] = [];
-  for (const span of tokens) spans.push({ start: span.start, end: span.end, token: true, candidate: false });
-  for (const span of marks) {
-    if (span.end <= span.start) continue;
-    if (tokens.some((token) => span.start < token.end && span.end > token.start)) continue;
-    spans.push({ start: span.start, end: span.end, token: false, candidate: span.kind === "candidate" });
+  const spans: {
+    start: number;
+    end: number;
+    token: boolean;
+    candidate: boolean;
+    manual?: boolean;
+    ignored?: boolean;
+  }[] = [];
+  for (const span of tokens) {
+    spans.push({ start: span.start, end: span.end, token: true, candidate: false });
+  }
+  for (const mark of marks) {
+    if (mark.end <= mark.start) continue;
+    if (tokens.some((token) => mark.start < token.end && mark.end > token.start)) continue;
+    spans.push({
+      start: mark.start,
+      end: mark.end,
+      token: false,
+      candidate: mark.kind === "candidate",
+      manual: mark.manual === true,
+      ignored: mark.ignored === true,
+    });
   }
   spans.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token));
   const segments: HighlightSegment[] = [];
@@ -80,11 +104,17 @@ export function highlightSegments(
     const raw = source.slice(span.start, span.end);
     if (!span.token) {
       if (raw) {
-        segments.push(
-          span.candidate
-            ? { text: raw, token: false, candidate: true }
-            : { text: raw, token: false, offer: true },
-        );
+        if (span.candidate) {
+          segments.push({
+            text: raw,
+            token: false,
+            candidate: true,
+            ...(span.manual ? { manual: true } : {}),
+            ...(span.ignored ? { ignored: true } : {}),
+          });
+        } else {
+          segments.push({ text: raw, token: false, offer: true });
+        }
       }
     } else {
       const name = normalizeTokenName(raw.slice(1, -1));
@@ -133,7 +163,15 @@ export function markChatHtml(
 ): string {
   const source = String(tokenText ?? "");
   const tokens = tokenSpans(source);
-  const marks: { start: number; end: number; token: boolean; candidate: boolean; name: string }[] = [];
+  const marks: {
+    start: number;
+    end: number;
+    token: boolean;
+    candidate: boolean;
+    manual?: boolean;
+    ignored?: boolean;
+    name: string;
+  }[] = [];
   for (const span of tokens) {
     const raw = source.slice(span.start, span.end);
     const name = normalizeTokenName(raw.slice(1, -1));
@@ -147,6 +185,8 @@ export function markChatHtml(
       end: span.end,
       token: false,
       candidate: span.kind === "candidate",
+      manual: span.manual === true,
+      ignored: span.ignored === true,
       name: span.kind === "candidate" ? "" : (span.name ?? source.slice(span.start, span.end)),
     });
   }
@@ -167,6 +207,8 @@ export function markChatHtml(
     }
     const classes = [span.token ? "md-token" : span.candidate ? "md-candidate" : "md-offer"];
     if (span.token && isAuto && isAuto(span.name) === true) classes.push("is-auto");
+    if (span.candidate && span.manual) classes.push("is-manual");
+    if (span.candidate && span.ignored) classes.push("is-ignored");
     const name = escapeChat(span.name);
     html += `<span class="${classes.join(" ")}" data-name="${name}" data-start="${span.start}" data-end="${span.end}">${escapeChat(text)}</span>`;
     last = span.end;

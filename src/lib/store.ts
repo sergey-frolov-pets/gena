@@ -408,6 +408,37 @@ export async function ackTokenSend(sessionId: string): Promise<void> {
   await loadSessions();
 }
 
+/** Хеши игнорированных форм ПД в сессии (без самих значений). */
+export async function setSessionPrivacyIgnoredForms(
+  sessionId: string,
+  hashes: readonly string[],
+): Promise<void> {
+  const session = sessions.value.find((s) => s.id === sessionId);
+  if (!session) return;
+  const clean = [...new Set(hashes.filter((item) => typeof item === "string" && item.length >= 8))];
+  if (clean.length) session.privacyIgnoredForms = clean;
+  else delete session.privacyIgnoredForms;
+  await putSession(toRaw(session));
+  await loadSessions();
+}
+
+/** Scope замены токена в диалоге: все вхождения или только текущее. */
+export async function setSessionTokenScope(
+  sessionId: string,
+  name: string,
+  scope: "all" | "one",
+): Promise<void> {
+  const session = sessions.value.find((s) => s.id === sessionId);
+  if (!session) return;
+  const key = String(name ?? "").trim().toLocaleLowerCase();
+  if (!key) return;
+  const next = { ...(session.tokenScopes ?? {}) };
+  next[key] = scope;
+  session.tokenScopes = next;
+  await putSession(toRaw(session));
+  await loadSessions();
+}
+
 /** Дублировать диалог вместе с сообщениями. */
 export async function duplicateSession(sessionId: string): Promise<Session | null> {
   const source = sessions.value.find((s) => s.id === sessionId);

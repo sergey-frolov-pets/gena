@@ -1,0 +1,245 @@
+import { describe, expect, it } from "vitest";
+
+import type { Finding } from "./detect";
+import {
+  buildHitsFromFindings,
+  hitId,
+  mergeManualHit,
+  nextOpenIndex,
+  openCount,
+  openHits,
+  panelChips,
+  prevOpenIndex,
+  setHitStatus,
+  type FindingHit,
+} from "./session-findings";
+
+const finding = (start: number, end: number, type: Finding["type"], value: string): Finding => ({
+  start,
+  end,
+  type,
+  value,
+  confidence: 0.8,
+});
+
+function hit(
+  partial: Omit<FindingHit, "id" | "origin" | "status"> &
+    Partial<Pick<FindingHit, "id" | "origin" | "status">>,
+): FindingHit {
+  const start = partial.start;
+  const end = partial.end;
+  return {
+    id: partial.id ?? hitId(partial.source, partial.messageId, start, end),
+    source: partial.source,
+    ...(partial.messageId !== undefined ? { messageId: partial.messageId } : {}),
+    start,
+    end,
+    value: partial.value,
+    ...(partial.type ? { type: partial.type } : {}),
+    origin: partial.origin ?? "auto",
+    status: partial.status ?? "open",
+  };
+}
+
+describe("session-findings", () => {
+  describe("buildHitsFromFindings", () => {
+    it("собирает open-хиты и помечает игнор по точной форме", () => {
+      const text = "8 999 ₽ и 8999 ₽";
+      const findings = [
+        finding(0, 7, "money", "8 999 ₽"),
+        finding(10, 16, "money", "8999 ₽"),
+      ];
+      const hits = buildHitsFromFindings(text, findings, {
+        source: "composer",
+        isIgnored: (raw) => raw === "8 999 ₽",
+      });
+      expect(hits).toHaveLength(2);
+      expect(hits[0]).toMatchObject({
+        id: "composer::0:7",
+        value: "8 999 ₽",
+        type: "money",
+        origin: "auto",
+        status: "ignored",
+        source: "composer",
+      });
+      expect(hits[1]).toMatchObject({
+        value: "8999 ₽",
+        status: "open",
+      });
+      expect(openCount(hits)).toBe(1);
+      expect(openHits(hits).map((item) => item.value)).toEqual(["8999 ₽"]);
+    });
+
+    it("пропускает пустые спаны и проставляет messageId", () => {
+      const text = "Иван";
+      const hits = buildHitsFromFindings(
+        text,
+        [
+          finding(0, 0, "person", ""),
+          finding(2, 2, "person", ""),
+          finding(0, 4, "person", "Иван"),
+        ],
+        {
+          source: "message",
+          messageId: "m1",
+          isIgnored: () => false,
+        },
+      );
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({
+        id: "message:m1:0:4",
+        messageId: "m1",
+        source: "message",
+        status: "open",
+      });
+    });
+
+    it("принимает origin manual", () => {
+      const text = "секрет";
+      const hits = buildHitsFromFindings(text, [{ start: 0, end: 6, value: "секрет" }], {
+        source: "composer",
+        origin: "manual",
+        isIgnored: () => false,
+      });
+      expect(hits[0]?.origin).toBe("manual");
+      expect(hits[0]?.type).toBeUndefined();
+    });
+  });
+
+  describe("навигация по open", () => {
+    const list: FindingHit[] = [
+      hit({ source: "composer", start: 0, end: 1, value: "a", status: "open" }),
+      hit({ source: "composer", start: 2, end: 3, value: "b", status: "ignored" }),
+      hit({ source: "composer", start: 4, end: 5, value: "c", status: "open" }),
+      hit({ source: "composer", start: 6, end: 7, value: "d", status: "tokenized" }),
+      hit({ source: "composer", start: 8, end: 9, value: "e", status: "open" }),
+    ];
+
+    it("openHits и openCount считают только open", () => {
+      expect(openHits(list).map((item) => item.value)).toEqual(["a", "c", "e"]);
+      expect(openCount(list)).toBe(3);
+    });
+
+    it("next/prev ходят только по open и зацикливаются", () => {
+      expect(nextOpenIndex(list, -1)).toBe(0);
+      expect(nextOpenIndex(list, 0)).toBe(2);
+      expect(nextOpenIndex(list, 2)).toBe(4);
+      expect(nextOpenIndex(list, 4)).toBe(0);
+
+      expect(prevOpenIndex(list, 0)).toBe(4);
+      expect(prevOpenIndex(list, 4)).toBe(2);
+      expect(prevOpenIndex(list, 2)).toBe(0);
+      // Стоим на ignored — предыдущий open до него.
+      expect(prevOpenIndex(list, 1)).toBe(0);
+      expect(nextOpenIndex(list, 1)).toBe(2);
+    });
+
+    it("без open возвращают -1", () => {
+      const none = list.map((item) => ({ ...item, status: "ignored" as const }));
+      expect(nextOpenIndex(none, 0)).toBe(-1);
+      expect(prevOpenIndex(none, 0)).toBe(-1);
+      expect(openCount(none)).toBe(0);
+    });
+  });
+
+  describe("mergeManualHit", () => {
+    it("добавляет ручной хит и вставляет по порядку start", () => {
+      const existing = [
+        hit({ source: "composer", start: 0, end: 2, value: "ab", type: "person" }),
+        hit({ source: "composer", start: 10, end: 12, value: "cd", type: "money" }),
+      ];
+      const merged = mergeManualHit(existing, {
+        source: "composer",
+        start: 5,
+        end: 8,
+        value: "xyz",
+      });
+      expect(merged.map((item) => item.value)).toEqual(["ab", "xyz", "cd"]);
+      expect(merged[1]).toMatchObject({
+        origin: "manual",
+        status: "open",
+        id: "composer::5:8",
+      });
+    });
+
+    it("заменяет авто-хит на том же диапазоне ручным open", () => {
+      const existing = [
+        hit({
+          source: "message",
+          messageId: "m2",
+          start: 3,
+          end: 7,
+          value: "Иван",
+          type: "person",
+          status: "ignored",
+        }),
+      ];
+      const merged = mergeManualHit(existing, {
+        source: "message",
+        messageId: "m2",
+        start: 3,
+        end: 7,
+        value: "Иван",
+      });
+      expect(merged).toHaveLength(1);
+      expect(merged[0]).toMatchObject({
+        origin: "manual",
+        status: "open",
+        messageId: "m2",
+        id: "message:m2:3:7",
+      });
+    });
+
+    it("пустой диапазон не меняет список", () => {
+      const existing = [hit({ source: "composer", start: 0, end: 1, value: "a" })];
+      expect(mergeManualHit(existing, { source: "composer", start: 2, end: 2, value: "" })).toEqual(
+        existing,
+      );
+    });
+  });
+
+  describe("setHitStatus", () => {
+    it("меняет статус по id", () => {
+      const list = [
+        hit({ source: "composer", start: 0, end: 1, value: "a" }),
+        hit({ source: "composer", start: 2, end: 3, value: "b" }),
+      ];
+      const next = setHitStatus(list, list[0]!.id, "ignored");
+      expect(next[0]?.status).toBe("ignored");
+      expect(next[1]?.status).toBe("open");
+      expect(openCount(next)).toBe(1);
+    });
+
+    it("неизвестный id оставляет список прежним по содержимому", () => {
+      const list = [hit({ source: "composer", start: 0, end: 1, value: "a" })];
+      const next = setHitStatus(list, "missing", "tokenized");
+      expect(next).toEqual(list);
+      expect(next).not.toBe(list);
+    });
+  });
+
+  describe("panelChips", () => {
+    it("строит две строки: suggested+bases и токены диалога без дублей row1", () => {
+      const chips = panelChips({
+        suggestedName: "сумма1",
+        nameBases: ["сумма", "имя", "сумма1", "", "компания"],
+        dialogTokenNames: ["сумма1", "телефон1", "имя", "дата1", "телефон1"],
+      });
+      expect(chips.row1).toEqual(["сумма1", "сумма", "имя", "компания"]);
+      expect(chips.row2).toEqual(["телефон1", "дата1"]);
+    });
+
+    it("без suggested берёт только основы и токены", () => {
+      const chips = panelChips({
+        nameBases: ["имя"],
+        dialogTokenNames: ["имя", "счёт1"],
+      });
+      expect(chips.row1).toEqual(["имя"]);
+      expect(chips.row2).toEqual(["счёт1"]);
+    });
+
+    it("пустой ввод даёт пустые строки", () => {
+      expect(panelChips({})).toEqual({ row1: [], row2: [] });
+    });
+  });
+});

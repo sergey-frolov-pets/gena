@@ -35,6 +35,7 @@ import {
   setSessionTokenMode,
   setSessionTokenView,
   setSessionTokenAlias,
+  setSessionPrivacyIgnoredForms,
   ackTokenSend,
 } from "@/lib/store";
 import { newId } from "@/lib/id";
@@ -48,7 +49,7 @@ import {
   useComposer,
 } from "@/ui/composables/useComposer";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
-import { usePrivacyGuard, type HideResult } from "@/ui/composables/usePrivacyGuard";
+import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
 import { useComposerHeight } from "@/ui/composables/useComposerHeight";
@@ -195,13 +196,10 @@ import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
 import { useSelectionToken } from "@/views/chat/useSelectionToken";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
-import { useCandidateCloud } from "@/ui/composables/useCandidateCloud";
-import PrivacyPeekBar from "@/ui/components/PrivacyPeekBar.vue";
-import PrivacyMarkupBar from "@/ui/components/PrivacyMarkupBar.vue";
-import MarkupSheet from "@/ui/components/MarkupSheet.vue";
-import type { Candidate } from "@/domain/privacy/candidates";
-import { autoWordName, tokenTypeOf, valueKey } from "@/domain/privacy/autotoken";
-import type { Finding } from "@/domain/privacy/detect";
+import TokenNamePanel from "@/ui/components/TokenNamePanel.vue";
+import PrivacyHitNav from "@/ui/components/PrivacyHitNav.vue";
+import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
+import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
@@ -560,10 +558,20 @@ function onComposerSelect(): void {
       formLookup(tokenForms),
       dialogTokenLookup,
     );
-    if (openCandidateAt(caret)) {
-      fieldPick.value = null;
-      fieldPickAnchor.value = null;
-      return;
+    {
+      const hit = privacyHits.value.find(
+        (item) =>
+          item.source === "composer" &&
+          item.status !== "tokenized" &&
+          item.start <= caret &&
+          caret < item.end,
+      );
+      if (hit) {
+        selectHit(hit.id);
+        fieldPick.value = null;
+        fieldPickAnchor.value = null;
+        return;
+      }
     }
     void pickComposerFragment();
     return;
@@ -597,16 +605,17 @@ function onComposerSelect(): void {
   // «Другой»: этот же фрагмент, но имя человек придумает сам.
   const other =
     otherPickRange !== null && otherPickRange.start === start && otherPickRange.end === end;
-  // Выделение мышью по подсветке — диапазон для разметки, а не токен:
-  // человек отмечает несколько слов и скрывает их одним именем.
-  if (privacyAutoOn.value && !other) {
-    const hit = privacyHighlightFindings.value.find(
-      (item) => item.start >= start && item.end <= end,
+  // Выделение по находке щита / ручная пометка → панель имени.
+  if (!other && text.length >= 1) {
+    const exact = privacyHits.value.find(
+      (item) =>
+        item.source === "composer" &&
+        item.status !== "tokenized" &&
+        item.start === start &&
+        item.end === end,
     );
-    if (hit) {
-      const raw = draft.value.slice(hit.start, hit.end);
-      const named = privacyCandidates.value.find((item) => item.key === valueKey(raw));
-      openCandidateSpan({ start, end }, named?.name ?? null);
+    if (exact) {
+      selectHit(exact.id);
       clearSelection();
       finishOccurrences();
       return;
@@ -634,6 +643,13 @@ function onComposerSelect(): void {
   }
   void ensureTokens();
   const known = other ? undefined : findSelectionEntry(text, declinedEntries.value);
+  // Нет записи в справочнике — ручная пометка для панели имени (щит).
+  if (!other && !known) {
+    pickManual({ start, end, text });
+    clearSelection();
+    finishOccurrences();
+    return;
+  }
   selectionRange.value = { start, end, text };
   if (other) {
     // «Другой»: карточка нового токена для этого же фрагмента.
@@ -683,8 +699,7 @@ const {
   displayValues: () => displayValues.value,
   entries: () => sessionEntries.value,
   privacyText: () => privacyFindText.value,
-  // Синяя подсветка живёт под тумблером автопоиска.
-  privacyFindings: () => (privacyAutoOn.value ? privacyHighlightFindings.value : []),
+  privacyFindings: () => privacyHighlightFindings.value,
   isTokenSession,
   displayContent,
   tokenEntryByName,
@@ -1147,33 +1162,37 @@ const {
     }),
 });
 
-// --- M3: проверка перед отправкой ---
-// Состояние, скан и облачко — в `usePrivacyGuard`; здесь только
-// связка с черновиком, справочником и лентой.
+// --- Щит ПД: разовая проверка, панель имени, nav, модалка send ---
 const {
+  hits: privacyHits,
   foundText: privacyFindText,
   shieldHint: privacyShieldHint,
   modelOn: privacyModelOn,
   modelDown: privacyModelDown,
-  autoOn: privacyAutoOn,
-  setAutoOn: setPrivacyAutoOn,
-  candidates: privacyCandidates,
   highlightFindings: privacyHighlightFindings,
-  isIgnored: privacyIsIgnored,
-  applyCandidate: privacyApplyCandidate,
-  hideWord: privacyHideWord,
-  applyAllCandidates: privacyApplyAll,
-  undoHide: privacyUndoHide,
-  ignoreForm: privacyIgnoreForm,
-  restoreForm: privacyRestoreForm,
+  openHitCount,
+  activeHit,
+  activeOpenIndex,
+  activeHitId,
+  panelName,
+  chips: privacyChips,
+  confirmActive,
+  ignoreActive,
+  restoreActive,
+  goNext,
+  goPrev,
+  pickManual,
+  selectHit,
+  hideOpenOutgoing,
   resetCheck: resetPrivacyCheck,
-  fixOutgoing,
+  runCheck,
   collectAutoTokens,
 } = usePrivacyGuard({
   t,
   draft,
   isTokenSession: () => isTokenSession(activeSession.value),
   activeSessionId: () => activeSessionId.value ?? null,
+  session: () => activeSession.value,
   tokenEntries,
   messages,
   pendingSessionTokenIds,
@@ -1201,216 +1220,32 @@ const {
     }
   },
   removeTokens,
-  declinedKey: (sessionId) => declinedKey(sessionId ?? activeSessionId.value ?? ""),
+  saveIgnoredForms: (id, hashes) => setSessionPrivacyIgnoredForms(id, hashes),
   historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
 });
 
-/**
- * Автоподсветка ПД: синие кандидаты и облачко решения.
- *
- * Тумблер «робот» в панели токенов включает режим: детектор подсвечивает
- * найденное синим, тап по слову открывает облачко с именем будущего токена,
- * «Другое» и «Игнорировать». Всё состояние — в `useCandidateCloud`, здесь
- * только связка с черновиком, справочником и замером поля.
- */
-const candidateCloudRef = ref<unknown>(null);
-const {
-  picked: candidatePicked,
-  pickedWord: candidateWordRange,
-  pickedName: candidateName,
-  pickedIgnored: candidateIgnored,
-  openAt: openCandidateAt,
-  openSpan: openCandidateSpan,
-  close: closeCandidateCloud,
-  applyOther: applyCandidateOther,
-  ignorePicked: ignoreCandidate,
-  restorePicked: restoreCandidate,
-} = useCandidateCloud({
-  draft,
-  composerEl: () => composerEl.value,
-  enabled: () => isTokenSession(activeSession.value) && privacyAutoOn.value,
-  findings: () => privacyHighlightFindings.value,
-  candidates: () => privacyCandidates.value,
-  taken: () => tokenEntries.value.map((entry) => entry.name),
-  isIgnored: (raw) => privacyIsIgnored(raw),
-  visibleOffset: (offset) => toVisibleOffset(draft.value, offset),
-  scroll: () => marksScroll.value,
-  el: () => candidateCloudRef.value,
-  compact: () => compact.value,
-  apply: (finding, name) => void hidePrivacyNow(finding, name),
-  applyWord: (span, name) => void hideWordPrivacyNow(span, name),
-  ignore: (finding) =>
-    void privacyIgnoreForm(draft.value.slice(finding.start, finding.end)),
-  restore: (finding) =>
-    void privacyRestoreForm(draft.value.slice(finding.start, finding.end)),
-});
-
-/** Слово под пальцем, когда находки нет: фрагмент и его границы в черновике. */
-const candidateWord = computed(() => {
-  const span = candidateWordRange.value;
-  if (!span) return null;
-  const value = draft.value.slice(span.start, span.end);
-  return value ? { start: span.start, end: span.end, value } : null;
-});
-
-/** Имя по умолчанию для обычного слова: «слово1» — человек всё равно поправит. */
-const candidateWordName = computed(() =>
-  candidateName.value || autoWordName(tokenEntries.value.map((entry) => entry.name)),
-);
-
-/** Скрыть слово из панели: имя приходит из формы. */
-function applyCandidateWord(name: string): void {
-  const word = candidateWord.value;
-  if (!word) return;
-  void hideWordPrivacyNow({ start: word.start, end: word.end }, name);
-}
-
-/**
- * Подсказки в полоске разметки: только токены того же типа, что и находка.
- *
- * Сумму не предлагаем скрыть под «карта2»: имена разных типов в одном
- * решении путают, а предложенное имя уже стоит первой кнопкой.
- */
-const markupChips = computed<string[]>(() => {
-  const current = candidatePicked.value;
-  if (!current) return [];
-  const want = tokenTypeOf(current.type);
-  const names: string[] = [];
-  for (const entry of tokenEntries.value) {
-    if (entry.type !== want) continue;
-    if (entry.name === candidateName.value) continue;
-    if (names.includes(entry.name)) continue;
-    names.push(entry.name);
-    if (names.length >= 3) break;
+/** Щит: включить защищённый режим (если ещё нет) и сразу проверить корпус. */
+async function onShieldClick(): Promise<void> {
+  if (!isTokenSession(activeSession.value)) {
+    await toggleTokenMode();
   }
-  return names;
-});
-
-/**
- * Тумблера «робот» больше нет: защищённый режим — это и есть подсветка.
- * Вход в токеновый диалог включает её принудительно, выход — гасит.
- */
-watch(
-  () => isTokenSession(activeSession.value),
-  (on) => setPrivacyAutoOn(on),
-  { immediate: true },
-);
-
-/**
- * Скрытие одним тапом (телефон): снимок для отката и таймер подписи.
- *
- * Облачко у слова на мобиле прыгает под пальцем, поэтому тап по подсветке
- * сразу скрывает значение под предложенным именем. Передумать можно отсюда:
- * полоска над полем держит «Отменить» семь секунд.
- */
-const privacyHidden = ref<{ result: HideResult; count: number } | null>(null);
-const privacyMarkupOpen = ref(false);
-/** Полоску закрыли крестиком: сами её не убираем, только по явному нажатию. */
-const privacyPeekClosed = ref(false);
-let privacyHideTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Имя в подписи «Скрыто: …»: у группы его нет, там счётчик. */
-const privacyHiddenName = computed(() => {
-  const snapshot = privacyHidden.value;
-  if (!snapshot) return null;
-  return snapshot.count > 1 ? "" : snapshot.result.name;
-});
-const privacyHiddenCount = computed(() => privacyHidden.value?.count ?? 0);
-
-function showPrivacyUndo(result: HideResult, count: number): void {
-  if (privacyHideTimer) clearTimeout(privacyHideTimer);
-  privacyHideTimer = null;
-  privacyPeekClosed.value = false;
-  privacyHidden.value = { result, count };
-  // Не гасим по таймеру: полоска уходит только по крестику или после отправки.
+  if (isTokenSession(activeSession.value)) {
+    await runCheck();
+  } else {
+    resetPrivacyCheck();
+  }
 }
 
-/** Крестик на полоске: убрать её и не возвращать до новой находки. */
-function dismissPrivacyPeek(): void {
-  privacyPeekClosed.value = true;
+const privacySendOpen = ref(false);
+const privacySendStep = ref<1 | 2>(1);
+
+function needsPrivacySendConfirm(): boolean {
+  return isTokenSession(activeSession.value) && openHitCount.value > 0;
 }
 
-// Новая находка в черновике — полоска снова нужна.
-watch(
-  () => privacyCandidates.value.length,
-  (next, prev) => {
-    if (next !== prev) privacyPeekClosed.value = false;
-  },
-);
-
-function dropPrivacyUndo(): void {
-  if (privacyHideTimer) clearTimeout(privacyHideTimer);
-  privacyHideTimer = null;
-  privacyHidden.value = null;
-}
-
-/** Отправили реплику — откатывать уже нечего, подпись убираем. */
-watch(draft, (value) => {
-  if (!value && privacyHidden.value) dropPrivacyUndo();
-});
-
-/** Скрыть одну находку и оставить откат. */
-async function hidePrivacyNow(finding: Finding, name: string | null): Promise<void> {
-  const result = await privacyApplyCandidate(finding, name);
-  if (!result) return;
-  closeCandidateCloud();
-  showPrivacyUndo(result, 1);
-}
-
-/** Скрыть обычное слово, которое ПД не считается: имя человек ввёл сам. */
-async function hideWordPrivacyNow(
-  span: { start: number; end: number },
-  name: string,
-): Promise<void> {
-  const result = await privacyHideWord(span, name);
-  if (!result) return;
-  closeCandidateCloud();
-  showPrivacyUndo(result, 1);
-}
-
-/** «Скрыть всё» из полоски и листа. */
-async function hideAllPrivacyNow(): Promise<void> {
-  const count = privacyCandidates.value.filter((item) => !item.ignored).length;
-  const result = await privacyApplyAll();
-  if (!result) return;
-  privacyMarkupOpen.value = false;
-  showPrivacyUndo(result, Math.max(count, 2));
-}
-
-async function undoPrivacyHideNow(): Promise<void> {
-  const snapshot = privacyHidden.value;
-  if (!snapshot) return;
-  if (await privacyUndoHide(snapshot.result)) dropPrivacyUndo();
-}
-
-/** Строка листа «Скрыть»: замаскировать группу значений. */
-async function hideMarkupItem(item: Candidate): Promise<void> {
-  const result = await privacyApplyCandidate(
-    {
-      start: item.start,
-      end: item.end,
-      type: item.type,
-      value: item.value,
-      confidence: 1,
-    },
-    item.name,
-  );
-  if (!result) return;
-  showPrivacyUndo(result, 1);
-}
-
-async function ignoreMarkupItem(item: Candidate): Promise<void> {
-  await privacyIgnoreForm(item.value);
-}
-
-async function restoreMarkupItem(item: Candidate): Promise<void> {
-  await privacyRestoreForm(item.value);
-}
-
-/** «Выделить в поле»: закрыть лист и вернуть фокус — выделяет человек. */
-function addManualPrivacy(): void {
-  privacyMarkupOpen.value = false;
-  composerEl.value?.focus();
+function cancelPrivacySend(): void {
+  privacySendOpen.value = false;
+  privacySendStep.value = 1;
 }
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
@@ -1563,7 +1398,9 @@ const DOCK_CLEARANCE = 16;
 const OVERHANG_SELECTOR = [
   ".chat-panel__selection",
   ".chat-panel__tokenbar",
+  ".chat-panel__token-row",
   ".chat-panel__token-pick",
+  ".token-name-panel",
 ].join(",");
 
 /** На сколько верхняя из плашек выступает над доком (px) — ровно столько
@@ -1698,8 +1535,13 @@ function onQuickOutside(event: Event): void {
   if ((fieldPick.value || chatPick.value) && !target.closest(".chat-panel__pick")) {
     hideTokenPicks();
   }
-  if (candidatePicked.value && !target.closest(".chat-panel__pick")) {
-    closeCandidateCloud();
+  if (
+    activeHitId.value &&
+    !target.closest(".token-name-panel") &&
+    !target.closest(".privacy-hit-nav") &&
+    !target.closest(".chat-panel__token-row")
+  ) {
+    activeHitId.value = null;
   }
 }
 
@@ -1711,9 +1553,9 @@ useEscapeKey((event) => {
     event.preventDefault();
     hideTokenPicks();
   }
-  if (candidatePicked.value) {
+  if (activeHitId.value) {
     event.preventDefault();
-    closeCandidateCloud();
+    activeHitId.value = null;
   }
 });
 
@@ -1805,7 +1647,7 @@ function onComposerBlur(event: FocusEvent): void {
   if (next && dockEl.value?.contains(next)) return;
   // Тап по панелям токенов (полоса кнопок, список ⟦имя⟧, плашка выделения)
   // ввод не закрывает: они возвращают фокус в поле сами.
-  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__selection, .token-sheet")) return;
+  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet")) return;
   // В поле есть выделение — плашка над ним нужна, а сворачивание ввода её
   // прятало бы: человек выделил слово, тапнул мимо поля (в ленту), а действий
   // так и не увидел. Пока выделение живо, ввод не закрываем.
@@ -1818,7 +1660,7 @@ function onComposerBlur(event: FocusEvent): void {
     // вставки ⟦имя⟧ пропадало и поле, и клавиатура.
     if (
       active?.closest?.(
-        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__selection, .token-sheet",
+        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet",
       )
     )
       return;
@@ -1859,7 +1701,7 @@ function onPanelPress(event: Event): void {
   // сворачивание ввода через onComposerBlur.
   const inTokenPanels = Boolean(
     target.closest(
-      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__selection, .token-sheet",
+      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet",
     ),
   );
   if (inTokenPanels || active?.closest(".chat-panel__composer, .token-sheet")) {
@@ -2424,6 +2266,9 @@ watch(
     fieldPick.value = null;
     fieldPickAnchor.value = null;
     clearFeedSelection();
+    resetPrivacyCheck();
+    privacySendOpen.value = false;
+    privacySendStep.value = 1;
   },
 );
 
@@ -2523,7 +2368,12 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
   t,
 });
 
-const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
+const {
+  dispatch,
+  sendNow: deliverSendNow,
+  sendQueuedNow,
+  removeQueued,
+} = useChatSend({
   error,
   contextStates,
   activeSession,
@@ -2541,7 +2391,8 @@ const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
   isTokenSession,
   tokensReady,
   loadTokens,
-  fixOutgoing,
+  // Маскирование только из модалки («Скрыть и отправить»); иначе текст как есть.
+  fixOutgoing: async (text) => ({ text, ok: true }),
   withinLimit,
   createSession,
   claimPendingTokens,
@@ -2578,6 +2429,64 @@ const { dispatch, send, sendNow, sendQueuedNow, removeQueued } = useChatSend({
   newId,
   startSession,
 });
+
+/** Отправка с проверкой open-находок: при N>0 — модалка, без молчаливого mask. */
+async function send(): Promise<void> {
+  error.value = "";
+  notice.value = "";
+  if (!activeAgent.value) {
+    error.value = t("chat.error.chooseAgent");
+    return;
+  }
+  const session = activeSession.value;
+  if ((session ? isTokenSession(session) : isTokenSession(null)) && !session?.tokenSendAck) {
+    pendingTokenSend.value = true;
+    return;
+  }
+  if (needsPrivacySendConfirm()) {
+    privacySendOpen.value = true;
+    privacySendStep.value = 1;
+    return;
+  }
+  await deliverSendNow();
+}
+
+async function sendNow(): Promise<void> {
+  if (needsPrivacySendConfirm()) {
+    privacySendOpen.value = true;
+    privacySendStep.value = 1;
+    return;
+  }
+  await deliverSendNow();
+}
+
+async function onPrivacyHideAndSend(): Promise<void> {
+  const fixed = await hideOpenOutgoing(draft.value);
+  if (!fixed.ok) return;
+  if (fixed.text !== draft.value) {
+    draft.value = fixed.text;
+    await nextTick();
+  }
+  privacySendOpen.value = false;
+  privacySendStep.value = 1;
+  await deliverSendNow();
+}
+
+async function onPrivacySendPlain(): Promise<void> {
+  if (confirmPlainSend.value) {
+    privacySendStep.value = 2;
+    return;
+  }
+  privacySendOpen.value = false;
+  privacySendStep.value = 1;
+  await deliverSendNow();
+}
+
+async function onPrivacyConfirmPlain(): Promise<void> {
+  privacySendOpen.value = false;
+  privacySendStep.value = 1;
+  await deliverSendNow();
+}
 
 /** Пассивное прослушивание сессии: подобрать ответ хода, начатого до перезапуска. */
 const { listenTurn } = useTurnListen({
@@ -3933,7 +3842,7 @@ function filesOf(message: Message): MessageAttachment[] {
         :can-speak="messages.length > 0 || !!liveStreaming"
         @new-session="newSession"
         @toggle-guest-mode="toggleGuestMode"
-        @toggle-token-mode="toggleTokenMode"
+        @toggle-token-mode="onShieldClick"
         @open-dictionary="openDictionary"
         @update:history-open="historyOpen = $event"
         @update:view-values="viewValues = $event"
@@ -4506,48 +4415,37 @@ function filesOf(message: Message): MessageAttachment[] {
             {{ t("chat.cancel") }}
           </button>
         </p>
-        <PrivacyPeekBar
-          v-if="
-            isTokenSession(activeSession) &&
-            !privacyPeekClosed &&
-            (privacyCandidates.length > 0 || privacyHidden)
-          "
-          :count="privacyCandidates.length"
-          :hidden="privacyHiddenName"
-          :hidden-count="privacyHiddenCount"
-          @hide-all="hideAllPrivacyNow"
-          @markup="privacyMarkupOpen = true"
-          @undo="undoPrivacyHideNow"
-          @dismiss="dismissPrivacyPeek"
+        <TokenNamePanel
+          v-if="tokenSessionNow"
+          :active="!!activeHit"
+          :value="activeHit?.value ?? ''"
+          :name="panelName"
+          :row1="privacyChips.row1"
+          :row2="privacyChips.row2"
+          :ignored="activeHit?.status === 'ignored'"
+          @update:name="panelName = $event"
+          @confirm="(n) => void confirmActive(n)"
+          @ignore="() => void ignoreActive()"
+          @restore="() => void restoreActive()"
+          @close="activeHitId = null"
         />
-        <PrivacyMarkupBar
-          v-if="candidatePicked"
-          :value="candidatePicked.value"
-          :name="candidateName"
-          :ignored="candidateIgnored"
-          :chips="markupChips"
-          @apply="applyCandidateOther"
-          @ignore="ignoreCandidate"
-          @restore="restoreCandidate"
-          @close="closeCandidateCloud"
-        />
-        <PrivacyMarkupBar
-          v-else-if="candidateWord"
-          :value="candidateWord.value"
-          :name="candidateWordName"
-          :word="!candidateName"
-          @apply="applyCandidateWord"
-          @close="closeCandidateCloud"
-        />
-        <ComposerTokenBar
-          v-if="isTokenSession(activeSession)"
-          :pick-open="tokenPickOpen"
-          :view-values="viewValues"
-          @dictionary="openDictionary"
-          @toggle-pick="toggleTokenPick"
-          @toggle-values="viewValues = !viewValues"
-          @exit="leaveTokenMode"
-        />
+        <div v-if="isTokenSession(activeSession)" class="chat-panel__token-row">
+          <PrivacyHitNav
+            :count="openHitCount"
+            :index="activeOpenIndex"
+            @prev="goPrev"
+            @next="goNext"
+          />
+          <ComposerTokenBar
+            :inline="true"
+            :pick-open="tokenPickOpen"
+            :view-values="viewValues"
+            @dictionary="openDictionary"
+            @toggle-pick="toggleTokenPick"
+            @toggle-values="viewValues = !viewValues"
+            @exit="leaveTokenMode"
+          />
+        </div>
         <AttachmentTray
           :images="pendingImages"
           :docs="pendingDocs"
@@ -5033,15 +4931,14 @@ function filesOf(message: Message): MessageAttachment[] {
       @cancel="confirmRegenerateId = ''"
     />
 
-    <MarkupSheet
-      :open="privacyMarkupOpen"
-      :items="privacyCandidates"
-      @close="privacyMarkupOpen = false"
-      @hide="hideMarkupItem"
-      @ignore="ignoreMarkupItem"
-      @restore="restoreMarkupItem"
-      @hide-all="hideAllPrivacyNow"
-      @add-manual="addManualPrivacy"
+    <SendPrivacyConfirm
+      :open="privacySendOpen"
+      :count="openHitCount"
+      :step="privacySendStep"
+      @cancel="cancelPrivacySend"
+      @hide-and-send="() => void onPrivacyHideAndSend()"
+      @send-plain="() => void onPrivacySendPlain()"
+      @confirm-plain="() => void onPrivacyConfirmPlain()"
     />
 
     <ServerSheet

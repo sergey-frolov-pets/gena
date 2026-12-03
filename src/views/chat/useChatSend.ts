@@ -204,8 +204,8 @@ export function useChatSend(deps: ChatSendDeps) {
     }
     if (!(await deps.withinLimit(agent))) return false;
 
-    // M7: всё, что детектор видит в реплике, уходит токенами. Делаем это до
-    // создания диалога — иначе сумма попадёт ещё и в заголовок.
+    // Маскирование open-находок — только из модалки send (hideAndSend).
+    // Здесь молча не трогаем текст: ChatView либо уже спрятал, либо шлёт как есть.
     if (deps.isTokenSession(session)) {
       const fixed = await deps.fixOutgoing(text, session?.id ?? null);
       if (!fixed.ok) return false;

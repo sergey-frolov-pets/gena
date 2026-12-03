@@ -6,6 +6,8 @@ const props = defineProps<{
   pickOpen: boolean;
   /** Показаны значения (а не имена токенов). */
   viewValues: boolean;
+  /** В ряду с HitNav: без absolute, позицию даёт обёртка. */
+  inline?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -19,7 +21,12 @@ const { t } = useLocale();
 </script>
 
 <template>
-  <div class="chat-panel__tokenbar" role="toolbar" :aria-label="t('chat.tokens.bar')">
+  <div
+    class="chat-panel__tokenbar"
+    :class="{ 'is-inline': props.inline }"
+    role="toolbar"
+    :aria-label="t('chat.tokens.bar')"
+  >
     <div class="chat-panel__tokenbar-actions">
       <button
         type="button"
@@ -97,6 +104,12 @@ const { t } = useLocale();
   inset-inline-end: 6px;
   max-width: calc(100% - 12px);
   pointer-events: none;
+}
+
+.chat-panel__tokenbar.is-inline {
+  position: static;
+  inset: auto;
+  max-width: none;
 }
 
 .chat-panel__tokenbar-actions {

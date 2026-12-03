@@ -55,6 +55,8 @@ function onInput(event: Event): void {
             'is-token': part.token,
             'is-offer': part.offer,
             'is-candidate': part.candidate,
+            'is-manual': part.manual,
+            'is-ignored': part.ignored,
             'is-auto': part.auto,
           }"
           >{{ part.text }}</span
@@ -142,6 +144,18 @@ function onInput(event: Event): void {
 .chat-panel__marks .is-candidate {
   border-radius: 3px;
   background: var(--token-candidate);
+}
+
+/* Ручная пометка фрагмента (выделение в поле). */
+.chat-panel__marks .is-manual {
+  border-radius: 3px;
+  background: var(--token-manual);
+}
+
+/* Игнор сессии: третий цвет, отправку не блокирует. */
+.chat-panel__marks .is-ignored {
+  border-radius: 3px;
+  background: var(--token-ignored);
 }
 
 .chat-panel__input {
