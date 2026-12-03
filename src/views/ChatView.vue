@@ -1562,12 +1562,17 @@ function onQuickOutside(event: Event): void {
   if ((fieldPick.value || chatPick.value) && !target.closest(".chat-panel__pick")) {
     hideTokenPicks();
   }
+  // Панель имени гасим только тапом мимо композера/плашки выделения.
+  // ⟨ › ⟩, чипы и selection-nav живут внутри формы: иначе перемотка
+  // обнуляла activeHitId (capture pointerdown) и «схлопывала» панель.
   if (
     activeHitId.value &&
+    !target.closest(".chat-panel__composer") &&
     !target.closest(".privacy-composer-chrome") &&
     !target.closest(".token-name-panel") &&
     !target.closest(".privacy-hit-nav") &&
-    !target.closest(".chat-panel__token-row")
+    !target.closest(".chat-panel__token-row") &&
+    !target.closest(".chat-panel__selection")
   ) {
     activeHitId.value = null;
   }

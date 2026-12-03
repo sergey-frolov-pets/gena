@@ -50,7 +50,13 @@ import {
   withoutTokenLiteralHits,
 } from "@/domain/privacy/scan-corpus";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
-import { entriesForSession, type TokenEntry, type TokenInput } from "@/lib/tokens/registry";
+import {
+  entriesForSession,
+  tokenInSession,
+  type TokenEntry,
+  type TokenInput,
+} from "@/lib/tokens/registry";
+import { withDeclensions } from "@/lib/tokens/morph/service";
 import { rememberFormsForSpans, type FormStore } from "@/lib/tokens/forms";
 import { listMessages } from "@/storage/db";
 import { draftKey, readStoredText } from "@/domain/turn/draft";
@@ -205,9 +211,32 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     ];
   }
 
-  /** Уже выданные имена по valueKey (из подсказок текущих хитов). */
+  /**
+   * Записи для reuse имени: сессия + pending + падежи из morph.
+   *
+   * Без pending свежий «имя1»/«Сергей» не виден до привязки сессии.
+   * Без declensions «Сергея» не находит канон «Сергей» → плодится имя5.
+   */
+  function lookupEntries(): TokenEntry[] {
+    const sessionId = deps.activeSessionId();
+    const pending = new Set(deps.pendingSessionTokenIds.value);
+    const visible = deps.tokenEntries.value.filter(
+      (entry) => tokenInSession(entry, sessionId) || pending.has(entry.id),
+    );
+    return withDeclensions(visible);
+  }
+
+  /** Уже выданные имена по valueKey (из подсказок текущих хитов + справочник). */
   function assignedByValue(): Map<string, string> {
     const map = new Map<string, string>();
+    for (const entry of lookupEntries()) {
+      const key = valueKey(entry.value);
+      if (key && !map.has(key)) map.set(key, entry.name);
+      for (const form of entry.variants ?? []) {
+        const formKey = valueKey(form);
+        if (formKey && !map.has(formKey)) map.set(formKey, entry.name);
+      }
+    }
     for (const [id, name] of suggestedByHit.value) {
       const other = hits.value.find((item) => item.id === id);
       if (!other) continue;
@@ -225,7 +254,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     return nameForValue(
       finding.value || deps.draft.value.slice(finding.start, finding.end),
       finding.type,
-      entriesForSession(deps.activeSessionId()),
+      lookupEntries(),
       taken,
       assigned,
     );
@@ -366,6 +395,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   function goNext(): void {
     const idx = nextOpenIndex(hits.value, hits.value.findIndex((h) => h.id === activeHitId.value));
     if (idx < 0) return;
+    // Перемотка всегда держит панель заполненной: selectHit → applyPanelForHit.
     selectHit(hits.value[idx]!.id);
   }
 
@@ -420,7 +450,12 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
         hit.origin === "manual",
     )?.id;
     if (!id) return;
-    const suggest = normalizeTokenName(range.suggestedName ?? "") || autoWordName(takenNames());
+    // То же значение → то же имя (имя1), не autoWordName/словоN.
+    const assigned = assignedByValue();
+    const suggest =
+      normalizeTokenName(range.suggestedName ?? "") ||
+      nameForValue(value, "person", lookupEntries(), takenNames(), assigned) ||
+      autoWordName(takenNames());
     const next = new Map(suggestedByHit.value);
     next.set(id, suggest);
     suggestedByHit.value = next;
@@ -500,7 +535,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
     hits.value = setHitStatus(hits.value, hit.id, "ignored");
     const first = openHits(hits.value)[0];
-    activeHitId.value = first?.id ?? hit.id;
+    if (first) selectHit(first.id);
+    else selectHit(hit.id);
   }
 
   async function restoreActive(): Promise<void> {
@@ -513,7 +549,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     next.delete(hash);
     if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
     hits.value = setHitStatus(hits.value, hit.id, "open");
-    activeHitId.value = hit.id;
+    selectHit(hit.id);
   }
 
   async function createAutoPlan(create: readonly PlannedToken[]): Promise<TokenEntry[] | null> {
@@ -564,20 +600,28 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
           ? [{ start: hit.start, end: hit.end, type: finding.type }]
           : collectExactSpans(text, hit.value);
 
-    const sessionEntries = entriesForSession(deps.activeSessionId());
+    const sessionEntries = lookupEntries();
+    // Имя из чипа могло быть в полном справочнике, но не в узкой сессии —
+    // подмешиваем запись с этим именем, чтобы byName/variants сработали.
+    const byChosenName = deps.tokenEntries.value.filter(
+      (entry) => tokenNameKey(entry.name) === tokenNameKey(trimmed),
+    );
+    const maskEntries = withDeclensions(
+      [...sessionEntries, ...byChosenName.filter((entry) => !sessionEntries.some((s) => s.id === entry.id))],
+    );
     const plan = planCandidateMask(
       text,
       effectiveSpans,
       trimmed,
       candidateTokenType(finding),
-      sessionEntries,
+      maskEntries,
       deps.tokenEntries.value.map((entry) => entry.name),
     );
     if (!plan.hidden) return null;
 
-    const existing = sessionEntries.find(
-      (entry) => tokenNameKey(entry.name) === tokenNameKey(plan.name),
-    );
+    const existing =
+      maskEntries.find((entry) => tokenNameKey(entry.name) === tokenNameKey(plan.name)) ??
+      deps.tokenEntries.value.find((entry) => tokenNameKey(entry.name) === tokenNameKey(plan.name));
     if (existing) {
       const spelling = hit.value.trim();
       const known = [existing.value, ...(existing.variants ?? [])].some(
@@ -704,7 +748,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
         confidence: 1,
       })),
       null,
-      entriesForSession(deps.activeSessionId()),
+      lookupEntries(),
       deps.tokenEntries.value.map((entry) => entry.name),
     );
     if (!plan.hidden) return { text, ok: true };

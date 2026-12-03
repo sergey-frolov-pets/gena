@@ -169,16 +169,23 @@ export function planCandidateMask(
   );
   /**
    * Человек явно выбрал имя существующего токена (чипа диалога): «Сергея»
-   * к «Сергей» — не плодим имя2, а привязываем форму к той же записи.
+   * к «Сергей» / «имя1» — не плодим имя2, а привязываем форму к той же записи.
    */
-  const byName = entries.find(
-    (entry) => tokenNameKey(entry.name) === tokenNameKey(desiredName || ""),
-  );
+  const want = normalizeTokenName(desiredName || "");
+  const byName = want
+    ? entries.find((entry) => tokenNameKey(entry.name) === tokenNameKey(want))
+    : undefined;
   const used = new Set([...taken, ...parseTokens(source).map((token) => token.name)].map(tokenNameKey));
-  let name = normalizeTokenName(byName?.name || sameValue?.name || desiredName || "");
+  let name = normalizeTokenName(byName?.name || sameValue?.name || want || "");
   if (!name) name = first.type ? autoTokenName(first.type, [...used]) : autoWordName([...used]);
-  // Явный выбор существующего имени важнее занятости: форму добавит вызывающий.
-  if (!byName && !sameValue && used.has(tokenNameKey(name))) {
+  /**
+   * Явный выбор имени священен: «имя1» не перенумеровываем в «имя5», даже
+   * если запись не попала в `entries`, а имя уже в `taken`. Создавать дубль
+   * не будем — вызывающий привяжет форму к существующей записи.
+   */
+  const explicitPick = Boolean(want && tokenNameKey(want) === tokenNameKey(name));
+  const nameTaken = used.has(tokenNameKey(name));
+  if (!byName && !sameValue && nameTaken && !explicitPick) {
     const base = name.replace(/\d+$/, "") || name;
     let n = 2;
     while (used.has(tokenNameKey(`${base}${n}`)) && n < 1000) n += 1;
@@ -205,9 +212,10 @@ export function planCandidateMask(
   }
   if (!hidden) return { text: source, create: [], hidden: 0, name };
   pieces.push(source.slice(cursor));
+  const reuse = Boolean(byName || sameValue || (explicitPick && nameTaken));
   return {
     text: pieces.join(""),
-    create: byName || sameValue ? [] : [{ name, value: sample, type }],
+    create: reuse ? [] : [{ name, value: sample, type }],
     hidden,
     name,
   };
