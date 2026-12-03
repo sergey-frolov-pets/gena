@@ -1196,7 +1196,6 @@ const {
   untokenizeActive,
   selectHit,
   prepareSendCheck,
-  hideOpenOutgoing,
   resetCheck: resetPrivacyCheck,
   runCheck,
   collectAutoTokens,
@@ -1267,6 +1266,11 @@ const privacySendStep = ref<1 | 2>(1);
 function cancelPrivacySend(): void {
   privacySendOpen.value = false;
   privacySendStep.value = 1;
+  // Повторный скан уже положил хиты в foundText — активируем первую подсветку.
+  const first = privacyHits.value.find(
+    (hit) => hit.source === "composer" && hit.status === "open",
+  );
+  if (first) selectHit(first.id);
 }
 
 /** Поле живёт в ComposerField: отдаём его DOM-элемент замеру композера. */
@@ -2480,18 +2484,6 @@ async function send(): Promise<void> {
 
 async function sendNow(): Promise<void> {
   if (await gatePrivacySend()) return;
-  await deliverSendNow();
-}
-
-async function onPrivacyHideAndSend(): Promise<void> {
-  const fixed = await hideOpenOutgoing(draft.value);
-  if (!fixed.ok) return;
-  if (fixed.text !== draft.value) {
-    draft.value = fixed.text;
-    await nextTick();
-  }
-  privacySendOpen.value = false;
-  privacySendStep.value = 1;
   await deliverSendNow();
 }
 
@@ -4963,7 +4955,6 @@ function filesOf(message: Message): MessageAttachment[] {
       :count="openHitCount"
       :step="privacySendStep"
       @cancel="cancelPrivacySend"
-      @hide-and-send="() => void onPrivacyHideAndSend()"
       @send-plain="() => void onPrivacySendPlain()"
       @confirm-plain="() => void onPrivacyConfirmPlain()"
     />
