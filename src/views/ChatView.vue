@@ -200,7 +200,7 @@ import PrivacyPeekBar from "@/ui/components/PrivacyPeekBar.vue";
 import PrivacyMarkupBar from "@/ui/components/PrivacyMarkupBar.vue";
 import MarkupSheet from "@/ui/components/MarkupSheet.vue";
 import type { Candidate } from "@/domain/privacy/candidates";
-import { autoWordName, tokenTypeOf } from "@/domain/privacy/autotoken";
+import { autoWordName, tokenTypeOf, valueKey } from "@/domain/privacy/autotoken";
 import type { Finding } from "@/domain/privacy/detect";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
@@ -597,6 +597,22 @@ function onComposerSelect(): void {
   // «Другой»: этот же фрагмент, но имя человек придумает сам.
   const other =
     otherPickRange !== null && otherPickRange.start === start && otherPickRange.end === end;
+  // Выделение мышью по подсветке — диапазон для разметки, а не токен:
+  // человек отмечает несколько слов и скрывает их одним именем.
+  if (privacyAutoOn.value && !other) {
+    const hit = privacyHighlightFindings.value.find(
+      (item) => item.start >= start && item.end <= end,
+    );
+    if (hit) {
+      const raw = draft.value.slice(hit.start, hit.end);
+      const named = privacyCandidates.value.find((item) => item.key === valueKey(raw));
+      openCandidateSpan({ start, end }, named?.name ?? null);
+      clearSelection();
+      finishOccurrences();
+      return;
+    }
+  }
+
   // Выделение ровно подсвеченного блока — то же облачко, что и по клику.
   // После «Другого» облачко не возвращаем: человек уже отказался от этого имени.
   let covered = other ? null : describeFieldPick(draft.value, start, declinedEntries.value);
@@ -1204,6 +1220,7 @@ const {
   pickedName: candidateName,
   pickedIgnored: candidateIgnored,
   openAt: openCandidateAt,
+  openSpan: openCandidateSpan,
   close: closeCandidateCloud,
   applyOther: applyCandidateOther,
   ignorePicked: ignoreCandidate,
@@ -1238,7 +1255,7 @@ const candidateWord = computed(() => {
 
 /** Имя по умолчанию для обычного слова: «слово1» — человек всё равно поправит. */
 const candidateWordName = computed(() =>
-  autoWordName(tokenEntries.value.map((entry) => entry.name)),
+  candidateName.value || autoWordName(tokenEntries.value.map((entry) => entry.name)),
 );
 
 /** Скрыть слово из панели: имя приходит из формы. */
@@ -4446,7 +4463,7 @@ function filesOf(message: Message): MessageAttachment[] {
           :key="`word-${candidateWord.start}`"
           :value="candidateWord.value"
           :name="candidateWordName"
-          word
+          :word="!candidateName"
           @apply="applyCandidateWord"
           @close="closeCandidateCloud"
         />

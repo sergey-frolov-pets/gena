@@ -62,3 +62,57 @@ describe("useCandidateCloud", () => {
     expect(cloud.pickedWord.value).toBeNull();
   });
 });
+
+describe("useCandidateCloud: диапазон", () => {
+  const person: Finding = { start: 0, end: 4, type: "person", value: "Иван", confidence: 1 };
+  const ivan = { key: "иван", name: "Иван1", type: "person" } as never;
+
+  function makeRangeCloud(text = "Иван Петров звонил") {
+    const draft = ref(text);
+    const cloud = useCandidateCloud({
+      draft,
+      composerEl: () => null,
+      enabled: () => true,
+      findings: () => [person],
+      candidates: () => [ivan],
+      taken: () => [],
+      isIgnored: () => false,
+      visibleOffset: (offset) => offset,
+      scroll: () => ({ left: 0, top: 0 }),
+      el: () => null,
+      compact: () => false,
+      apply: vi.fn(),
+      applyWord: vi.fn(),
+      ignore: vi.fn(),
+      restore: vi.fn(),
+    });
+    return { cloud, draft };
+  }
+
+  it("тап по соседнему слову расширяет находку до диапазона и сохраняет имя", () => {
+    const { cloud } = makeRangeCloud();
+    expect(cloud.openAt(2)).toBe(true);
+    expect(cloud.picked.value).toEqual(person);
+    expect(cloud.openAt(7)).toBe(true);
+    expect(cloud.picked.value).toBeNull();
+    expect(cloud.pickedWord.value).toEqual({ start: 0, end: 11 });
+    expect(cloud.pickedName.value).toBe("Иван1");
+  });
+
+  it("открытый диапазон отдаёт наружу весь фрагмент", () => {
+    const { cloud, draft } = makeRangeCloud();
+    cloud.openAt(2);
+    cloud.openAt(7);
+    const span = cloud.pickedWord.value!;
+    expect(draft.value.slice(span.start, span.end)).toBe("Иван Петров");
+  });
+
+  it("тап по далёкому слову начинает новое решение по слову", () => {
+    const { cloud } = makeRangeCloud();
+    cloud.openAt(2);
+    cloud.openAt(14);
+    expect(cloud.picked.value).toBeNull();
+    expect(cloud.pickedWord.value).toEqual({ start: 12, end: 18 });
+    expect(cloud.pickedName.value).toBe("");
+  });
+});

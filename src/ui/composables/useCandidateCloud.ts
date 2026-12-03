@@ -71,13 +71,70 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
     anchor.value = null;
   }
 
+  function spansOverlap(
+    a: { start: number; end: number },
+    b: { start: number; end: number },
+  ): boolean {
+    return a.start < b.end && b.start < a.end;
+  }
+
+  /** Между фрагментами только пробелы и знаки: тап по соседнему — диапазон. */
+  function spansAdjacent(
+    a: { start: number; end: number },
+    b: { start: number; end: number },
+  ): boolean {
+    const gap = a.end <= b.start
+      ? deps.draft.value.slice(a.end, b.start)
+      : deps.draft.value.slice(b.end, a.start);
+    return gap.length <= 3 && !/[\p{L}\p{N}]/u.test(gap);
+  }
+
+  /** Диапазон (слово или несколько соседних) — решение в панели над полем. */
+  function openSpan(
+    span: { start: number; end: number },
+    name: string | null,
+  ): void {
+    picked.value = null;
+    pickedWord.value = span;
+    pickedName.value = name ?? "";
+    pickedIgnored.value = false;
+    anchor.value = null;
+  }
+
+  /** Два соседних куска — один диапазон от левого края до правого. */
+  function joinSpans(
+    a: { start: number; end: number },
+    b: { start: number; end: number },
+    name: string | null,
+  ): void {
+    openSpan({ start: Math.min(a.start, b.start), end: Math.max(a.end, b.end) }, name);
+  }
+
   /** Слово под кареткой: тап по подсвеченному кандидату. */
   function openAt(caret: number): boolean {
     if (!deps.enabled()) return false;
     const finding = candidateAt(deps.findings(), caret) ?? candidateAt(deps.findings(), caret - 1);
+
+    // Решение уже открыто: тап по соседнему слову расширяет его до диапазона.
+    const open = picked.value
+      ? { start: picked.value.start, end: picked.value.end }
+      : pickedWord.value;
+    const word = wordAt(deps.draft.value, caret);
+    if (open && word) {
+      if (spansOverlap(open, word)) return true;
+      if (spansAdjacent(open, word)) {
+        joinSpans(open, word, pickedName.value || null);
+        return true;
+      }
+    }
+
     if (!finding) return openWord(caret);
     const raw = deps.draft.value.slice(finding.start, finding.end);
     const group = deps.candidates().find((item) => item.key === valueKey(raw));
+    if (pickedWord.value && spansAdjacent(pickedWord.value, finding)) {
+      joinSpans(pickedWord.value, finding, group?.name ?? pickedName.value ?? null);
+      return true;
+    }
     pickedWord.value = null;
     picked.value = finding;
     pickedName.value = group?.name ?? "";
@@ -205,6 +262,7 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
     pickedIgnored,
     anchor,
     openAt,
+    openSpan,
     place,
     close,
     applyOther,
