@@ -237,7 +237,8 @@ export interface PanelChipsInput {
 /**
  * Две строки чипов панели имени.
  *
- * `row1` — уникальные непустые `[suggested, ...bases]`;
+ * `row1` — уникальные непустые `[suggested, ...bases]` (основы уже с номером
+ * снаружи, через `suggestBaseNames`);
  * `row2` — токены диалога без тех, что уже в первой строке.
  */
 export function panelChips(input: PanelChipsInput): { row1: string[]; row2: string[] } {
