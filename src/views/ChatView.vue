@@ -1820,19 +1820,21 @@ function onComposerBlur(event: FocusEvent): void {
 }
 
 /**
- * Кнопки нижней панели не забирают фокус у поля ввода.
+ * Кнопки панели (док, подсказки ⟦…⟧, справочник токенов, облачко выбора)
+ * не забирают фокус у поля ввода.
  *
  * На телефоне тап по кнопке сначала уводит фокус из textarea: клавиатура
  * схлопывается, экран прыгает, поле ввода сворачивается — и только потом
- * приходит click. Поэтому отменяем pointerdown/touchstart у кнопок дока,
- * пока фокус в поле: click при этом приходит как обычно, а клавиатура
- * остаётся на месте. Поля и чекбоксы не трогаем — им фокус нужен.
+ * приходит click. Поэтому отменяем pointerdown/touchstart у кнопок, пока
+ * фокус в поле: click при этом приходит как обычно, а клавиатура остаётся
+ * на месте. Ленту и поля не трогаем — тап по ним закрывает ввод осознанно.
  */
-function onDockPress(event: Event): void {
+function onPanelPress(event: Event): void {
   const target = event.target as HTMLElement | null;
   if (!target) return;
-  if (target.closest("input, textarea, select, label, [contenteditable='true']")) return;
-  if (!target.closest("button, a")) return;
+  if (target.closest("input, textarea, select, label, summary, [contenteditable='true']")) return;
+  if (target.closest(".chat-panel__messages")) return;
+  if (!target.closest("button, a, [role='button']")) return;
   const active = document.activeElement as HTMLElement | null;
   if (!active?.closest(".chat-panel__composer")) return;
   blurGuardUntil = Date.now() + 1_500;
@@ -3847,7 +3849,13 @@ function filesOf(message: Message): MessageAttachment[] {
 </script>
 
 <template>
-  <section class="chat-panel" :class="{ 'is-tokens': isTokenSession(activeSession) }" @copy="onChatCopy">
+  <section
+    class="chat-panel"
+    :class="{ 'is-tokens': isTokenSession(activeSession) }"
+    @copy="onChatCopy"
+    @pointerdown.capture="onPanelPress"
+    @touchstart.capture="onPanelPress"
+  >
     <div v-if="isTokenSession(activeSession)" class="chat-panel__watermark" aria-hidden="true">
       <svg v-for="n in 3" :key="n" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="4" y="10" width="16" height="10" rx="2.4" />
@@ -4196,8 +4204,6 @@ function filesOf(message: Message): MessageAttachment[] {
             'is-overlay': compact && composerOpen,
             'is-float': compact && !composerOpen,
           }"
-          @pointerdown="onDockPress"
-          @touchstart="onDockPress"
         >
       <div
         v-if="feedPanel && feedSelection"
