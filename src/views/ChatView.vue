@@ -197,8 +197,10 @@ import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useCandidateCloud } from "@/ui/composables/useCandidateCloud";
 import CandidateCloud from "@/ui/components/CandidateCloud.vue";
 import PrivacyPeekBar from "@/ui/components/PrivacyPeekBar.vue";
+import PrivacyMarkupBar from "@/ui/components/PrivacyMarkupBar.vue";
 import MarkupSheet from "@/ui/components/MarkupSheet.vue";
 import { candidateAt, type Candidate } from "@/domain/privacy/candidates";
+import { tokenTypeOf } from "@/domain/privacy/autotoken";
 import type { Finding } from "@/domain/privacy/detect";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
@@ -1235,6 +1237,27 @@ const {
     void privacyIgnoreForm(draft.value.slice(finding.start, finding.end)),
   restore: (finding) =>
     void privacyRestoreForm(draft.value.slice(finding.start, finding.end)),
+});
+
+/**
+ * Подсказки в полоске разметки: только токены того же типа, что и находка.
+ *
+ * Сумму не предлагаем скрыть под «карта2»: имена разных типов в одном
+ * решении путают, а предложенное имя уже стоит первой кнопкой.
+ */
+const markupChips = computed<string[]>(() => {
+  const current = candidatePicked.value;
+  if (!current) return [];
+  const want = tokenTypeOf(current.type);
+  const names: string[] = [];
+  for (const entry of tokenEntries.value) {
+    if (entry.type !== want) continue;
+    if (entry.name === candidateName.value) continue;
+    if (names.includes(entry.name)) continue;
+    names.push(entry.name);
+    if (names.length >= 3) break;
+  }
+  return names;
 });
 
 /** Тумблер автоподсветки: включили — сразу сканируем, выключили — гасим. */
@@ -4370,13 +4393,24 @@ function filesOf(message: Message): MessageAttachment[] {
           </button>
         </p>
         <PrivacyPeekBar
-          v-if="isTokenSession(activeSession) && privacyAutoOn && (privacyCandidates.length > 0 || privacyHidden)"
+          v-if="isTokenSession(activeSession) && privacyAutoOn && !candidatePicked && (privacyCandidates.length > 0 || privacyHidden)"
           :count="privacyCandidates.length"
           :hidden="privacyHiddenName"
           :hidden-count="privacyHiddenCount"
           @hide-all="hideAllPrivacyNow"
           @markup="privacyMarkupOpen = true"
           @undo="undoPrivacyHideNow"
+        />
+        <PrivacyMarkupBar
+          v-if="candidatePicked"
+          :value="candidatePicked.value"
+          :name="candidateName"
+          :ignored="candidateIgnored"
+          :chips="markupChips"
+          @apply="applyCandidateOther"
+          @ignore="ignoreCandidate"
+          @restore="restoreCandidate"
+          @close="closeCandidateCloud"
         />
         <ComposerTokenBar
           v-if="isTokenSession(activeSession)"
@@ -4462,7 +4496,7 @@ function filesOf(message: Message): MessageAttachment[] {
             />
             <template #popover>
             <CandidateCloud
-              v-if="candidatePicked"
+              v-if="candidatePicked && !compact"
               ref="candidateCloudRef"
               :name="candidateName"
               :ignored="candidateIgnored"
