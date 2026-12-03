@@ -27,6 +27,8 @@ export interface HighlightSegment {
   ignored?: boolean;
   /** Токен создан автоскрытием (`source: "auto"`), а не человеком. */
   auto?: boolean;
+  /** Общий токен (виден во всех диалогах) — свой цвет подсветки. */
+  shared?: boolean;
 }
 
 /** Кусок «значение в тексте»: справочник (`offer`) или находка щита (`candidate`). */
@@ -54,6 +56,8 @@ export interface MarkSpan {
  *
  * `isAuto` отвечает, создан ли токен автоскрытием: такие подсвечиваем другим
  * цветом, чтобы человек видел, что защиту поставила программа, а не он.
+ * `isShared` — общий токен: ещё один цвет, чтобы общие отличались от
+ * привязанных к диалогу.
  */
 export function highlightSegments(
   tokenText: string,
@@ -61,6 +65,7 @@ export function highlightSegments(
   restore: (text: string, name: string, index: number) => string,
   marks: readonly MarkSpan[] = [],
   isAuto?: (name: string) => boolean,
+  isShared?: (name: string) => boolean,
 ): HighlightSegment[] {
   const source = String(tokenText ?? "");
   const tokens = tokenSpans(source);
@@ -124,7 +129,13 @@ export function highlightSegments(
       const text = showValues ? String(restore(raw, name, index) ?? "") : raw;
       if (text) {
         const auto = isAuto ? isAuto(name) === true : false;
-        segments.push(auto ? { text, token: true, auto: true } : { text, token: true });
+        const shared = isShared ? isShared(name) === true : false;
+        segments.push({
+          text,
+          token: true,
+          ...(auto ? { auto: true } : {}),
+          ...(shared ? { shared: true } : {}),
+        });
       }
     }
     last = span.end;
@@ -160,6 +171,7 @@ export function markChatHtml(
   restore: (raw: string, name: string, index: number) => string,
   spans: readonly MarkSpan[] = [],
   isAuto?: (name: string) => boolean,
+  isShared?: (name: string) => boolean,
 ): string {
   const source = String(tokenText ?? "");
   const tokens = tokenSpans(source);
@@ -207,6 +219,7 @@ export function markChatHtml(
     }
     const classes = [span.token ? "md-token" : span.candidate ? "md-candidate" : "md-offer"];
     if (span.token && isAuto && isAuto(span.name) === true) classes.push("is-auto");
+    if (span.token && isShared && isShared(span.name) === true) classes.push("is-shared");
     if (span.candidate && span.manual) classes.push("is-manual");
     if (span.candidate && span.ignored) classes.push("is-ignored");
     const name = escapeChat(span.name);

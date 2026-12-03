@@ -39,6 +39,7 @@ export interface TokenHighlightDeps {
   tokenEntryByName: (name: string) => TokenEntry | undefined;
   dialogTokenLookup: (name: string) => string | undefined;
   isAutoToken: (name: string) => boolean;
+  isSharedToken: (name: string) => boolean;
 }
 
 export function useTokenHighlight(deps: TokenHighlightDeps) {
@@ -62,6 +63,7 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
       },
       offers,
       deps.isAutoToken,
+      deps.isSharedToken,
     );
   }
 
@@ -172,6 +174,7 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
             formAt(tokenForms, name, index) ?? restoreValuesWithCase(raw, deps.dialogTokenLookup),
           markSpans.value,
           deps.isAutoToken,
+          deps.isSharedToken,
         )
       : [];
   });

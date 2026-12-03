@@ -153,6 +153,8 @@ const en = {
   "tokens.sheet.moveConfirm": "Move",
   "tokens.sheet.moveSharedQuestion": "Move {count} matches to the shared collection?",
   "tokens.sheet.moveDialogQuestion": "Move {count} matches to «{title}»?",
+  "tokens.sheet.tabDialog": "This dialog",
+  "tokens.sheet.tabShared": "Shared",
   "tokens.dict.title": "Morphology dictionary",
   "tokens.dict.intro":
     "Case forms of values come from a dictionary: it is downloaded once and then works offline. The agent still receives tokens only.",
@@ -310,6 +312,8 @@ const ru = {
   "tokens.sheet.moveConfirm": "Перенести",
   "tokens.sheet.moveSharedQuestion": "Перенести соответствий: {count} в общую коллекцию?",
   "tokens.sheet.moveDialogQuestion": "Перенести соответствий: {count} в «{title}»?",
+  "tokens.sheet.tabDialog": "Этот диалог",
+  "tokens.sheet.tabShared": "Общие",
   "tokens.dict.title": "Морфологический словарь",
   "tokens.dict.intro":
     "Падежные формы значений строятся по словарю: он скачивается один раз и дальше работает без сети. Агент по-прежнему видит только токены.",
@@ -443,6 +447,8 @@ const de = {
   "tokens.sheet.moveConfirm": "Verschieben",
   "tokens.sheet.moveSharedQuestion": "{count} Zuordnungen in die gemeinsame Sammlung verschieben?",
   "tokens.sheet.moveDialogQuestion": "{count} Zuordnungen nach «{title}» verschieben?",
+  "tokens.sheet.tabDialog": "Dieser Dialog",
+  "tokens.sheet.tabShared": "Gemeinsam",
   "tokens.dict.title": "Morphologisches Wörterbuch",
   "tokens.dict.intro":
     "Fallformen der Werte entstehen aus einem Wörterbuch: einmal laden, danach offline. Der Agent sieht weiterhin nur Token.",
@@ -603,6 +609,8 @@ const es = {
   "tokens.sheet.moveConfirm": "Mover",
   "tokens.sheet.moveSharedQuestion": "¿Mover {count} coincidencias a la colección compartida?",
   "tokens.sheet.moveDialogQuestion": "¿Mover {count} coincidencias a «{title}»?",
+  "tokens.sheet.tabDialog": "Este diálogo",
+  "tokens.sheet.tabShared": "Comunes",
   "tokens.dict.title": "Diccionario morfológico",
   "tokens.dict.intro":
     "Las formas de caso de los valores se construyen con un diccionario: se descarga una vez y luego funciona sin conexión. El agente sigue viendo solo tokens.",
@@ -765,6 +773,8 @@ const pt = {
   "tokens.sheet.moveConfirm": "Mover",
   "tokens.sheet.moveSharedQuestion": "Mover {count} correspondências para a coleção compartilhada?",
   "tokens.sheet.moveDialogQuestion": "Mover {count} correspondências para «{title}»?",
+  "tokens.sheet.tabDialog": "Este diálogo",
+  "tokens.sheet.tabShared": "Comuns",
   "tokens.dict.title": "Dicionário morfológico",
   "tokens.dict.intro":
     "As formas de caso dos valores vêm de um dicionário: descarrega-se uma vez e depois funciona offline. O agente continua a ver apenas tokens.",
@@ -925,6 +935,8 @@ const zh = {
   "tokens.sheet.moveConfirm": "移动",
   "tokens.sheet.moveSharedQuestion": "将 {count} 条对应移到共用集合？",
   "tokens.sheet.moveDialogQuestion": "将 {count} 条对应移到「{title}」？",
+  "tokens.sheet.tabDialog": "本对话",
+  "tokens.sheet.tabShared": "通用",
   "tokens.dict.title": "形态词典",
   "tokens.dict.intro": "值的格形式由词典生成：下载一次，之后离线可用。代理仍然只会看到令牌。",
   "tokens.dict.missing": "词典尚未下载——只使用手动填写的写法。",
@@ -1079,6 +1091,8 @@ const ja = {
   "tokens.sheet.moveConfirm": "移動",
   "tokens.sheet.moveSharedQuestion": "{count} 件の対応を共有コレクションへ移しますか？",
   "tokens.sheet.moveDialogQuestion": "{count} 件の対応を「{title}」へ移しますか？",
+  "tokens.sheet.tabDialog": "この対話",
+  "tokens.sheet.tabShared": "共通",
   "tokens.dict.title": "形態辞書",
   "tokens.dict.intro":
     "値の格変化は辞書から作られます。一度ダウンロードすればオフラインで使えます。エージェントが見るのは引き続きトークンだけです。",
@@ -1236,6 +1250,8 @@ const hi = {
   "tokens.sheet.moveConfirm": "स्थानांतरित करें",
   "tokens.sheet.moveSharedQuestion": "{count} मिलान साझा संग्रह में ले जाएँ?",
   "tokens.sheet.moveDialogQuestion": "{count} मिलान «{title}» में ले जाएँ?",
+  "tokens.sheet.tabDialog": "यह संवाद",
+  "tokens.sheet.tabShared": "साझा",
   "tokens.dict.title": "रूपात्मक शब्दकोश",
   "tokens.dict.intro":
     "मानों के कारक रूप शब्दकोश से बनते हैं: एक बार डाउनलोड करें, फिर ऑफ़लाइन काम करता है। एजेंट को अब भी केवल टोकन दिखते हैं।",
@@ -1395,6 +1411,8 @@ const ar = {
   "tokens.sheet.moveConfirm": "نقل",
   "tokens.sheet.moveSharedQuestion": "نقل {count} مطابقات إلى المجموعة المشتركة؟",
   "tokens.sheet.moveDialogQuestion": "نقل {count} مطابقات إلى «{title}»؟",
+  "tokens.sheet.tabDialog": "هذا الحوار",
+  "tokens.sheet.tabShared": "مشتركة",
   "tokens.dict.title": "القاموس الصرفي",
   "tokens.dict.intro":
     "تُبنى صيغ الحالات للمقادير من قاموس: يُنزَّل مرة واحدة ثم يعمل دون اتصال. الوكيل لا يرى إلا الرموز.",

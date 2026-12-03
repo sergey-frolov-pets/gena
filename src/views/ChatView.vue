@@ -392,6 +392,7 @@ const {
   sessionEntries,
   visibleTokenNames,
   isAutoToken,
+  isSharedToken,
   dialogTokenLookup,
   dialogTokenLinks,
   commitDialogName,
@@ -713,6 +714,7 @@ const {
   tokenEntryByName,
   dialogTokenLookup,
   isAutoToken,
+  isSharedToken,
 });
 
 
