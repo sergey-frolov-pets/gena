@@ -1819,6 +1819,26 @@ function onComposerBlur(event: FocusEvent): void {
   }, 150);
 }
 
+/**
+ * Кнопки нижней панели не забирают фокус у поля ввода.
+ *
+ * На телефоне тап по кнопке сначала уводит фокус из textarea: клавиатура
+ * схлопывается, экран прыгает, поле ввода сворачивается — и только потом
+ * приходит click. Поэтому отменяем pointerdown/touchstart у кнопок дока,
+ * пока фокус в поле: click при этом приходит как обычно, а клавиатура
+ * остаётся на месте. Поля и чекбоксы не трогаем — им фокус нужен.
+ */
+function onDockPress(event: Event): void {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+  if (target.closest("input, textarea, select, label, [contenteditable='true']")) return;
+  if (!target.closest("button, a")) return;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active?.closest(".chat-panel__composer")) return;
+  blurGuardUntil = Date.now() + 1_500;
+  if (event.cancelable) event.preventDefault();
+}
+
 /* ── Сеть и стабильность ──────────────────────────────────────────────── */
 
 const { online } = useConnection({
@@ -4176,6 +4196,8 @@ function filesOf(message: Message): MessageAttachment[] {
             'is-overlay': compact && composerOpen,
             'is-float': compact && !composerOpen,
           }"
+          @pointerdown="onDockPress"
+          @touchstart="onDockPress"
         >
       <div
         v-if="feedPanel && feedSelection"
