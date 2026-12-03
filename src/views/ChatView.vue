@@ -1839,7 +1839,10 @@ function onPanelPress(event: Event): void {
   if (target.closest(".chat-panel__messages")) return;
   if (!target.closest("button, a, [role='button']")) return;
   const active = document.activeElement as HTMLElement | null;
-  if (!active?.closest(".chat-panel__composer")) return;
+  // Панель ввода и лист токенов: в обоих есть своё поле, и потеря фокуса
+  // означает схлопнутую клавиатуру. Переключатель «скрыть/показать» живёт
+  // в обоих местах, поэтому закрываем оба случая.
+  if (!active?.closest(".chat-panel__composer, .token-sheet")) return;
   blurGuardUntil = Date.now() + 1_500;
   if (event.cancelable) event.preventDefault();
 }
