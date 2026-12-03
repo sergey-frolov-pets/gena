@@ -23,6 +23,7 @@ import {
 } from "@/domain/privacy/session-findings";
 import {
   autoTokenName,
+  autoWordName,
   planAutoTokens,
   valueKey,
   type PlannedToken,
@@ -33,6 +34,7 @@ import {
   planCandidateMask,
 } from "@/domain/privacy/candidates";
 import { gcAutoTokens } from "@/domain/privacy/gc";
+import { formatToken, normalizeTokenName, parseTokens } from "@/domain/token/format";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { loadNameBases } from "@/domain/token/name-bases";
@@ -40,6 +42,28 @@ import { entriesForSession, type TokenEntry } from "@/lib/tokens/registry";
 import { listMessages } from "@/storage/db";
 import { draftKey, readStoredText } from "@/domain/turn/draft";
 import type { Session } from "@/domain/session";
+
+/** Фрагмент — ровно один канонический токен `⟦имя⟧`. */
+function soleTokenName(raw: string): string | null {
+  const text = String(raw ?? "");
+  const tokens = parseTokens(text);
+  if (tokens.length !== 1) return null;
+  const only = tokens[0]!;
+  if (only.start !== 0 || only.end !== text.length) return null;
+  const name = normalizeTokenName(only.name);
+  return name || null;
+}
+
+/** Имя для панели: без скобок токена и без подстановки сырого значения. */
+function cleanSuggestName(raw: string, fallback: string): string {
+  const fromBrackets = soleTokenName(raw);
+  if (fromBrackets) return fromBrackets;
+  const normalized = normalizeTokenName(raw);
+  if (normalized && normalized !== raw.trim()) return normalized;
+  // Сырое «100 рублей» именем не бывает — берём нейтральный fallback.
+  if (!normalized || /\s/.test(normalized) || /^\d/.test(normalized)) return fallback;
+  return normalized;
+}
 
 export interface PrivacyGuardDeps {
   t: TranslateFn;
@@ -72,6 +96,12 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   const foundText = ref("");
   const activeHitId = ref<string | null>(null);
   const panelName = ref("");
+  /** Подпись фрагмента в панели (видимое значение, не `⟦имя⟧`). */
+  const panelValue = ref("");
+  /** Активный фрагмент — уже токен: панель предлагает снять токенизацию. */
+  const panelTokenized = ref(false);
+  /** id хита → предложенное чистое имя (без скобок и без сырого value). */
+  const suggestedByHit = ref<Map<string, string>>(new Map());
   const modelDown = ref(false);
   let scanSeq = 0;
 
@@ -122,10 +152,14 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
 
   const chips = computed(() => {
     const hit = activeHit.value;
+    const suggested =
+      (hit && suggestedByHit.value.get(hit.id)) ||
+      cleanSuggestName(panelName.value, "") ||
+      undefined;
     const dialogNames = entriesForSession(deps.activeSessionId()).map((entry) => entry.name);
     return panelChips({
-      suggestedName: hit && hit.status !== "ignored" ? panelName.value || hit.value : panelName.value,
-      nameBases: loadNameBases().map((base) => base),
+      suggestedName: panelTokenized.value ? undefined : suggested,
+      nameBases: loadNameBases(),
       dialogTokenNames: dialogNames,
     });
   });
@@ -148,11 +182,53 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     return autoTokenName(finding.type, taken);
   }
 
+  function takenNames(): string[] {
+    return [
+      ...deps.tokenEntries.value.map((entry) => entry.name),
+      ...suggestedByHit.value.values(),
+    ];
+  }
+
+  function applyPanelForHit(hit: FindingHit, displayValue?: string): void {
+    panelTokenized.value = false;
+    panelValue.value = displayValue?.trim() || hit.value;
+    const known = suggestedByHit.value.get(hit.id);
+    if (known) {
+      panelName.value = known;
+      return;
+    }
+    if (hit.type) {
+      const name = suggestNameFor(
+        {
+          type: hit.type,
+          start: hit.start,
+          end: hit.end,
+          value: hit.value,
+          confidence: 1,
+        },
+        takenNames(),
+      );
+      const next = new Map(suggestedByHit.value);
+      next.set(hit.id, name);
+      suggestedByHit.value = next;
+      panelName.value = name;
+      return;
+    }
+    const name = autoWordName(takenNames());
+    const next = new Map(suggestedByHit.value);
+    next.set(hit.id, name);
+    suggestedByHit.value = next;
+    panelName.value = name;
+  }
+
   async function runCheck(): Promise<void> {
     if (!deps.isTokenSession()) {
       hits.value = [];
       foundText.value = "";
       activeHitId.value = null;
+      panelName.value = "";
+      panelValue.value = "";
+      panelTokenized.value = false;
       return;
     }
     const seq = ++scanSeq;
@@ -167,8 +243,9 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     }
 
     const nextHits: FindingHit[] = [];
+    const nextSuggested = new Map<string, string>();
     let anyModelDown = false;
-    const taken = deps.tokenEntries.value.map((entry) => entry.name);
+    const taken = [...deps.tokenEntries.value.map((entry) => entry.name)];
 
     for (const item of texts) {
       if (!item.text.trim()) continue;
@@ -182,13 +259,13 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
         await indexForm(raw);
       }
       if (seq !== scanSeq) return;
+      // Сырой токен `⟦…⟧` в тексте — не кандидат на новое имя.
       const built = buildHitsFromFindings(item.text, outcome.findings, {
         source: item.source,
         messageId: item.messageId,
         isIgnored,
         origin: "auto",
-      });
-      // Предложенное имя — из типа (PII/локальный autoTokenName).
+      }).filter((hit) => !soleTokenName(hit.value) && !parseTokens(hit.value).some((token) => token.raw === hit.value));
       for (const hit of built) {
         if (hit.status === "open" && hit.type) {
           const finding = outcome.findings.find(
@@ -197,7 +274,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
           if (finding) {
             const name = suggestNameFor(finding, taken);
             taken.push(name);
-            if (!panelName.value && item.source === "composer") panelName.value = name;
+            nextSuggested.set(hit.id, name);
           }
         }
       }
@@ -207,16 +284,15 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     if (seq !== scanSeq) return;
     modelDown.value = anyModelDown;
     hits.value = nextHits;
+    suggestedByHit.value = nextSuggested;
     foundText.value = draft;
     const firstOpen = openHits(nextHits)[0];
     activeHitId.value = firstOpen?.id ?? null;
-    if (firstOpen) {
-      const finding = { type: firstOpen.type ?? "person", start: firstOpen.start, end: firstOpen.end, value: firstOpen.value, confidence: 1 };
-      panelName.value = firstOpen.type
-        ? suggestNameFor(finding as Finding, deps.tokenEntries.value.map((e) => e.name))
-        : firstOpen.value.slice(0, 24);
-    } else {
+    if (firstOpen) applyPanelForHit(firstOpen);
+    else {
       panelName.value = "";
+      panelValue.value = "";
+      panelTokenized.value = false;
     }
   }
 
@@ -226,29 +302,21 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     foundText.value = "";
     activeHitId.value = null;
     panelName.value = "";
+    panelValue.value = "";
+    panelTokenized.value = false;
+    suggestedByHit.value = new Map();
   }
 
-  function selectHit(id: string | null): void {
+  function selectHit(id: string | null, displayValue?: string): void {
     activeHitId.value = id;
     const hit = hits.value.find((item) => item.id === id);
     if (!hit) {
       panelName.value = "";
+      panelValue.value = "";
+      panelTokenized.value = false;
       return;
     }
-    if (hit.status === "open" && hit.type) {
-      panelName.value = suggestNameFor(
-        {
-          type: hit.type,
-          start: hit.start,
-          end: hit.end,
-          value: hit.value,
-          confidence: 1,
-        },
-        deps.tokenEntries.value.map((entry) => entry.name),
-      );
-    } else {
-      panelName.value = hit.value.slice(0, 40);
-    }
+    applyPanelForHit(hit, displayValue);
   }
 
   function goNext(): void {
@@ -263,10 +331,35 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     selectHit(hits.value[idx]!.id);
   }
 
-  function pickManual(range: { start: number; end: number; text: string }): void {
+  /**
+   * Ручное выделение в композере.
+   *
+   * `displayValue` — что человек видит (режим значений): в панели показываем
+   * его, а не `⟦имя⟧` из черновика. Если выделение — ровно токен, панель
+   * переключается на «Отменить токенизацию».
+   */
+  function pickManual(range: {
+    start: number;
+    end: number;
+    text: string;
+    displayValue?: string;
+    /** Уже известное имя из справочника — не подставлять «словоN». */
+    suggestedName?: string;
+  }): void {
     const text = deps.draft.value;
     if (range.end <= range.start) return;
-    const value = range.text || text.slice(range.start, range.end);
+    const raw = range.text || text.slice(range.start, range.end);
+    const tokenName = soleTokenName(raw);
+    if (tokenName) {
+      pickTokenized({
+        start: range.start,
+        end: range.end,
+        name: tokenName,
+        displayValue: range.displayValue || tokenName,
+      });
+      return;
+    }
+    const value = raw;
     hits.value = mergeManualHit(hits.value, {
       source: "composer",
       start: range.start,
@@ -274,6 +367,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       value,
     });
     foundText.value = text;
+    panelTokenized.value = false;
     const id = hits.value.find(
       (hit) =>
         hit.source === "composer" &&
@@ -281,7 +375,74 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
         hit.end === range.end &&
         hit.origin === "manual",
     )?.id;
-    if (id) selectHit(id);
+    if (!id) return;
+    const suggest = normalizeTokenName(range.suggestedName ?? "") || autoWordName(takenNames());
+    const next = new Map(suggestedByHit.value);
+    next.set(id, suggest);
+    suggestedByHit.value = next;
+    selectHit(id, range.displayValue || value);
+  }
+
+  /** Выделен уже стоящий токен — панель предлагает снять токенизацию. */
+  function pickTokenized(range: {
+    start: number;
+    end: number;
+    name: string;
+    displayValue?: string;
+  }): void {
+    const name = normalizeTokenName(range.name);
+    if (!name) return;
+    const value = formatToken(name);
+    hits.value = mergeManualHit(hits.value, {
+      source: "composer",
+      start: range.start,
+      end: range.end,
+      value,
+    });
+    const hit = hits.value.find(
+      (item) =>
+        item.source === "composer" && item.start === range.start && item.end === range.end,
+    );
+    // Токен не «open-находка»: не блокирует send и не входит в ⟨N⟩.
+    if (hit) hits.value = setHitStatus(hits.value, hit.id, "tokenized");
+    foundText.value = deps.draft.value;
+    activeHitId.value = hit?.id ?? null;
+    panelTokenized.value = true;
+    panelName.value = name;
+    panelValue.value = range.displayValue?.trim() || name;
+  }
+
+  /** Вернуть значение вместо `⟦имя⟧` в композере. */
+  function untokenizeActive(): boolean {
+    const hit = activeHit.value;
+    if (!hit || hit.source !== "composer") return false;
+    const name = soleTokenName(hit.value) || normalizeTokenName(panelName.value);
+    if (!name) return false;
+    const text = deps.draft.value;
+    const token = formatToken(name);
+    if (hit.end <= hit.start || text.slice(hit.start, hit.end) !== token) {
+      // Диапазон устарел — ищем первое вхождение.
+      const at = text.indexOf(token);
+      if (at < 0) return false;
+      const entry = deps.tokenEntries.value.find(
+        (item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+      );
+      const restored = panelValue.value.trim() || entry?.value || name;
+      applyHiddenText(text.slice(0, at) + restored + text.slice(at + token.length));
+    } else {
+      const entry = deps.tokenEntries.value.find(
+        (item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+      );
+      const restored = panelValue.value.trim() || entry?.value || name;
+      applyHiddenText(text.slice(0, hit.start) + restored + text.slice(hit.end));
+    }
+    if (hit.id) hits.value = hits.value.filter((item) => item.id !== hit.id);
+    activeHitId.value = null;
+    panelTokenized.value = false;
+    panelName.value = "";
+    panelValue.value = "";
+    foundText.value = deps.draft.value;
+    return true;
   }
 
   async function ignoreActive(): Promise<void> {
@@ -327,9 +488,10 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   async function confirmActive(name: string, scope: "all" | "one" = "all"): Promise<HideResult | null> {
     const hit = activeHit.value;
     if (!hit || hit.source !== "composer") return null;
+    if (panelTokenized.value) return null;
     const text = deps.draft.value;
     if (foundText.value !== text) return null;
-    const trimmed = name.trim();
+    const trimmed = cleanSuggestName(name, normalizeTokenName(name));
     if (!trimmed) return null;
 
     const finding = {
@@ -487,6 +649,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     activeOpenIndex,
     activeHitId,
     panelName,
+    panelValue,
+    panelTokenized,
     chips,
     candidates,
     isIgnored,
@@ -496,6 +660,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     goNext,
     goPrev,
     pickManual,
+    pickTokenized,
+    untokenizeActive,
     ignoreActive,
     restoreActive,
     confirmActive,
