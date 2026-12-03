@@ -70,7 +70,6 @@ import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
 import ComposerPanel from "@/ui/components/ComposerPanel.vue";
-import ComposerTokenBar from "@/ui/components/ComposerTokenBar.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -197,8 +196,7 @@ import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
 import { useSelectionToken } from "@/views/chat/useSelectionToken";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
-import TokenNamePanel from "@/ui/components/TokenNamePanel.vue";
-import PrivacyHitNav from "@/ui/components/PrivacyHitNav.vue";
+import PrivacyComposerChrome from "@/ui/components/PrivacyComposerChrome.vue";
 import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
 import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { useAttachments } from "@/views/chat/useAttachments";
@@ -4433,40 +4431,33 @@ function filesOf(message: Message): MessageAttachment[] {
             {{ t("chat.cancel") }}
           </button>
         </p>
-        <TokenNamePanel
+        <PrivacyComposerChrome
           v-if="tokenSessionNow"
-          :active="!!activeHit || panelTokenized"
-          :value="panelValue || activeHit?.value || ''"
-          :name="panelName"
+          :panel-active="!!activeHit || panelTokenized"
+          :panel-value="panelValue || activeHit?.value || ''"
+          :panel-name="panelName"
           :row1="privacyChips.row1"
           :row2="privacyChips.row2"
           :hints="privacyNameHints"
           :ignored="activeHit?.status === 'ignored'"
           :tokenized="panelTokenized"
-          @update:name="panelName = $event"
+          :open-hit-count="openHitCount"
+          :active-open-index="activeOpenIndex"
+          :pick-open="tokenPickOpen"
+          :view-values="viewValues"
+          @update:panel-name="panelName = $event"
           @confirm="(n) => void confirmActive(n)"
           @ignore="() => void ignoreActive()"
           @restore="() => void restoreActive()"
           @untokenize="() => untokenizeActive()"
           @close="selectHit(null)"
+          @prev="goPrev"
+          @next="goNext"
+          @dictionary="openDictionary"
+          @toggle-pick="toggleTokenPick"
+          @toggle-values="viewValues = !viewValues"
+          @exit="leaveTokenMode"
         />
-        <div v-if="isTokenSession(activeSession)" class="chat-panel__token-row">
-          <PrivacyHitNav
-            :count="openHitCount"
-            :index="activeOpenIndex"
-            @prev="goPrev"
-            @next="goNext"
-          />
-          <ComposerTokenBar
-            :inline="true"
-            :pick-open="tokenPickOpen"
-            :view-values="viewValues"
-            @dictionary="openDictionary"
-            @toggle-pick="toggleTokenPick"
-            @toggle-values="viewValues = !viewValues"
-            @exit="leaveTokenMode"
-          />
-        </div>
         <AttachmentTray
           :images="pendingImages"
           :docs="pendingDocs"

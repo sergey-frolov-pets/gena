@@ -3,7 +3,8 @@
  * Навигация по открытым находкам ПД: ‹ N › слева у tokenbar.
  *
  * Сама ничего не считает — count/index приходят снаружи, клики уходят
- * событиями prev/next. При count = 0 не рендерится.
+ * событиями prev/next. При count = 0 остаётся невидимый слот той же
+ * высоты, чтобы ряд tokenbar не прыгал при появлении первой находки.
  */
 import { useLocale } from "@/i18n";
 
@@ -30,34 +31,41 @@ function keepFocus(event: PointerEvent): void {
 
 <template>
   <div
-    v-if="props.count > 0"
     class="privacy-hit-nav"
+    :class="{ 'is-empty': props.count <= 0 }"
     role="group"
-    :aria-label="t('chat.privacy.navCount', { current: Math.max(props.index, 0) + 1, count: props.count })"
+    :aria-hidden="props.count <= 0"
+    :aria-label="
+      props.count > 0
+        ? t('chat.privacy.navCount', { current: Math.max(props.index, 0) + 1, count: props.count })
+        : undefined
+    "
     @pointerdown="keepFocus"
   >
-    <button
-      type="button"
-      class="privacy-hit-nav__btn"
-      :aria-label="t('chat.privacy.navPrev')"
-      @click="emit('prev')"
-    >
-      ‹
-    </button>
-    <span
-      class="privacy-hit-nav__count"
-      :aria-label="t('chat.privacy.navCount', { current: Math.max(props.index, 0) + 1, count: props.count })"
-    >
-      {{ props.count }}
-    </span>
-    <button
-      type="button"
-      class="privacy-hit-nav__btn"
-      :aria-label="t('chat.privacy.navNext')"
-      @click="emit('next')"
-    >
-      ›
-    </button>
+    <template v-if="props.count > 0">
+      <button
+        type="button"
+        class="privacy-hit-nav__btn"
+        :aria-label="t('chat.privacy.navPrev')"
+        @click="emit('prev')"
+      >
+        ‹
+      </button>
+      <span
+        class="privacy-hit-nav__count"
+        :aria-label="t('chat.privacy.navCount', { current: Math.max(props.index, 0) + 1, count: props.count })"
+      >
+        {{ props.count }}
+      </span>
+      <button
+        type="button"
+        class="privacy-hit-nav__btn"
+        :aria-label="t('chat.privacy.navNext')"
+        @click="emit('next')"
+      >
+        ›
+      </button>
+    </template>
   </div>
 </template>
 
@@ -73,6 +81,18 @@ function keepFocus(event: PointerEvent): void {
   border-radius: 999px;
   box-sizing: border-box;
   background: var(--panel);
+}
+
+/* Пустой слот: высота ряда та же, ширины почти нет — tokenbar не едет. */
+.privacy-hit-nav.is-empty {
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
 }
 
 .privacy-hit-nav__btn {

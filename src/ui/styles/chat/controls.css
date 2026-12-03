@@ -1,4 +1,5 @@
-/* Ряд ⟨N⟩ + кнопки токенов над полем: absolute, чтобы лента шла под ними. */
+/* Ряд ⟨N⟩ + кнопки токенов над полем: absolute, чтобы лента шла под ними.
+   Фиксированная высота — появление ⟨N⟩ не двигает соседние кнопки. */
 .chat-panel__token-row {
   position: absolute;
   z-index: 6;
@@ -8,6 +9,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  height: 40px;
   max-width: calc(100% - 12px);
   pointer-events: none;
 }

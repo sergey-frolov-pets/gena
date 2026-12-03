@@ -2,11 +2,13 @@
 /**
  * Постоянная оболочка панели имени токена над композером.
  *
- * В token-mode всегда в DOM с фиксированной min-height, чтобы лента не
- * прыгала. Содержимое — только при active: поле имени, confirm/ignore и
- * две полоски чипов. Действия уходят событиями наружу.
+ * В token-mode всегда в DOM. Высота оболочки фиксирована под три ряда
+ * (значение/форма + две полоски чипов), поэтому появление чипов и кнопок
+ * не двигает ленту. Содержимое — только при active; пустые ряды держат
+ * место. Действия уходят событиями наружу.
  */
 import { useLocale } from "@/i18n";
+import { TOKEN_NAME_PANEL_HEIGHT_PX } from "./token-name-panel";
 
 const props = defineProps<{
   /** Есть активный фрагмент — показываем контролы внутри оболочки. */
@@ -63,12 +65,14 @@ function pickChip(chip: string): void {
 <template>
   <div
     class="token-name-panel"
+    :class="{ 'is-active': props.active }"
+    :style="{ height: `${TOKEN_NAME_PANEL_HEIGHT_PX}px` }"
     role="group"
     :aria-label="t('chat.privacy.tokenName')"
     @pointerdown="keepFocus"
   >
-    <template v-if="props.active">
-      <div class="token-name-panel__row">
+    <div class="token-name-panel__row" :aria-hidden="!props.active">
+      <template v-if="props.active">
         <span v-if="props.value" class="token-name-panel__value" :title="props.value">
           {{ props.value }}
         </span>
@@ -140,9 +144,15 @@ function pickChip(chip: string): void {
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-      </div>
+      </template>
+    </div>
 
-      <div v-if="!props.tokenized && props.row1.length" class="token-name-panel__strip">
+    <div
+      class="token-name-panel__strip"
+      :class="{ 'is-empty': !props.active || props.tokenized || props.row1.length === 0 }"
+      :aria-hidden="!props.active || props.tokenized || props.row1.length === 0"
+    >
+      <template v-if="props.active && !props.tokenized">
         <button
           v-for="chip in props.row1"
           :key="`r1:${chip}`"
@@ -153,9 +163,15 @@ function pickChip(chip: string): void {
         >
           {{ chip }}
         </button>
-      </div>
+      </template>
+    </div>
 
-      <div v-if="!props.tokenized && props.row2.length" class="token-name-panel__strip">
+    <div
+      class="token-name-panel__strip"
+      :class="{ 'is-empty': !props.active || props.tokenized || props.row2.length === 0 }"
+      :aria-hidden="!props.active || props.tokenized || props.row2.length === 0"
+    >
+      <template v-if="props.active && !props.tokenized">
         <button
           v-for="chip in props.row2"
           :key="`r2:${chip}`"
@@ -166,25 +182,33 @@ function pickChip(chip: string): void {
         >
           {{ chip }}
         </button>
-      </div>
-    </template>
+      </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .token-name-panel {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
+  /* Три ряда фиксированной высоты: форма + две полоски чипов.
+     Чипы появляются внутри уже занятого места — лента не скачет. */
+  display: grid;
+  grid-template-rows: 34px 34px 34px;
+  align-content: start;
   gap: 4px;
   box-sizing: border-box;
-  min-height: 76px;
+  /* height — инлайн из TOKEN_NAME_PANEL_HEIGHT_PX */
   max-width: 100%;
   margin: 0 0 6px;
   padding: 4px 6px 4px 10px;
   border: 1px solid rgba(59, 130, 246, 0.45);
   border-radius: 10px;
   background: rgba(59, 130, 246, 0.1);
+  overflow: hidden;
+}
+
+.token-name-panel:not(.is-active) {
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--panel-2) 70%, transparent);
 }
 
 .token-name-panel__row {
@@ -192,6 +216,8 @@ function pickChip(chip: string): void {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  min-height: 34px;
+  height: 34px;
 }
 
 .token-name-panel__value {
@@ -232,6 +258,7 @@ function pickChip(chip: string): void {
 .token-name-panel__input {
   width: 100%;
   box-sizing: border-box;
+  height: 34px;
   min-height: 34px;
   padding: 4px 8px;
   border: 1px solid var(--accent);
@@ -290,10 +317,17 @@ function pickChip(chip: string): void {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  min-height: 34px;
+  height: 34px;
   overflow-x: auto;
   scrollbar-width: none;
   /* Край гаснет: видно, что имена листаются, а не обрезаны. */
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+}
+
+.token-name-panel__strip.is-empty {
+  mask-image: none;
+  pointer-events: none;
 }
 
 .token-name-panel__strip::-webkit-scrollbar {
@@ -302,6 +336,8 @@ function pickChip(chip: string): void {
 
 .token-name-panel__chip {
   flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 34px;
   min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--border);

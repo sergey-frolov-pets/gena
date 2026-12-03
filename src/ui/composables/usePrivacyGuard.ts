@@ -42,34 +42,13 @@ import { formatToken, normalizeTokenName, parseTokens, tokenNameKey } from "@/do
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { MASK_LABEL } from "@/domain/privacy/mask";
+import { cleanSuggestName, soleTokenName } from "@/domain/privacy/panel-name";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { entriesForSession, type TokenEntry, type TokenInput } from "@/lib/tokens/registry";
 import { rememberFormsForSpans, type FormStore } from "@/lib/tokens/forms";
 import { listMessages } from "@/storage/db";
 import { draftKey, readStoredText } from "@/domain/turn/draft";
 import type { Session } from "@/domain/session";
-
-/** Фрагмент — ровно один канонический токен `⟦имя⟧`. */
-function soleTokenName(raw: string): string | null {
-  const text = String(raw ?? "");
-  const tokens = parseTokens(text);
-  if (tokens.length !== 1) return null;
-  const only = tokens[0]!;
-  if (only.start !== 0 || only.end !== text.length) return null;
-  const name = normalizeTokenName(only.name);
-  return name || null;
-}
-
-/** Имя для панели: без скобок токена и без подстановки сырого значения. */
-function cleanSuggestName(raw: string, fallback: string): string {
-  const fromBrackets = soleTokenName(raw);
-  if (fromBrackets) return fromBrackets;
-  const normalized = normalizeTokenName(raw);
-  if (normalized && normalized !== raw.trim()) return normalized;
-  // Сырое «100 рублей» именем не бывает — берём нейтральный fallback.
-  if (!normalized || /\s/.test(normalized) || /^\d/.test(normalized)) return fallback;
-  return normalized;
-}
 
 export interface PrivacyGuardDeps {
   t: TranslateFn;

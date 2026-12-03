@@ -49,6 +49,8 @@
 /* Только фон: box-shadow «кольцом» раздувал строку и залезал на соседнюю. */
 :deep(.md-token) {
   background: var(--token-mark);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 :deep(.md-offer) {
