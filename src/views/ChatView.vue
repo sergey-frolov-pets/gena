@@ -1426,6 +1426,8 @@ const OVERHANG_SELECTOR = [
   ".chat-panel__token-row",
   ".chat-panel__token-pick",
   ".token-name-panel",
+  /* Chrome держит panel+row: query находит и детей, и оболочку после выноса. */
+  ".privacy-composer-chrome",
 ].join(",");
 
 /** На сколько верхняя из плашек выступает над доком (px) — ровно столько
@@ -1562,6 +1564,7 @@ function onQuickOutside(event: Event): void {
   }
   if (
     activeHitId.value &&
+    !target.closest(".privacy-composer-chrome") &&
     !target.closest(".token-name-panel") &&
     !target.closest(".privacy-hit-nav") &&
     !target.closest(".chat-panel__token-row")
@@ -1672,7 +1675,7 @@ function onComposerBlur(event: FocusEvent): void {
   if (next && dockEl.value?.contains(next)) return;
   // Тап по панелям токенов (полоса кнопок, список ⟦имя⟧, плашка выделения)
   // ввод не закрывает: они возвращают фокус в поле сами.
-  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet")) return;
+  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .privacy-composer-chrome, .chat-panel__selection, .token-sheet")) return;
   // В поле есть выделение — плашка над ним нужна, а сворачивание ввода её
   // прятало бы: человек выделил слово, тапнул мимо поля (в ленту), а действий
   // так и не увидел. Пока выделение живо, ввод не закрываем.
@@ -1685,7 +1688,7 @@ function onComposerBlur(event: FocusEvent): void {
     // вставки ⟦имя⟧ пропадало и поле, и клавиатура.
     if (
       active?.closest?.(
-        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet",
+        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .privacy-composer-chrome, .chat-panel__selection, .token-sheet",
       )
     )
       return;
@@ -1726,7 +1729,7 @@ function onPanelPress(event: Event): void {
   // сворачивание ввода через onComposerBlur.
   const inTokenPanels = Boolean(
     target.closest(
-      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet",
+      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .privacy-composer-chrome, .chat-panel__selection, .token-sheet",
     ),
   );
   if (inTokenPanels || active?.closest(".chat-panel__composer, .token-sheet")) {

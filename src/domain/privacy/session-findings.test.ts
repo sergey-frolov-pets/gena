@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Finding } from "./detect";
 import {
   buildHitsFromFindings,
+  collectExactSpans,
   hitId,
   mergeManualHit,
   nextOpenIndex,
@@ -14,6 +15,7 @@ import {
   prevOpenIndex,
   remapComposerHits,
   remapSuggestedByHit,
+  replacementsFromSpans,
   setHitStatus,
   type FindingHit,
 } from "./session-findings";
@@ -325,6 +327,35 @@ describe("session-findings", () => {
       const mapped = remapSuggestedByHit(suggested, new Map([["composer::9:13", "composer::10:14"]]));
       expect(mapped.get("composer::10:14")).toBe("имя2");
       expect(mapped.has("composer::9:13")).toBe(false);
+    });
+  });
+
+  describe("replacementsFromSpans / collectExactSpans", () => {
+    it("обрезает пробелы по краям спана", () => {
+      expect(replacementsFromSpans("xx Сергей yy", [{ start: 2, end: 10 }], 7)).toEqual([
+        { start: 3, end: 9, insertLen: 7 },
+      ]);
+    });
+
+    it("пропускает наезжающие спаны", () => {
+      expect(
+        replacementsFromSpans("abcdefgh", [
+          { start: 0, end: 4 },
+          { start: 2, end: 6 },
+          { start: 4, end: 8 },
+        ], 3),
+      ).toEqual([
+        { start: 0, end: 4, insertLen: 3 },
+        { start: 4, end: 8, insertLen: 3 },
+      ]);
+    });
+
+    it("collectExactSpans находит все вхождения", () => {
+      expect(collectExactSpans("а б а", "а")).toEqual([
+        { start: 0, end: 1, type: "person" },
+        { start: 4, end: 5, type: "person" },
+      ]);
+      expect(collectExactSpans("нет", "")).toEqual([]);
     });
   });
 

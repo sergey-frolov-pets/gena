@@ -61,6 +61,26 @@ export async function formHash(value: string): Promise<string> {
   }
 }
 
+/**
+ * Кэш хешей точных форм: повторный lookup без digest.
+ *
+ * `next === null` — кэш не менялся (пустое значение, промах crypto или hit).
+ * Иначе вернули новый Map с добавленной записью (иммутабельно для Vue ref).
+ */
+export async function indexFormHash(
+  cache: ReadonlyMap<string, string>,
+  raw: string,
+): Promise<{ hash: string; next: Map<string, string> | null }> {
+  if (!raw) return { hash: "", next: null };
+  const known = cache.get(raw);
+  if (known) return { hash: known, next: null };
+  const hash = await formHash(raw);
+  if (!hash) return { hash: "", next: null };
+  const next = new Map(cache);
+  next.set(raw, hash);
+  return { hash, next };
+}
+
 /** Разобрать сохранённый набор. Мусор и старый формат — пустой набор. */
 export function parseDeclined(raw: string | null | undefined): Set<string> {
   if (!raw) return new Set();

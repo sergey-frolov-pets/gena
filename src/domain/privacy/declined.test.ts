@@ -5,6 +5,8 @@ import type { TextStore } from "@/domain/turn/draft";
 import type { Finding } from "@/domain/privacy/detect";
 import {
   DECLINED_LIMIT,
+  formHash,
+  indexFormHash,
   keepDeclinedAway,
   parseDeclined,
   readDeclinedSet,
@@ -89,5 +91,24 @@ describe("отказ: фильтр находок", () => {
   it("пустой набор ничего не меняет", async () => {
     const findings = [finding("money", "1 200 ₽")];
     expect(await keepDeclinedAway(findings, new Set())).toEqual(findings);
+  });
+});
+
+describe("indexFormHash", () => {
+  it("считает хеш и кладёт в новый Map", async () => {
+    const { hash, next } = await indexFormHash(new Map(), "8 999");
+    expect(hash).toBe(await formHash("8 999"));
+    expect(next?.get("8 999")).toBe(hash);
+  });
+
+  it("повторный lookup не копирует Map", async () => {
+    const cache = new Map([["8 999", await formHash("8 999")]]);
+    const { hash, next } = await indexFormHash(cache, "8 999");
+    expect(hash).toBe(cache.get("8 999"));
+    expect(next).toBeNull();
+  });
+
+  it("пустая форма — пустой хеш", async () => {
+    expect(await indexFormHash(new Map(), "")).toEqual({ hash: "", next: null });
   });
 });

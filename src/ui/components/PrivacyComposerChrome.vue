@@ -83,5 +83,7 @@ const emit = defineEmits<{
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Подсказки имени и absolute token-row не должны обрезаться оболочкой. */
+  overflow: visible;
 }
 </style>

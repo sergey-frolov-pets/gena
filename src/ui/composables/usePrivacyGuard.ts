@@ -9,9 +9,10 @@
 import { computed, nextTick, ref, watch, type Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
 import type { Finding } from "@/domain/privacy/detect";
-import { formHash } from "@/domain/privacy/declined";
+import { indexFormHash } from "@/domain/privacy/declined";
 import {
   buildHitsFromFindings,
+  collectExactSpans,
   mergeManualHit,
   nameSuggestions,
   nextOpenIndex,
@@ -21,9 +22,9 @@ import {
   prevOpenIndex,
   remapComposerHits,
   remapSuggestedByHit,
+  replacementsFromSpans,
   setHitStatus,
   type FindingHit,
-  type HitReplacement,
 } from "@/domain/privacy/session-findings";
 import {
   autoWordName,
@@ -38,11 +39,16 @@ import {
   planCandidateMask,
 } from "@/domain/privacy/candidates";
 import { gcAutoTokens } from "@/domain/privacy/gc";
-import { formatToken, normalizeTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { formatToken, normalizeTokenName, tokenNameKey } from "@/domain/token/format";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { MASK_LABEL } from "@/domain/privacy/mask";
 import { cleanSuggestName, soleTokenName } from "@/domain/privacy/panel-name";
+import {
+  buildPrivacyScanCorpus,
+  mergeComposerSendHits,
+  withoutTokenLiteralHits,
+} from "@/domain/privacy/scan-corpus";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { entriesForSession, type TokenEntry, type TokenInput } from "@/lib/tokens/registry";
 import { rememberFormsForSpans, type FormStore } from "@/lib/tokens/forms";
@@ -110,15 +116,11 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   }
 
   async function indexForm(raw: string): Promise<string> {
-    if (!raw) return "";
-    const known = formHashes.value.get(raw);
-    if (known) return known;
-    const hash = await formHash(raw);
-    if (!hash) return "";
-    const next = new Map(formHashes.value);
-    next.set(raw, hash);
-    formHashes.value = next;
-    formsRevision.value += 1;
+    const { hash, next } = await indexFormHash(formHashes.value, raw);
+    if (next) {
+      formHashes.value = next;
+      formsRevision.value += 1;
+    }
     return hash;
   }
 
@@ -279,14 +281,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     }
     const seq = ++scanSeq;
     const draft = deps.draft.value;
-    const texts: Array<{ source: "composer" | "message"; messageId?: string; text: string }> = [
-      { source: "composer", text: draft },
-    ];
-    for (const message of deps.messages.value) {
-      const content = message.content ?? "";
-      if (!content.trim()) continue;
-      texts.push({ source: "message", messageId: message.id, text: content });
-    }
+    const texts = buildPrivacyScanCorpus(draft, deps.messages.value);
 
     const nextHits: FindingHit[] = [];
     const nextSuggested = new Map<string, string>();
@@ -307,12 +302,14 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       }
       if (seq !== scanSeq) return;
       // Сырой токен `⟦…⟧` в тексте — не кандидат на новое имя.
-      const built = buildHitsFromFindings(item.text, outcome.findings, {
-        source: item.source,
-        messageId: item.messageId,
-        isIgnored,
-        origin: "auto",
-      }).filter((hit) => !soleTokenName(hit.value) && !parseTokens(hit.value).some((token) => token.raw === hit.value));
+      const built = withoutTokenLiteralHits(
+        buildHitsFromFindings(item.text, outcome.findings, {
+          source: item.source,
+          messageId: item.messageId,
+          isIgnored,
+          origin: "auto",
+        }),
+      );
       for (const hit of built) {
         if (hit.status === "open" && hit.type) {
           const finding = outcome.findings.find(
@@ -565,7 +562,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
         ? spans
         : scope === "one"
           ? [{ start: hit.start, end: hit.end, type: finding.type }]
-          : collectExact(text, hit.value);
+          : collectExactSpans(text, hit.value);
 
     const sessionEntries = entriesForSession(deps.activeSessionId());
     const plan = planCandidateMask(
@@ -624,48 +621,6 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     return { before: text, after: plan.text, created, name: plan.name };
   }
 
-  /** Спаны → замены с обрезкой краёв, как в planCandidateMask. */
-  function replacementsFromSpans(
-    text: string,
-    spans: readonly { start: number; end: number }[],
-    insertLen: number,
-  ): HitReplacement[] {
-    const source = String(text ?? "");
-    const out: HitReplacement[] = [];
-    const ordered = [...spans]
-      .filter((span) => span.end > span.start)
-      .sort((a, b) => a.start - b.start);
-    let cursor = 0;
-    for (const span of ordered) {
-      if (span.start < cursor) continue;
-      const raw = source.slice(span.start, span.end);
-      const lead = raw.length - raw.trimStart().length;
-      const trail = raw.length - raw.trimEnd().length;
-      const from = span.start + lead;
-      const to = span.end - trail;
-      if (!(to > from)) continue;
-      out.push({ start: from, end: to, insertLen });
-      cursor = to;
-    }
-    return out;
-  }
-
-  function collectExact(
-    text: string,
-    value: string,
-  ): Array<{ start: number; end: number; type: Finding["type"] }> {
-    const spans: Array<{ start: number; end: number; type: Finding["type"] }> = [];
-    if (!value) return spans;
-    let from = 0;
-    while (from <= text.length) {
-      const at = text.indexOf(value, from);
-      if (at < 0) break;
-      spans.push({ start: at, end: at + value.length, type: "person" });
-      from = at + value.length;
-    }
-    return spans;
-  }
-
   /**
    * Перед отправкой: свежий локальный скан композера → хиты и подсветка.
    *
@@ -686,14 +641,12 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     if (seq !== scanSeq) return openHitCount.value;
     const taken = deps.tokenEntries.value.map((entry) => entry.name);
     const nextSuggested = new Map(suggestedByHit.value);
-    const built = buildHitsFromFindings(text, outcome.findings, {
-      source: "composer",
-      isIgnored,
-      origin: "auto",
-    }).filter(
-      (hit) =>
-        !soleTokenName(hit.value) &&
-        !parseTokens(hit.value).some((token) => token.raw === hit.value),
+    const built = withoutTokenLiteralHits(
+      buildHitsFromFindings(text, outcome.findings, {
+        source: "composer",
+        isIgnored,
+        origin: "auto",
+      }),
     );
     const assigned = new Map<string, string>();
     const takenNow = [...taken, ...nextSuggested.values()];
@@ -710,17 +663,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       }
     }
     // Сохраняем ручные open/ignored хиты композера, если диапазон ещё на месте.
-    const keptManual = hits.value.filter((hit) => {
-      if (hit.source !== "composer" || hit.origin !== "manual") return false;
-      if (hit.status === "tokenized") return false;
-      if (hit.end > text.length) return false;
-      return text.slice(hit.start, hit.end) === hit.value;
-    });
-    const autoIds = new Set(built.map((hit) => hit.id));
-    const merged = [
-      ...built,
-      ...keptManual.filter((hit) => !autoIds.has(hit.id)),
-    ];
+    const merged = mergeComposerSendHits(built, hits.value, text);
     hits.value = merged;
     suggestedByHit.value = nextSuggested;
     foundText.value = text;

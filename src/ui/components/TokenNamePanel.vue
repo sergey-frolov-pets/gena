@@ -203,7 +203,13 @@ function pickChip(chip: string): void {
   border: 1px solid rgba(59, 130, 246, 0.45);
   border-radius: 10px;
   background: rgba(59, 130, 246, 0.1);
+  /* Пустая оболочка не должна рисовать вылезшие чипы; при active — visible,
+     иначе абсолютные подсказки имени обрезаются фиксированной высотой. */
   overflow: hidden;
+}
+
+.token-name-panel.is-active {
+  overflow: visible;
 }
 
 .token-name-panel:not(.is-active) {
