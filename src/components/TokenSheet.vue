@@ -29,7 +29,7 @@ import ConfirmModal from "@/components/ConfirmModal.vue";
 const props = defineProps<{
   showValues: boolean;
   sessionId?: string | null;
-  /** Диалоги для переноса выбранных записей. */
+  /** Открытые вкладки устройства — только в них можно перенести. */
   sessions?: readonly { id: string; title: string }[];
 }>();
 
@@ -58,6 +58,10 @@ const error = ref("");
 const notice = ref("");
 const revealed = ref<Set<string>>(new Set());
 const pendingRemoveIds = ref<string[]>([]);
+/** Ожидает подтверждения переноса: общая коллекция или вкладка-диалог. */
+const pendingMove = ref<null | { kind: "shared" } | { kind: "session"; sessionId: string; title: string }>(
+  null,
+);
 const query = ref("");
 const openMenuId = ref<string | null>(null);
 const selectedIds = ref<Set<string>>(new Set());
@@ -93,12 +97,23 @@ const allVisibleSelected = computed(() => {
   return list.length > 0 && list.every((entry) => selectedIds.value.has(entry.id));
 });
 
+/** Только открытые вкладки; текущий диалог в списке не нужен. */
 const sessionOptions = computed(() =>
-  (props.sessions ?? []).map((session) => ({
-    id: session.id,
-    title: session.title.trim() || t("chat.ctx.untitled"),
-  })),
+  (props.sessions ?? [])
+    .filter((session) => session.id && session.id !== props.sessionId)
+    .map((session) => ({
+      id: session.id,
+      title: session.title.trim() || t("chat.ctx.untitled"),
+    })),
 );
+
+const pendingMoveMessage = computed(() => {
+  const move = pendingMove.value;
+  if (!move) return "";
+  const count = selectedIds.value.size;
+  if (move.kind === "shared") return t("tokens.sheet.moveSharedQuestion", { count });
+  return t("tokens.sheet.moveDialogQuestion", { count, title: move.title });
+});
 
 const pendingRemoveName = computed(() => {
   const ids = pendingRemoveIds.value;
@@ -310,19 +325,41 @@ async function moveSelected(target: Parameters<typeof tokenMoveInput>[1]): Promi
   }
 }
 
-async function moveSelectedShared(): Promise<void> {
-  await moveSelected({ kind: "shared" });
+function askMoveShared(): void {
+  if (selectedIds.value.size === 0) return;
+  notice.value = "";
+  pendingMove.value = { kind: "shared" };
 }
 
-async function onMoveDialogChange(): Promise<void> {
+function onMoveDialogChange(): void {
   const sessionId = moveTargetId.value.trim();
   if (!sessionId) return;
-  await moveSelected({ kind: "session", sessionId });
+  const title =
+    sessionOptions.value.find((session) => session.id === sessionId)?.title ?? t("chat.ctx.untitled");
+  notice.value = "";
+  pendingMove.value = { kind: "session", sessionId, title };
+}
+
+function cancelPendingMove(): void {
+  pendingMove.value = null;
   moveTargetId.value = "";
 }
 
+async function confirmPendingMove(): Promise<void> {
+  const move = pendingMove.value;
+  pendingMove.value = null;
+  moveTargetId.value = "";
+  if (!move) return;
+  if (move.kind === "shared") await moveSelected({ kind: "shared" });
+  else await moveSelected({ kind: "session", sessionId: move.sessionId });
+}
+
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && pendingRemoveIds.value.length === 0) {
+  if (
+    event.key === "Escape" &&
+    pendingRemoveIds.value.length === 0 &&
+    pendingMove.value === null
+  ) {
     event.preventDefault();
     emit("close");
   }
@@ -370,10 +407,10 @@ onBeforeUnmount(() => {
           <button type="button" class="token-sheet__button is-danger" @click="askRemoveSelected">
             {{ t("tokens.delete") }}
           </button>
-          <button type="button" class="token-sheet__button" @click="moveSelectedShared">
+          <button type="button" class="token-sheet__button" @click="askMoveShared">
             {{ t("tokens.sheet.moveShared") }}
           </button>
-          <label class="token-sheet__bulk-move">
+          <label v-if="sessionOptions.length > 0" class="token-sheet__bulk-move">
             <span class="token-sheet__visually-hidden">{{ t("tokens.sheet.moveDialog") }}</span>
             <select
               v-model="moveTargetId"
@@ -552,6 +589,17 @@ onBeforeUnmount(() => {
       :cancel-label="t('tokens.cancel')"
       @confirm="confirmRemove"
       @cancel="pendingRemoveIds = []"
+    />
+
+    <ConfirmModal
+      :open="pendingMove !== null"
+      :title="t('tokens.sheet.moveTitle')"
+      :message="pendingMoveMessage"
+      :confirm-label="t('tokens.sheet.moveConfirm')"
+      :cancel-label="t('tokens.cancel')"
+      :danger="false"
+      @confirm="confirmPendingMove"
+      @cancel="cancelPendingMove"
     />
   </div>
 </template>

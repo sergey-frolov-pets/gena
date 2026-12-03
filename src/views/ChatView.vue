@@ -3898,7 +3898,7 @@ function filesOf(message: Message): MessageAttachment[] {
         v-if="tokenSheetOpen"
         :show-values="viewValues"
         :session-id="activeSessionId"
-        :sessions="sessions"
+        :sessions="recentTabs"
         @close="tokenSheetOpen = false"
         @toggle-values="viewValues = !viewValues"
         @insert="insertTokenName"
