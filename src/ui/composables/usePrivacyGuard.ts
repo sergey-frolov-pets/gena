@@ -813,38 +813,5 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     modelOn,
     modelDown,
     collectAutoTokens,
-    // Устаревшие имена — тонкие обёртки, пока ChatView не вычищен полностью.
-    autoOn: computed(() => deps.isTokenSession()),
-    setAutoOn: (_value: boolean) => undefined,
-    scheduleCheck: () => undefined,
-    fixOutgoing: hideOpenOutgoing,
-    applyCandidate: async () => null as HideResult | null,
-    hideWord: async () => null as HideResult | null,
-    applyAllCandidates: async () => null as HideResult | null,
-    undoHide: async () => false,
-    ignoreForm: async (raw: string) => {
-      const hash = await indexForm(raw);
-      if (!hash) return;
-      const sessionId = deps.activeSessionId();
-      const next = new Set(ignoredHashes.value);
-      next.add(hash);
-      if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
-      hits.value = hits.value.map((hit) =>
-        hit.value === raw ? { ...hit, status: "ignored" as const } : hit,
-      );
-    },
-    restoreForm: async (raw: string) => {
-      const hash = await indexForm(raw);
-      if (!hash) return;
-      const sessionId = deps.activeSessionId();
-      const next = new Set(ignoredHashes.value);
-      next.delete(hash);
-      if (sessionId) await deps.saveIgnoredForms(sessionId, [...next]);
-      hits.value = hits.value.map((hit) =>
-        hit.value === raw && hit.status === "ignored"
-          ? { ...hit, status: "open" as const }
-          : hit,
-      );
-    },
   };
 }

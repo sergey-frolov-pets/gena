@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   draftOffsetForVisible,
   draftText,
+  shownTokenValue,
   toDraftCaret,
   toVisibleCaret,
   visibleOffsetForDraft,
@@ -33,6 +34,11 @@ describe("tokens/display: поле ввода в двух режимах", () =>
 
   it("в режиме значений токены расшифровываются", () => {
     expect(visibleText("Открыл ⟦вклад ВТБ⟧ на год", true)).toBe("Открыл вклад ВТБ на год");
+  });
+
+  it("shownTokenValue предпочитает форму вхождения канону", () => {
+    expect(shownTokenValue("⟦вклад ВТБ⟧", "вклад ВТБ", 0, () => "вклада ВТБ")).toBe("вклада ВТБ");
+    expect(shownTokenValue("⟦вклад ВТБ⟧", "вклад ВТБ", 0, () => null)).toBe("вклад ВТБ");
   });
 
   it("в защищённом режиме показывается ровно то, что уйдёт агенту", () => {
