@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
- * Подтверждение отправки при открытых находках ПД.
+ * Подтверждение отправки при найденных ПД.
  *
- * step 1 — выбор: отменить / скрыть и отправить / отправить как есть.
+ * Перед send текст сканируют ещё раз. Если open > 0 — диалог:
+ * отмена (находки остаются подсвеченными) или всё равно отправить.
  * step 2 — повторное подтверждение «как есть» (если настройка включена).
  */
 import { useLocale } from "@/i18n";
 
 const props = defineProps<{
   open: boolean;
-  /** Сколько открытых находок в корпусе отправки. */
+  /** Сколько потенциально персональных данных нашли при повторной проверке. */
   count: number;
   /** 1 — первый диалог; 2 — подтверждение «отправить открытым». */
   step: 1 | 2;
@@ -17,7 +18,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: [];
-  hideAndSend: [];
   sendPlain: [];
   confirmPlain: [];
 }>();
@@ -49,20 +49,24 @@ function keepFocus(event: PointerEvent): void {
     <div class="send-privacy__card" :class="{ 'is-warn': props.step === 2 }">
       <strong class="send-privacy__title">{{ t("chat.privacy.sendConfirmTitle") }}</strong>
       <p class="send-privacy__body">
-        {{ t("chat.privacy.sendConfirmBody", { count: props.count }) }}
+        {{
+          props.step === 1
+            ? t("chat.privacy.sendConfirmBody", { count: props.count })
+            : t("chat.privacy.sendConfirmAgainBody", { count: props.count })
+        }}
       </p>
       <div class="send-privacy__actions">
         <button type="button" class="send-privacy__btn is-quiet" @click="emit('cancel')">
           {{ t("chat.cancel") }}
         </button>
-        <template v-if="props.step === 1">
-          <button type="button" class="send-privacy__btn is-primary" @click="emit('hideAndSend')">
-            {{ t("chat.privacy.sendHide") }}
-          </button>
-          <button type="button" class="send-privacy__btn" @click="emit('sendPlain')">
-            {{ t("chat.privacy.sendPlain") }}
-          </button>
-        </template>
+        <button
+          v-if="props.step === 1"
+          type="button"
+          class="send-privacy__btn is-danger"
+          @click="emit('sendPlain')"
+        >
+          {{ t("chat.privacy.sendPlain") }}
+        </button>
         <button
           v-else
           type="button"
@@ -150,12 +154,6 @@ function keepFocus(event: PointerEvent): void {
 .send-privacy__btn.is-quiet {
   background: transparent;
   color: var(--muted);
-}
-
-.send-privacy__btn.is-primary {
-  border-color: rgba(59, 130, 246, 0.55);
-  background: rgba(59, 130, 246, 0.9);
-  color: #fff;
 }
 
 .send-privacy__btn.is-danger {
