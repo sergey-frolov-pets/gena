@@ -61,6 +61,38 @@ export function autoTokenName(kind: FindingType, taken: readonly string[]): stri
   return `${base}${n}`;
 }
 
+/**
+ * Имя для значения: то же значение → то же имя, номер не растёт.
+ *
+ * Сначала смотрим `assigned` (уже выдали в этом проходе), затем запись
+ * справочника по value/variants, иначе новый `autoTokenName` и запись в
+ * `assigned`. Так два «Сергей» оба получат «имя1», а не «имя1»/«имя2».
+ */
+export function nameForValue(
+  value: string,
+  kind: FindingType,
+  entries: readonly TokenEntry[],
+  taken: readonly string[],
+  assigned: Map<string, string>,
+): string {
+  const key = valueKey(value);
+  if (!key) return autoTokenName(kind, taken);
+  const remembered = assigned.get(key);
+  if (remembered) return remembered;
+  const existing = entries.find(
+    (entry) =>
+      valueKey(entry.value) === key ||
+      (entry.variants ?? []).some((item) => valueKey(item) === key),
+  );
+  if (existing) {
+    assigned.set(key, existing.name);
+    return existing.name;
+  }
+  const name = autoTokenName(kind, taken);
+  assigned.set(key, name);
+  return name;
+}
+
 export interface PlannedToken {
   name: string;
   value: string;

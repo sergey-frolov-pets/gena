@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   autoTokenName,
   autoWordName,
+  nameForValue,
   planAutoTokens,
   valueKey,
   wordAt,
@@ -125,6 +126,34 @@ describe("privacy/autotoken", () => {
     expect(autoTokenName("card", ["карта", "карта1"])).toBe("карта2");
     // Свободный младший номер важнее максимального: «карта2» занята — берём «карта1».
     expect(autoTokenName("card", ["карта2"])).toBe("карта1");
+  });
+
+  it("то же значение — то же имя, номер не растёт", () => {
+    const assigned = new Map<string, string>();
+    const taken: string[] = [];
+    const first = nameForValue("Сергей", "person", [], taken, assigned);
+    taken.push(first);
+    const second = nameForValue("Сергей", "person", [], taken, assigned);
+    expect(first).toBe("имя1");
+    expect(second).toBe("имя1");
+    const other = nameForValue("Иван", "person", [], taken, assigned);
+    expect(other).toBe("имя2");
+  });
+
+  it("значение из справочника переиспользует имя записи", () => {
+    const assigned = new Map<string, string>();
+    const entries = [
+      {
+        id: "t1",
+        name: "имя1",
+        value: "Сергей",
+        variants: ["Сергея"],
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ] satisfies TokenEntry[];
+    expect(nameForValue("Сергея", "person", entries, ["имя1"], assigned)).toBe("имя1");
+    expect(nameForValue("Сергей", "person", entries, ["имя1"], assigned)).toBe("имя1");
   });
   it("слово под кареткой: границы по буквам и цифрам", () => {
     const text = "кот и карта-1 рядом";

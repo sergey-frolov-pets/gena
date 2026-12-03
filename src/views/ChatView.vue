@@ -62,6 +62,7 @@ import { useSelectionGesture } from "@/ui/composables/useSelectionGesture";
 import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
+import { composerHitAtCaret } from "@/domain/privacy/session-findings";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import { notifyAnswer } from "@/lib/notifications";
@@ -559,13 +560,8 @@ function onComposerSelect(): void {
       dialogTokenLookup,
     );
     {
-      const hit = privacyHits.value.find(
-        (item) =>
-          item.source === "composer" &&
-          item.status !== "tokenized" &&
-          item.start <= caret &&
-          caret < item.end,
-      );
+      // Тап по подсветке → панель имени (каретка часто стоит сразу после слова).
+      const hit = composerHitAtCaret(privacyHits.value, caret);
       if (hit) {
         selectHit(hit.id);
         fieldPick.value = null;
