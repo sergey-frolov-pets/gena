@@ -37,7 +37,8 @@ import { gcAutoTokens } from "@/domain/privacy/gc";
 import { formatToken, normalizeTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
-import { loadNameBases } from "@/domain/token/name-bases";
+import { MASK_LABEL } from "@/domain/privacy/mask";
+import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { entriesForSession, type TokenEntry, type TokenInput } from "@/lib/tokens/registry";
 import { listMessages } from "@/storage/db";
 import { draftKey, readStoredText } from "@/domain/turn/draft";
@@ -159,9 +160,16 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       cleanSuggestName(panelName.value, "") ||
       undefined;
     const dialogNames = entriesForSession(deps.activeSessionId()).map((entry) => entry.name);
+    // Справочник названий — с номером, как авто-подсказка: «сумма» → «сумма1».
+    const prefer = hit?.type ? MASK_LABEL[hit.type] : "";
+    const numberedBases = suggestBaseNames(
+      loadNameBases(),
+      [...takenNames(), ...(suggested ? [suggested] : []), ...dialogNames],
+      prefer,
+    );
     return panelChips({
       suggestedName: panelTokenized.value ? undefined : suggested,
-      nameBases: loadNameBases(),
+      nameBases: numberedBases,
       dialogTokenNames: dialogNames,
     });
   });

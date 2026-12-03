@@ -233,21 +233,22 @@ describe("session-findings", () => {
 
   describe("panelChips", () => {
     it("строит две строки: suggested+bases и токены диалога без дублей row1", () => {
+      // Основы приходят уже пронумерованными (suggestBaseNames снаружи).
       const chips = panelChips({
         suggestedName: "сумма1",
-        nameBases: ["сумма", "имя", "сумма1", "", "компания"],
-        dialogTokenNames: ["сумма1", "телефон1", "имя", "дата1", "телефон1"],
+        nameBases: ["сумма2", "имя1", "сумма1", "", "компания1"],
+        dialogTokenNames: ["сумма1", "телефон1", "имя1", "дата1", "телефон1"],
       });
-      expect(chips.row1).toEqual(["сумма1", "сумма", "имя", "компания"]);
+      expect(chips.row1).toEqual(["сумма1", "сумма2", "имя1", "компания1"]);
       expect(chips.row2).toEqual(["телефон1", "дата1"]);
     });
 
     it("без suggested берёт только основы и токены", () => {
       const chips = panelChips({
-        nameBases: ["имя"],
-        dialogTokenNames: ["имя", "счёт1"],
+        nameBases: ["имя1"],
+        dialogTokenNames: ["имя1", "счёт1"],
       });
-      expect(chips.row1).toEqual(["имя"]);
+      expect(chips.row1).toEqual(["имя1"]);
       expect(chips.row2).toEqual(["счёт1"]);
     });
 
