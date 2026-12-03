@@ -6,6 +6,7 @@ import {
   formLookup,
   lookupForm,
   rememberForm,
+  rememberFormsForSpans,
   setForm,
   shiftForms,
   tokenIndexAt,
@@ -17,6 +18,7 @@ import {
   preferForms,
   type FormStore,
 } from "./forms";
+import { visibleText } from "./display";
 
 describe("tokenIndexAt", () => {
   it("считает только токены с тем же именем", () => {
@@ -134,6 +136,37 @@ describe("shiftForms", () => {
     rememberForm(store, "⟦почта⟧ и тут", "почта", 0, "a@b.ru");
     shiftForms(store, "вклад", 0);
     expect(lookupForm(store, "⟦почта⟧", "почта", 0)).toBe("a@b.ru");
+  });
+});
+
+describe("rememberFormsForSpans: вариант к существующему токену", () => {
+  it("Сергея к имя1 показывает Сергея, а не канон Сергей", () => {
+    const store: FormStore = new Map();
+    const before = "⟦имя1⟧ видит Сергея";
+    rememberForm(store, "Сергей видит Сергея", "имя1", 0, "Сергей");
+    rememberFormsForSpans(store, before, "имя1", [
+      { start: before.indexOf("Сергея"), end: before.indexOf("Сергея") + "Сергея".length },
+    ]);
+    const after = "⟦имя1⟧ видит ⟦имя1⟧";
+    expect(visibleText(after, true, formLookup(store))).toBe("Сергей видит Сергея");
+  });
+
+  it("несколько новых вхождений — с конца, без путаницы номеров", () => {
+    const store: FormStore = new Map();
+    const text = "Сергей и Сергея";
+    rememberFormsForSpans(store, text, "имя1", [
+      { start: 0, end: "Сергей".length },
+      { start: text.indexOf("Сергея"), end: text.length },
+    ]);
+    expect(visibleText("⟦имя1⟧ и ⟦имя1⟧", true, formLookup(store))).toBe("Сергей и Сергея");
+  });
+
+  it("не трогает диапазон поверх уже стоящего токена", () => {
+    const store: FormStore = new Map();
+    const text = "⟦имя1⟧";
+    rememberForm(store, text, "имя1", 0, "Сергей");
+    rememberFormsForSpans(store, text, "имя1", [{ start: 0, end: text.length }]);
+    expect(formAt(store, "имя1", 0)).toBe("Сергей");
   });
 });
 
