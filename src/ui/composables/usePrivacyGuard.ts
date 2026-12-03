@@ -26,8 +26,8 @@ import {
   type HitReplacement,
 } from "@/domain/privacy/session-findings";
 import {
-  autoTokenName,
   autoWordName,
+  nameForValue,
   planAutoTokens,
   valueKey,
   type PlannedToken,
@@ -217,15 +217,37 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       }));
   });
 
-  function suggestNameFor(finding: Finding, taken: string[]): string {
-    return autoTokenName(finding.type, taken);
-  }
-
   function takenNames(): string[] {
     return [
       ...deps.tokenEntries.value.map((entry) => entry.name),
       ...suggestedByHit.value.values(),
     ];
+  }
+
+  /** Уже выданные имена по valueKey (из подсказок текущих хитов). */
+  function assignedByValue(): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const [id, name] of suggestedByHit.value) {
+      const other = hits.value.find((item) => item.id === id);
+      if (!other) continue;
+      const key = valueKey(other.value);
+      if (key && !map.has(key)) map.set(key, name);
+    }
+    return map;
+  }
+
+  function suggestNameFor(
+    finding: Finding,
+    taken: string[],
+    assigned: Map<string, string>,
+  ): string {
+    return nameForValue(
+      finding.value || deps.draft.value.slice(finding.start, finding.end),
+      finding.type,
+      entriesForSession(deps.activeSessionId()),
+      taken,
+      assigned,
+    );
   }
 
   function applyPanelForHit(hit: FindingHit, displayValue?: string): void {
@@ -236,6 +258,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       panelName.value = known;
       return;
     }
+    const assigned = assignedByValue();
+    const taken = takenNames();
     if (hit.type) {
       const name = suggestNameFor(
         {
@@ -245,7 +269,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
           value: hit.value,
           confidence: 1,
         },
-        takenNames(),
+        taken,
+        assigned,
       );
       const next = new Map(suggestedByHit.value);
       next.set(hit.id, name);
@@ -253,7 +278,10 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       panelName.value = name;
       return;
     }
-    const name = autoWordName(takenNames());
+    const key = valueKey(hit.value);
+    const reused = key ? assigned.get(key) : undefined;
+    const name = reused || autoWordName(taken);
+    if (key && !reused) assigned.set(key, name);
     const next = new Map(suggestedByHit.value);
     next.set(hit.id, name);
     suggestedByHit.value = next;
@@ -285,6 +313,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     const nextSuggested = new Map<string, string>();
     let anyModelDown = false;
     const taken = [...deps.tokenEntries.value.map((entry) => entry.name)];
+    const assigned = new Map<string, string>();
 
     for (const item of texts) {
       if (!item.text.trim()) continue;
@@ -311,8 +340,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
             (itemFinding) => itemFinding.start === hit.start && itemFinding.end === hit.end,
           );
           if (finding) {
-            const name = suggestNameFor(finding, taken);
-            taken.push(name);
+            const name = suggestNameFor(finding, taken, assigned);
+            if (!taken.includes(name)) taken.push(name);
             nextSuggested.set(hit.id, name);
           }
         }
@@ -687,13 +716,16 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
         !soleTokenName(hit.value) &&
         !parseTokens(hit.value).some((token) => token.raw === hit.value),
     );
+    const assigned = new Map<string, string>();
+    const takenNow = [...taken, ...nextSuggested.values()];
     for (const hit of built) {
       if (hit.status === "open" && hit.type && !nextSuggested.has(hit.id)) {
         const finding = outcome.findings.find(
           (item) => item.start === hit.start && item.end === hit.end,
         );
         if (finding) {
-          const name = suggestNameFor(finding, [...taken, ...nextSuggested.values()]);
+          const name = suggestNameFor(finding, takenNow, assigned);
+          if (!takenNow.includes(name)) takenNow.push(name);
           nextSuggested.set(hit.id, name);
         }
       }

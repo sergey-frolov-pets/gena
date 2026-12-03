@@ -8,6 +8,7 @@ import {
   nextOpenIndex,
   openCount,
   openHits,
+  composerHitAtCaret,
   nameSuggestions,
   panelChips,
   prevOpenIndex,
@@ -45,6 +46,27 @@ function hit(
 }
 
 describe("session-findings", () => {
+  describe("composerHitAtCaret", () => {
+    it("находит хит внутри диапазона и сразу после слова", () => {
+      const list = [
+        hit({ source: "composer", start: 0, end: 6, value: "Сергей" }),
+        hit({ source: "composer", start: 10, end: 14, value: "Иван" }),
+      ];
+      expect(composerHitAtCaret(list, 2)?.value).toBe("Сергей");
+      expect(composerHitAtCaret(list, 6)?.value).toBe("Сергей");
+      expect(composerHitAtCaret(list, 7)).toBeNull();
+      expect(composerHitAtCaret(list, 14)?.value).toBe("Иван");
+    });
+
+    it("игнорирует tokenized и message", () => {
+      const list = [
+        hit({ source: "composer", start: 0, end: 3, value: "abc", status: "tokenized" }),
+        hit({ source: "message", messageId: "m1", start: 0, end: 3, value: "abc" }),
+      ];
+      expect(composerHitAtCaret(list, 1)).toBeNull();
+    });
+  });
+
   describe("buildHitsFromFindings", () => {
     it("обрезает пробелы в координатах находки", () => {
       const text = "xx Сергей yy";

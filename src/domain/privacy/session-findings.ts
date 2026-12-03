@@ -111,6 +111,27 @@ export function openHits(hits: readonly FindingHit[]): FindingHit[] {
   return hits.filter((hit) => hit.status === "open");
 }
 
+/**
+ * Хит композера под кареткой (тап по подсветке).
+ *
+ * Диапазон `[start, end)`: если каретка стоит ровно после слова (`at === end`),
+ * как часто бывает при тапе, берём этот хит. Иначе пробуем символ слева —
+ * тот же приём, что у облачка справочника.
+ */
+export function composerHitAtCaret(
+  hits: readonly FindingHit[],
+  caret: number,
+): FindingHit | null {
+  const at = Math.max(0, Math.trunc(caret) || 0);
+  const usable = hits.filter(
+    (hit) => hit.source === "composer" && hit.status !== "tokenized" && hit.end > hit.start,
+  );
+  const atPos = (pos: number): FindingHit | null =>
+    usable.find((hit) => hit.start <= pos && pos < hit.end) ?? null;
+  // Сначала каретка внутри [start, end); тап часто ставит её после слова.
+  return atPos(at) ?? (at > 0 ? atPos(at - 1) : null) ?? usable.find((hit) => hit.end === at) ?? null;
+}
+
 /** Сколько open-хитов: число в `⟨ N ⟩` и порог модалки send. */
 export function openCount(hits: readonly FindingHit[]): number {
   return openHits(hits).length;
