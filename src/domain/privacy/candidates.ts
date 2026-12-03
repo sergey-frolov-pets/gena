@@ -11,6 +11,7 @@
 
 import {
   autoTokenName,
+  autoWordName,
   tokenTypeOf,
   valueKey,
   type PlannedToken,
@@ -144,7 +145,7 @@ function overlaps(
  */
 export function planCandidateMask(
   text: string,
-  spans: readonly { start: number; end: number; type: FindingType }[],
+  spans: readonly { start: number; end: number; type?: FindingType }[],
   desiredName: string,
   type: TokenType,
   entries: readonly TokenEntry[],
@@ -163,7 +164,7 @@ export function planCandidateMask(
   const same = entries.find((entry) => valueKey(entry.value) === key);
   const used = new Set([...taken, ...parseTokens(source).map((token) => token.name)].map(tokenNameKey));
   let name = normalizeTokenName(same?.name || desiredName || "");
-  if (!name) name = autoTokenName(first.type, [...used]);
+  if (!name) name = first.type ? autoTokenName(first.type, [...used]) : autoWordName([...used]);
   if (!same && used.has(tokenNameKey(name))) {
     // Имя занято другим значением — берём ближайший свободный номер.
     const base = name.replace(/\d+$/, "") || name;

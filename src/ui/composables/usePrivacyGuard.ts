@@ -19,7 +19,7 @@ import type { TranslateFn } from "@/i18n/types";
 import type { Finding } from "@/domain/privacy/detect";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
-import { planAutoTokens, valueKey, type PlannedToken } from "@/domain/privacy/autotoken";
+import { planAutoTokens, valueKey, wordOccurrences, type PlannedToken } from "@/domain/privacy/autotoken";
 import {
   buildCandidates,
   candidateTokenType,
@@ -364,8 +364,39 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     };
   }
 
-  /** Записать авто-токены; `null` — не удалось, вызывающий отменяет скрытие. */
-  async function createAutoPlan(create: readonly PlannedToken[]): Promise<TokenEntry[] | null> {
+  /**
+   * Скрыть обычное слово: тап по тексту, где ПД не нашлось.
+   *
+   * Тип записи — `generic`: справочник не должен выдавать такое слово за
+   * найденную персону или сумму. Вхождения ищем по границам слова: находок
+   * у него нет, а «кот» внутри «который» скрывать нельзя.
+   */
+  async function hideWord(
+    span: { start: number; end: number },
+    name: string,
+  ): Promise<HideResult | null> {
+    const text = deps.draft.value;
+    if (foundText.value !== text) return null;
+    const raw = text.slice(span.start, span.end);
+    if (!raw.trim()) return null;
+    const spans = wordOccurrences(text, raw);
+    if (!spans.length) return null;
+    const plan = planCandidateMask(
+      text,
+      spans,
+      name,
+      "generic",
+      entriesForSession(deps.activeSessionId()),
+      deps.tokenEntries.value.map((entry) => entry.name),
+    );
+    if (!plan.hidden) return null;
+    const created = await createAutoPlan(plan.create);
+    if (!created) return null;
+    applyHiddenText(plan.text);
+    return { before: text, after: plan.text, created, name: plan.name };
+  }
+
+  /** Записать авто-токены; `null` — не удалось, вызывающий отменяет скрытие. */  async function createAutoPlan(create: readonly PlannedToken[]): Promise<TokenEntry[] | null> {
     if (!create.length) return [];
     return deps.createAutoTokens(create);
   }
@@ -439,6 +470,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     candidates,
     isIgnored,
     applyCandidate,
+    hideWord,
     applyAllCandidates,
     undoHide,
     ignoreForm,

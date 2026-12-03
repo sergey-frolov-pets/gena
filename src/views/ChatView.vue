@@ -198,8 +198,10 @@ import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useCandidateCloud } from "@/ui/composables/useCandidateCloud";
 import CandidateCloud from "@/ui/components/CandidateCloud.vue";
 import PrivacyPeekBar from "@/ui/components/PrivacyPeekBar.vue";
+import PrivacyMarkupBar from "@/ui/components/PrivacyMarkupBar.vue";
 import MarkupSheet from "@/ui/components/MarkupSheet.vue";
-import { candidateAt, type Candidate } from "@/domain/privacy/candidates";
+import type { Candidate } from "@/domain/privacy/candidates";
+import { autoWordName, tokenTypeOf } from "@/domain/privacy/autotoken";
 import type { Finding } from "@/domain/privacy/detect";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
@@ -559,19 +561,6 @@ function onComposerSelect(): void {
       formLookup(tokenForms),
       dialogTokenLookup,
     );
-    const finding = candidateAt(privacyHighlightFindings.value, caret)
-      ?? candidateAt(privacyHighlightFindings.value, caret - 1);
-    // Телефон: тап по подсветке скрывает сразу. Игнор и «своё имя» —
-    // через облачко, там человек уже решает осознанно.
-    if (compact.value && finding) {
-      const raw = draft.value.slice(finding.start, finding.end);
-      if (!privacyIsIgnored(raw)) {
-        fieldPick.value = null;
-        fieldPickAnchor.value = null;
-        void hidePrivacyNow(finding, null);
-        return;
-      }
-    }
     if (openCandidateAt(caret)) {
       fieldPick.value = null;
       fieldPickAnchor.value = null;
@@ -1157,6 +1146,7 @@ const {
   highlightFindings: privacyHighlightFindings,
   isIgnored: privacyIsIgnored,
   applyCandidate: privacyApplyCandidate,
+  hideWord: privacyHideWord,
   applyAllCandidates: privacyApplyAll,
   undoHide: privacyUndoHide,
   ignoreForm: privacyIgnoreForm,
@@ -1211,6 +1201,7 @@ const {
 const candidateCloudRef = ref<unknown>(null);
 const {
   picked: candidatePicked,
+  pickedWord: candidateWordRange,
   pickedName: candidateName,
   pickedIgnored: candidateIgnored,
   anchor: candidateAnchor,
@@ -1231,11 +1222,53 @@ const {
   scroll: () => marksScroll.value,
   el: () => candidateCloudRef.value,
   compact: () => compact.value,
-  apply: (finding, name) => void privacyApplyCandidate(finding, name),
+  apply: (finding, name) => void hidePrivacyNow(finding, name),
+  applyWord: (span, name) => void hideWordPrivacyNow(span, name),
   ignore: (finding) =>
     void privacyIgnoreForm(draft.value.slice(finding.start, finding.end)),
   restore: (finding) =>
     void privacyRestoreForm(draft.value.slice(finding.start, finding.end)),
+});
+
+/** Слово под пальцем, когда находки нет: фрагмент и его границы в черновике. */
+const candidateWord = computed(() => {
+  const span = candidateWordRange.value;
+  if (!span) return null;
+  const value = draft.value.slice(span.start, span.end);
+  return value ? { start: span.start, end: span.end, value } : null;
+});
+
+/** Имя по умолчанию для обычного слова: «слово1» — человек всё равно поправит. */
+const candidateWordName = computed(() =>
+  autoWordName(tokenEntries.value.map((entry) => entry.name)),
+);
+
+/** Скрыть слово из панели: имя приходит из формы. */
+function applyCandidateWord(name: string): void {
+  const word = candidateWord.value;
+  if (!word) return;
+  void hideWordPrivacyNow({ start: word.start, end: word.end }, name);
+}
+
+/**
+ * Подсказки в полоске разметки: только токены того же типа, что и находка.
+ *
+ * Сумму не предлагаем скрыть под «карта2»: имена разных типов в одном
+ * решении путают, а предложенное имя уже стоит первой кнопкой.
+ */
+const markupChips = computed<string[]>(() => {
+  const current = candidatePicked.value;
+  if (!current) return [];
+  const want = tokenTypeOf(current.type);
+  const names: string[] = [];
+  for (const entry of tokenEntries.value) {
+    if (entry.type !== want) continue;
+    if (entry.name === candidateName.value) continue;
+    if (names.includes(entry.name)) continue;
+    names.push(entry.name);
+    if (names.length >= 3) break;
+  }
+  return names;
 });
 
 /** Тумблер автоподсветки: включили — сразу сканируем, выключили — гасим. */
@@ -1287,6 +1320,17 @@ watch(draft, (value) => {
 /** Скрыть одну находку и оставить откат. */
 async function hidePrivacyNow(finding: Finding, name: string | null): Promise<void> {
   const result = await privacyApplyCandidate(finding, name);
+  if (!result) return;
+  closeCandidateCloud();
+  showPrivacyUndo(result, 1);
+}
+
+/** Скрыть обычное слово, которое ПД не считается: имя человек ввёл сам. */
+async function hideWordPrivacyNow(
+  span: { start: number; end: number },
+  name: string,
+): Promise<void> {
+  const result = await privacyHideWord(span, name);
   if (!result) return;
   closeCandidateCloud();
   showPrivacyUndo(result, 1);
@@ -4377,13 +4421,33 @@ function filesOf(message: Message): MessageAttachment[] {
           </button>
         </p>
         <PrivacyPeekBar
-          v-if="isTokenSession(activeSession) && privacyAutoOn && (privacyCandidates.length > 0 || privacyHidden)"
+          v-if="isTokenSession(activeSession) && privacyAutoOn && !candidatePicked && !candidateWord && (privacyCandidates.length > 0 || privacyHidden)"
           :count="privacyCandidates.length"
           :hidden="privacyHiddenName"
           :hidden-count="privacyHiddenCount"
           @hide-all="hideAllPrivacyNow"
           @markup="privacyMarkupOpen = true"
           @undo="undoPrivacyHideNow"
+        />
+        <PrivacyMarkupBar
+          v-if="candidatePicked"
+          :value="candidatePicked.value"
+          :name="candidateName"
+          :ignored="candidateIgnored"
+          :chips="markupChips"
+          @apply="applyCandidateOther"
+          @ignore="ignoreCandidate"
+          @restore="restoreCandidate"
+          @close="closeCandidateCloud"
+        />
+        <PrivacyMarkupBar
+          v-else-if="candidateWord"
+          :key="`word-${candidateWord.start}`"
+          :value="candidateWord.value"
+          :name="candidateWordName"
+          word
+          @apply="applyCandidateWord"
+          @close="closeCandidateCloud"
         />
         <ComposerTokenBar
           v-if="isTokenSession(activeSession)"
@@ -4469,7 +4533,7 @@ function filesOf(message: Message): MessageAttachment[] {
             />
             <template #popover>
             <CandidateCloud
-              v-if="candidatePicked"
+              v-if="candidatePicked && !compact"
               ref="candidateCloudRef"
               :name="candidateName"
               :ignored="candidateIgnored"

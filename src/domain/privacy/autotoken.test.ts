@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { autoTokenName, planAutoTokens, valueKey } from "@/domain/privacy/autotoken";
+import {
+  autoTokenName,
+  autoWordName,
+  planAutoTokens,
+  valueKey,
+  wordAt,
+  wordOccurrences,
+} from "@/domain/privacy/autotoken";
 import type { Finding, FindingType } from "@/domain/privacy/detect";
 import type { TokenEntry } from "@/lib/tokens/registry";
 
@@ -118,5 +125,29 @@ describe("privacy/autotoken", () => {
     expect(autoTokenName("card", ["карта", "карта1"])).toBe("карта2");
     // Свободный младший номер важнее максимального: «карта2» занята — берём «карта1».
     expect(autoTokenName("card", ["карта2"])).toBe("карта1");
+  });
+  it("слово под кареткой: границы по буквам и цифрам", () => {
+    const text = "кот и карта-1 рядом";
+    expect(wordAt(text, 2)).toEqual({ start: 0, end: 3 });
+    // Тап между символами ставит каретку после буквы — берём символ слева.
+    expect(wordAt(text, 3)).toEqual({ start: 0, end: 3 });
+    expect(wordAt(text, text.indexOf("карта") + 2)).toEqual({ start: 6, end: 13 });
+    expect(wordAt(text, 4)).toBeNull();
+    expect(wordAt("", 0)).toBeNull();
+  });
+
+  it("вхождения слова ищутся по границам, а не внутри других слов", () => {
+    const text = "кот, который и кот";
+    expect(wordOccurrences(text, "кот")).toEqual([
+      { start: 0, end: 3 },
+      { start: 15, end: 18 },
+    ]);
+    expect(wordOccurrences(text, "ко")).toHaveLength(0);
+  });
+
+  it("имя для обычного слова — «слово1», младший свободный номер", () => {
+    expect(autoWordName([])).toBe("слово1");
+    expect(autoWordName(["слово1"])).toBe("слово2");
+    expect(autoWordName(["слово2"])).toBe("слово1");
   });
 });

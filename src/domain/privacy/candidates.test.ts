@@ -167,4 +167,27 @@ describe("план замены кандидата", () => {
     expect(plan.text).toBe("⟦сумма1⟧ и ⟦сумма2⟧");
     expect(plan.hidden).toBe(1);
   });
+  it("обычное слово без типа находки становится записью generic", () => {
+    const text = "кот и кот";
+    const plan = planCandidateMask(
+      text,
+      [
+        { start: 0, end: 3 },
+        { start: 6, end: 9 },
+      ],
+      "любимец",
+      "generic",
+      [],
+      [],
+    );
+    expect(plan.text).toBe("⟦любимец⟧ и ⟦любимец⟧");
+    expect(plan.hidden).toBe(2);
+    expect(plan.create).toHaveLength(1);
+    expect(plan.create[0]).toMatchObject({ name: "любимец", value: "кот", type: "generic" });
+  });
+
+  it("без имени обычное слово получает «слово1»", () => {
+    const plan = planCandidateMask("кот", [{ start: 0, end: 3 }], "", "generic", [], []);
+    expect(plan.name).toBe("слово1");
+  });
 });

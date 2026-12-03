@@ -13,7 +13,7 @@
 import { nextTick, ref, watch, type Ref } from "vue";
 import { measureCaret, placeBubble } from "@/domain/token/caret-point";
 import { candidateAt, type Candidate } from "@/domain/privacy/candidates";
-import { valueKey } from "@/domain/privacy/autotoken";
+import { valueKey, wordAt } from "@/domain/privacy/autotoken";
 import type { Finding } from "@/domain/privacy/detect";
 
 export interface CandidateCloudDeps {
@@ -38,6 +38,8 @@ export interface CandidateCloudDeps {
   compact: () => boolean;
   /** Скрыть значение: `name` — имя из облачка, `null` — предложенное. */
   apply: (finding: Finding, name: string | null) => void;
+  /** Скрыть обычное слово, которое ПД не считается. */
+  applyWord: (span: { start: number; end: number }, name: string) => void;
   /** «Игнорировать»: остаётся подсвеченным, но больше не предлагается. */
   ignore: (finding: Finding) => void;
   /** Вернуть в подсказки: та же форма снова решает человек. */
@@ -47,6 +49,8 @@ export interface CandidateCloudDeps {
 export function useCandidateCloud(deps: CandidateCloudDeps) {
   /** Находка, для которой открыто облачко. */
   const picked = ref<Finding | null>(null);
+  /** Обычное слово под пальцем: находки нет, но скрыть его человек вправе. */
+  const pickedWord = ref<{ start: number; end: number } | null>(null);
   const pickedName = ref("");
   const pickedIgnored = ref(false);
   const anchor = ref<{ left: number; top: number; below: boolean } | null>(null);
@@ -63,6 +67,7 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
 
   function close(): void {
     picked.value = null;
+    pickedWord.value = null;
     anchor.value = null;
   }
 
@@ -70,13 +75,31 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
   function openAt(caret: number): boolean {
     if (!deps.enabled()) return false;
     const finding = candidateAt(deps.findings(), caret) ?? candidateAt(deps.findings(), caret - 1);
-    if (!finding) return false;
+    if (!finding) return openWord(caret);
     const raw = deps.draft.value.slice(finding.start, finding.end);
     const group = deps.candidates().find((item) => item.key === valueKey(raw));
+    pickedWord.value = null;
     picked.value = finding;
     pickedName.value = group?.name ?? "";
     pickedIgnored.value = deps.isIgnored(raw);
     void place();
+    return true;
+  }
+
+  /**
+   * Тап по слову, которое детектор ПД не считает.
+   *
+   * Облачка тут нет: имя человек придумывает сам, поэтому решение принимает
+   * панель над полем. Открываем её на слове целиком, а не на одном символе.
+   */
+  function openWord(caret: number): boolean {
+    const span = wordAt(deps.draft.value, caret);
+    if (!span) return false;
+    picked.value = null;
+    pickedWord.value = span;
+    pickedName.value = "";
+    pickedIgnored.value = false;
+    anchor.value = null;
     return true;
   }
 
@@ -122,10 +145,16 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
   /** «Другое»: скрываем под своим именем — все вхождения сразу. */
   function applyOther(name: string): void {
     const current = picked.value;
+    const word = pickedWord.value;
     const text = name.trim();
-    if (!current || !text) return;
+    if (!text) return;
+    if (!current && !word) return;
     close();
-    deps.apply(current, text);
+    if (current) {
+      deps.apply(current, text);
+      return;
+    }
+    if (word) deps.applyWord(word, text);
   }
 
   function ignorePicked(): void {
@@ -144,6 +173,18 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
     close();
   }
 
+  /** Слово изменилось или пропало — решение потеряло смысл, закрываем. */
+  watch(
+    () => {
+      const span = pickedWord.value;
+      if (!span) return null;
+      return deps.draft.value.slice(span.start, span.end) || null;
+    },
+    (text) => {
+      if (pickedWord.value && !text) close();
+    },
+  );
+
   /** Облачко переезжает вместе с полем; текст уехал — закрываем. */
   watch(picked, () => void place(), { flush: "post" });
   watch(
@@ -159,6 +200,7 @@ export function useCandidateCloud(deps: CandidateCloudDeps) {
 
   return {
     picked,
+    pickedWord,
     pickedName,
     pickedIgnored,
     anchor,
