@@ -6,14 +6,19 @@
  * если переключил), агенту всегда уходят токены. Правки строки делаются здесь
  * же и сразу попадают в справочник. Отдельная вкладка «Справочник» остаётся
  * для переноса файла и морфологического словаря — это дополнительная функция.
+ *
+ * Заголовок с «×» не скроллируется: список крутится внизу. Можно отметить
+ * несколько строк и удалить / перенести в диалог / в общую коллекцию.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useLocale } from "@/i18n";
 import { formatToken } from "@/domain/token/format";
+import { setSelectedIds, toggleSelectedId, tokenMoveInput } from "@/lib/tokens/bulk";
 import {
   loadTokens,
-  removeToken,
+  removeTokens,
   saveToken,
+  saveTokens,
   tokenEntries,
   TokenError,
   tokensBroken,
@@ -21,7 +26,12 @@ import {
 } from "@/lib/tokens/registry";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 
-const props = defineProps<{ showValues: boolean; sessionId?: string | null }>();
+const props = defineProps<{
+  showValues: boolean;
+  sessionId?: string | null;
+  /** Диалоги для переноса выбранных записей. */
+  sessions?: readonly { id: string; title: string }[];
+}>();
 
 const emit = defineEmits<{
   (e: "close"): void;
@@ -47,9 +57,11 @@ const form = reactive({
 const error = ref("");
 const notice = ref("");
 const revealed = ref<Set<string>>(new Set());
-const pendingRemove = ref<TokenEntry | null>(null);
+const pendingRemoveIds = ref<string[]>([]);
 const query = ref("");
 const openMenuId = ref<string | null>(null);
+const selectedIds = ref<Set<string>>(new Set());
+const moveTargetId = ref("");
 
 const editing = computed(() => creating.value || editingId.value !== null);
 
@@ -74,6 +86,26 @@ const visibleRows = computed(() => {
   });
 });
 
+const selectedCount = computed(() => selectedIds.value.size);
+
+const allVisibleSelected = computed(() => {
+  const list = visibleRows.value;
+  return list.length > 0 && list.every((entry) => selectedIds.value.has(entry.id));
+});
+
+const sessionOptions = computed(() =>
+  (props.sessions ?? []).map((session) => ({
+    id: session.id,
+    title: session.title.trim() || t("chat.ctx.untitled"),
+  })),
+);
+
+const pendingRemoveName = computed(() => {
+  const ids = pendingRemoveIds.value;
+  if (ids.length !== 1) return "";
+  return tokenEntries.value.find((entry) => entry.id === ids[0])?.name ?? "";
+});
+
 const ERROR_KEYS: Record<string, string> = {
   name_required: "tokens.error.name_required",
   name_invalid: "tokens.error.name_invalid",
@@ -91,6 +123,7 @@ function describeTokenError(code: string): string {
 function startEdit(entry?: TokenEntry): void {
   error.value = "";
   notice.value = "";
+  selectedIds.value = new Set();
   if (entry) {
     editingId.value = entry.id;
     creating.value = false;
@@ -142,7 +175,7 @@ async function save(): Promise<void> {
         .filter((item) => item.length > 0),
       note: form.note,
       caseSensitive: form.caseSensitive,
-      ...(form.shared ? { shared: true } : owner ? { sessionId: owner, shared: false } : { shared: false }),
+      ...(form.shared ? { shared: true, sessionId: "" } : owner ? { sessionId: owner, shared: false } : { shared: false }),
       ...(editingId.value ? { id: editingId.value } : {}),
     };
     const saved = await saveToken(input);
@@ -167,17 +200,24 @@ function toggleReveal(id: string): void {
 
 function askRemove(entry: TokenEntry): void {
   notice.value = "";
-  pendingRemove.value = entry;
+  pendingRemoveIds.value = [entry.id];
+}
+
+function askRemoveSelected(): void {
+  if (selectedIds.value.size === 0) return;
+  notice.value = "";
+  pendingRemoveIds.value = [...selectedIds.value];
 }
 
 async function confirmRemove(): Promise<void> {
-  const entry = pendingRemove.value;
-  pendingRemove.value = null;
-  if (!entry) return;
+  const ids = pendingRemoveIds.value;
+  pendingRemoveIds.value = [];
+  if (ids.length === 0) return;
   try {
-    await removeToken(entry.id);
-    if (editingId.value === entry.id) cancelEdit();
-    toggleRevealOff(entry.id);
+    await removeTokens(ids);
+    if (editingId.value && ids.includes(editingId.value)) cancelEdit();
+    for (const id of ids) toggleRevealOff(id);
+    selectedIds.value = setSelectedIds(selectedIds.value, ids, false);
     notice.value = t("tokens.deleted");
   } catch {
     error.value = t("tokens.error.save_failed");
@@ -235,8 +275,54 @@ function openDictionary(): void {
   emit("close");
 }
 
+function isSelected(id: string): boolean {
+  return selectedIds.value.has(id);
+}
+
+function toggleSelect(id: string): void {
+  selectedIds.value = toggleSelectedId(selectedIds.value, id);
+}
+
+function toggleSelectAllVisible(): void {
+  selectedIds.value = setSelectedIds(
+    selectedIds.value,
+    visibleRows.value.map((entry) => entry.id),
+  );
+}
+
+function clearSelection(): void {
+  selectedIds.value = new Set();
+  moveTargetId.value = "";
+}
+
+async function moveSelected(target: Parameters<typeof tokenMoveInput>[1]): Promise<void> {
+  const ids = [...selectedIds.value];
+  if (ids.length === 0) return;
+  const entries = tokenEntries.value.filter((entry) => ids.includes(entry.id));
+  if (entries.length === 0) return;
+  error.value = "";
+  try {
+    await saveTokens(entries.map((entry) => tokenMoveInput(entry, target)));
+    clearSelection();
+    notice.value = t("tokens.sheet.moved", { count: entries.length });
+  } catch (e) {
+    error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
+  }
+}
+
+async function moveSelectedShared(): Promise<void> {
+  await moveSelected({ kind: "shared" });
+}
+
+async function onMoveDialogChange(): Promise<void> {
+  const sessionId = moveTargetId.value.trim();
+  if (!sessionId) return;
+  await moveSelected({ kind: "session", sessionId });
+  moveTargetId.value = "";
+}
+
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && !pendingRemove.value) {
+  if (event.key === "Escape" && pendingRemoveIds.value.length === 0) {
     event.preventDefault();
     emit("close");
   }
@@ -256,163 +342,216 @@ onBeforeUnmount(() => {
   <div class="token-sheet__wrap">
     <div class="token-sheet__backdrop" @click="emit('close')" />
     <aside class="token-sheet" role="dialog" aria-modal="true" :aria-label="t('tokens.sheet.title')">
-      <span class="token-sheet__grab" aria-hidden="true" />
+      <div class="token-sheet__top">
+        <span class="token-sheet__grab" aria-hidden="true" />
 
-      <header class="token-sheet__head">
-        <h2 class="token-sheet__title">{{ t("tokens.sheet.title") }}</h2>
-        <button type="button" class="token-sheet__add" @click="startEdit()">
-          <span aria-hidden="true">+</span>
-          <span class="token-sheet__add-text">{{ t("tokens.sheet.add") }}</span>
-        </button>
-        <button
-          type="button"
-          class="token-sheet__icon token-sheet__close"
-          :aria-label="t('chat.close')"
-          :title="t('chat.close')"
-          @click="emit('close')"
-        >
-          ×
-        </button>
-      </header>
+        <header class="token-sheet__head">
+          <h2 class="token-sheet__title">{{ t("tokens.sheet.title") }}</h2>
+          <button type="button" class="token-sheet__add" @click="startEdit()">
+            <span aria-hidden="true">+</span>
+            <span class="token-sheet__add-text">{{ t("tokens.sheet.add") }}</span>
+          </button>
+          <button
+            type="button"
+            class="token-sheet__icon token-sheet__close"
+            :aria-label="t('chat.close')"
+            :title="t('chat.close')"
+            @click="emit('close')"
+          >
+            ×
+          </button>
+        </header>
 
-      <p class="token-sheet__hint">{{ t("tokens.sheet.hint") }}</p>
-
-      <div v-if="!editing" class="token-sheet__bar">
-        <button
-          type="button"
-          class="token-sheet__seg"
-          :aria-pressed="!showValues"
-          @click="emit('toggle-values')"
-        >
-          {{ showValues ? t("chat.viewTokens") : t("chat.viewData") }}
-        </button>
-        <span class="token-sheet__count">{{ t("tokens.sheet.rows", { count: rows.length }) }}</span>
+        <div v-if="!editing && selectedCount > 0" class="token-sheet__bulk" role="toolbar" :aria-label="t('tokens.sheet.bulk')">
+          <span class="token-sheet__bulk-count">{{ t("tokens.sheet.selected", { count: selectedCount }) }}</span>
+          <button type="button" class="token-sheet__button" @click="clearSelection">
+            {{ t("tokens.sheet.clearSelection") }}
+          </button>
+          <button type="button" class="token-sheet__button is-danger" @click="askRemoveSelected">
+            {{ t("tokens.delete") }}
+          </button>
+          <button type="button" class="token-sheet__button" @click="moveSelectedShared">
+            {{ t("tokens.sheet.moveShared") }}
+          </button>
+          <label class="token-sheet__bulk-move">
+            <span class="token-sheet__visually-hidden">{{ t("tokens.sheet.moveDialog") }}</span>
+            <select
+              v-model="moveTargetId"
+              class="token-sheet__select"
+              :aria-label="t('tokens.sheet.moveDialog')"
+              @change="onMoveDialogChange"
+            >
+              <option value="">{{ t("tokens.sheet.moveDialogPick") }}</option>
+              <option v-for="session in sessionOptions" :key="session.id" :value="session.id">
+                {{ session.title }}
+              </option>
+            </select>
+          </label>
+        </div>
       </div>
 
-      <input
-        v-if="!editing && rows.length > 4"
-        v-model="query"
-        type="search"
-        class="token-sheet__search"
-        :placeholder="t('tokens.sheet.search')"
-        :aria-label="t('tokens.sheet.search')"
-      />
+      <div class="token-sheet__scroll">
+        <p class="token-sheet__hint">{{ t("tokens.sheet.hint") }}</p>
 
-      <p v-if="tokensBroken > 0" class="token-sheet__warn">
-        {{ t("tokens.error.broken", { count: tokensBroken }) }}
-      </p>
-
-      <form v-if="editing" class="token-sheet__form" @submit.prevent="save">
-        <label class="token-sheet__field">
-          <span>{{ t("tokens.name") }}</span>
-          <input v-model="form.name" type="text" :placeholder="t('tokens.namePlaceholder')" />
-        </label>
-        <label class="token-sheet__field">
-          <span>{{ t("tokens.value") }}</span>
-          <textarea v-model="form.value" rows="2" :placeholder="t('tokens.valuePlaceholder')" />
-        </label>
-        <label class="token-sheet__field">
-          <span>{{ t("tokens.variants") }}</span>
-          <textarea v-model="form.variants" rows="2" :placeholder="t('tokens.variantsHint')" />
-        </label>
-        <label class="token-sheet__field">
-          <span>{{ t("tokens.note") }}</span>
-          <input v-model="form.note" type="text" :placeholder="t('tokens.notePlaceholder')" />
-        </label>
-        <label class="token-sheet__check">
-          <input v-model="form.caseSensitive" type="checkbox" />
-          <span>{{ t("tokens.caseSensitive") }}</span>
-        </label>
-        <label class="token-sheet__check">
-          <input v-model="form.shared" type="checkbox" />
-          <span>{{ t("tokens.shared") }}</span>
-        </label>
-        <p v-if="error" class="token-sheet__error" role="alert">{{ error }}</p>
-        <div class="token-sheet__form-actions">
-          <button type="submit" class="token-sheet__button is-primary">{{ t("tokens.save") }}</button>
-          <button type="button" class="token-sheet__button" @click="cancelEdit">
-            {{ t("tokens.cancel") }}
+        <div v-if="!editing" class="token-sheet__bar">
+          <button
+            type="button"
+            class="token-sheet__seg"
+            :aria-pressed="!showValues"
+            @click="emit('toggle-values')"
+          >
+            {{ showValues ? t("chat.viewTokens") : t("chat.viewData") }}
           </button>
+          <span class="token-sheet__count">{{ t("tokens.sheet.rows", { count: rows.length }) }}</span>
+          <label v-if="visibleRows.length > 0" class="token-sheet__select-all">
+            <input
+              type="checkbox"
+              :checked="allVisibleSelected"
+              :aria-label="t('tokens.sheet.selectAll')"
+              @change="toggleSelectAllVisible"
+            />
+            <span>{{ t("tokens.sheet.selectAll") }}</span>
+          </label>
         </div>
-      </form>
 
-      <p v-else-if="rows.length === 0" class="token-sheet__empty">{{ t("tokens.sheet.empty") }}</p>
-      <p v-else-if="visibleRows.length === 0" class="token-sheet__empty">
-        {{ t("tokens.sheet.noMatch") }}
-      </p>
+        <input
+          v-if="!editing && rows.length > 4"
+          v-model="query"
+          type="search"
+          class="token-sheet__search"
+          :placeholder="t('tokens.sheet.search')"
+          :aria-label="t('tokens.sheet.search')"
+        />
 
-      <ul v-else class="token-sheet__list">
-        <li
-          v-for="entry in visibleRows"
-          :key="entry.id"
-          class="token-card"
-          :class="{ 'is-open': openMenuId === entry.id }"
-        >
-          <button
-            type="button"
-            class="token-card__name"
-            :title="t('tokens.sheet.insert')"
-            @click="insertToken(entry.name)"
-          >
-            ⟦{{ entry.name }}⟧
-          </button>
-          <button
-            type="button"
-            class="token-card__value"
-            :title="isRevealed(entry.id) ? t('tokens.hide') : t('tokens.reveal')"
-            @click="toggleReveal(entry.id)"
-          >
-            {{ isRevealed(entry.id) ? entry.value : "••••••" }}
-          </button>
-          <button
-            type="button"
-            class="token-card__kebab"
-            :aria-expanded="openMenuId === entry.id"
-            :aria-label="t('tokens.sheet.actions')"
-            :title="t('tokens.sheet.actions')"
-            @click="toggleMenu(entry.id)"
-          >
-            ⋯
-          </button>
-          <p v-if="entry.note" class="token-card__note">{{ entry.note }}</p>
-          <div v-if="openMenuId === entry.id" class="token-card__actions">
-            <button type="button" class="token-card__action" @click="insertToken(entry.name)">
-              {{ t("tokens.sheet.insert") }}
+        <p v-if="tokensBroken > 0" class="token-sheet__warn">
+          {{ t("tokens.error.broken", { count: tokensBroken }) }}
+        </p>
+        <p v-if="error && !editing" class="token-sheet__error" role="alert">{{ error }}</p>
+
+        <form v-if="editing" class="token-sheet__form" @submit.prevent="save">
+          <label class="token-sheet__field">
+            <span>{{ t("tokens.name") }}</span>
+            <input v-model="form.name" type="text" :placeholder="t('tokens.namePlaceholder')" />
+          </label>
+          <label class="token-sheet__field">
+            <span>{{ t("tokens.value") }}</span>
+            <textarea v-model="form.value" rows="2" :placeholder="t('tokens.valuePlaceholder')" />
+          </label>
+          <label class="token-sheet__field">
+            <span>{{ t("tokens.variants") }}</span>
+            <textarea v-model="form.variants" rows="2" :placeholder="t('tokens.variantsHint')" />
+          </label>
+          <label class="token-sheet__field">
+            <span>{{ t("tokens.note") }}</span>
+            <input v-model="form.note" type="text" :placeholder="t('tokens.notePlaceholder')" />
+          </label>
+          <label class="token-sheet__check">
+            <input v-model="form.caseSensitive" type="checkbox" />
+            <span>{{ t("tokens.caseSensitive") }}</span>
+          </label>
+          <label class="token-sheet__check">
+            <input v-model="form.shared" type="checkbox" />
+            <span>{{ t("tokens.shared") }}</span>
+          </label>
+          <p v-if="error" class="token-sheet__error" role="alert">{{ error }}</p>
+          <div class="token-sheet__form-actions">
+            <button type="submit" class="token-sheet__button is-primary">{{ t("tokens.save") }}</button>
+            <button type="button" class="token-sheet__button" @click="cancelEdit">
+              {{ t("tokens.cancel") }}
             </button>
-            <button type="button" class="token-card__action" @click="copyToken(entry.name)">
-              {{ t("tokens.sheet.copy") }}
-            </button>
-            <button type="button" class="token-card__action" @click="editEntry(entry)">
-              {{ t("tokens.edit") }}
+          </div>
+        </form>
+
+        <p v-else-if="rows.length === 0" class="token-sheet__empty">{{ t("tokens.sheet.empty") }}</p>
+        <p v-else-if="visibleRows.length === 0" class="token-sheet__empty">
+          {{ t("tokens.sheet.noMatch") }}
+        </p>
+
+        <ul v-else class="token-sheet__list">
+          <li
+            v-for="entry in visibleRows"
+            :key="entry.id"
+            class="token-card"
+            :class="{ 'is-open': openMenuId === entry.id, 'is-selected': isSelected(entry.id) }"
+          >
+            <label class="token-card__check">
+              <input
+                type="checkbox"
+                :checked="isSelected(entry.id)"
+                :aria-label="t('tokens.sheet.select')"
+                @change="toggleSelect(entry.id)"
+              />
+            </label>
+            <button
+              type="button"
+              class="token-card__name"
+              :title="t('tokens.sheet.insert')"
+              @click="insertToken(entry.name)"
+            >
+              ⟦{{ entry.name }}⟧
             </button>
             <button
               type="button"
-              class="token-card__action is-danger"
-              @click="removeEntry(entry)"
+              class="token-card__value"
+              :title="isRevealed(entry.id) ? t('tokens.hide') : t('tokens.reveal')"
+              @click="toggleReveal(entry.id)"
             >
-              {{ t("tokens.delete") }}
+              {{ isRevealed(entry.id) ? entry.value : "••••••" }}
             </button>
-          </div>
-        </li>
-      </ul>
+            <button
+              type="button"
+              class="token-card__kebab"
+              :aria-expanded="openMenuId === entry.id"
+              :aria-label="t('tokens.sheet.actions')"
+              :title="t('tokens.sheet.actions')"
+              @click="toggleMenu(entry.id)"
+            >
+              ⋯
+            </button>
+            <p v-if="entry.note" class="token-card__note">{{ entry.note }}</p>
+            <div v-if="openMenuId === entry.id" class="token-card__actions">
+              <button type="button" class="token-card__action" @click="insertToken(entry.name)">
+                {{ t("tokens.sheet.insert") }}
+              </button>
+              <button type="button" class="token-card__action" @click="copyToken(entry.name)">
+                {{ t("tokens.sheet.copy") }}
+              </button>
+              <button type="button" class="token-card__action" @click="editEntry(entry)">
+                {{ t("tokens.edit") }}
+              </button>
+              <button
+                type="button"
+                class="token-card__action is-danger"
+                @click="removeEntry(entry)"
+              >
+                {{ t("tokens.delete") }}
+              </button>
+            </div>
+          </li>
+        </ul>
 
-      <p v-if="notice" class="token-sheet__notice" role="status">{{ notice }}</p>
+        <p v-if="notice" class="token-sheet__notice" role="status">{{ notice }}</p>
 
-      <div class="token-sheet__foot">
-        <button type="button" class="token-sheet__link" @click="openDictionary">
-          {{ t("tokens.sheet.more") }}
-        </button>
+        <div class="token-sheet__foot">
+          <button type="button" class="token-sheet__link" @click="openDictionary">
+            {{ t("tokens.sheet.more") }}
+          </button>
+        </div>
       </div>
     </aside>
 
     <ConfirmModal
-      :open="pendingRemove !== null"
+      :open="pendingRemoveIds.length > 0"
       :title="t('tokens.sheet.removeTitle')"
-      :message="t('tokens.sheet.removeQuestion', { name: pendingRemove?.name ?? '' })"
+      :message="
+        pendingRemoveIds.length === 1
+          ? t('tokens.sheet.removeQuestion', { name: pendingRemoveName })
+          : t('tokens.sheet.removeManyQuestion', { count: pendingRemoveIds.length })
+      "
       :confirm-label="t('tokens.delete')"
       :cancel-label="t('tokens.cancel')"
       @confirm="confirmRemove"
-      @cancel="pendingRemove = null"
+      @cancel="pendingRemoveIds = []"
     />
   </div>
 </template>
@@ -439,16 +578,35 @@ onBeforeUnmount(() => {
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   width: min(92vw, 420px);
   height: 100%;
-  padding: 12px;
   border-inline-start: 1px solid var(--border);
   background: var(--panel);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.28);
-  overflow-y: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
   animation: token-sheet-in 180ms ease;
+}
+
+.token-sheet__top {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 0;
+  background: var(--panel);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.token-sheet__scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Ручка нужна только нижней шторке на телефоне. */
@@ -517,6 +675,55 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+.token-sheet__bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+
+.token-sheet__bulk-count {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-inline-end: 2px;
+}
+
+.token-sheet__bulk-move {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.token-sheet__select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.token-sheet__select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  font-size: 0.74rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.token-sheet__select-all input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .token-sheet__hint {
   margin: 0;
   font-size: 0.76rem;
@@ -526,6 +733,7 @@ onBeforeUnmount(() => {
 
 .token-sheet__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -597,15 +805,15 @@ onBeforeUnmount(() => {
   list-style: none;
 }
 
-/* Строка справочника: имя и значение друг под другом, «⋯» — справа. */
+/* Строка справочника: чекбокс слева, имя/значение, «⋯» справа. */
 .token-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas:
-    "name kebab"
-    "value kebab"
-    "note note"
-    "actions actions";
+    "check name kebab"
+    "check value kebab"
+    "note note note"
+    "actions actions actions";
   gap: 2px 8px;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -613,8 +821,27 @@ onBeforeUnmount(() => {
   background: var(--panel-2);
 }
 
-.token-card.is-open {
+.token-card.is-open,
+.token-card.is-selected {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.token-card__check {
+  grid-area: check;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  cursor: pointer;
+}
+
+.token-card__check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .token-card__name {
@@ -836,6 +1063,11 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
+.token-sheet__button.is-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+
 .token-sheet__link {
   margin-inline-start: auto;
   text-align: right;
@@ -870,12 +1102,19 @@ onBeforeUnmount(() => {
     width: 100%;
     height: auto;
     max-height: 88dvh;
-    padding: 6px 12px calc(10px + env(safe-area-inset-bottom));
     border-inline-start: none;
     border-top: 1px solid var(--border);
     border-radius: 16px 16px 0 0;
     box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.32);
     animation: token-sheet-up 200ms ease;
+  }
+
+  .token-sheet__top {
+    padding: 6px 12px 0;
+  }
+
+  .token-sheet__scroll {
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
   }
 
   .token-sheet__grab {
@@ -913,10 +1152,24 @@ onBeforeUnmount(() => {
     min-height: 44px;
   }
 
+  .token-sheet__select,
+  .token-sheet__button {
+    min-height: 44px;
+  }
+
   .token-sheet__search {
     min-height: 44px;
     /* 16px — иначе iOS увеличивает страницу при фокусе. */
     font-size: 16px;
+  }
+
+  .token-card__check {
+    width: 36px;
+  }
+
+  .token-card__check input {
+    width: 18px;
+    height: 18px;
   }
 
   .token-card__name,
@@ -940,7 +1193,6 @@ onBeforeUnmount(() => {
   }
 
   .token-sheet__button {
-    min-height: 44px;
     padding: 8px 14px;
   }
 }
