@@ -70,7 +70,6 @@ import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
 import ComposerPanel from "@/ui/components/ComposerPanel.vue";
-import ComposerTokenBar from "@/ui/components/ComposerTokenBar.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -197,8 +196,7 @@ import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
 import { useSelectionToken } from "@/views/chat/useSelectionToken";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
-import TokenNamePanel from "@/ui/components/TokenNamePanel.vue";
-import PrivacyHitNav from "@/ui/components/PrivacyHitNav.vue";
+import PrivacyComposerChrome from "@/ui/components/PrivacyComposerChrome.vue";
 import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
 import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { useAttachments } from "@/views/chat/useAttachments";
@@ -1428,6 +1426,8 @@ const OVERHANG_SELECTOR = [
   ".chat-panel__token-row",
   ".chat-panel__token-pick",
   ".token-name-panel",
+  /* Chrome держит panel+row: query находит и детей, и оболочку после выноса. */
+  ".privacy-composer-chrome",
 ].join(",");
 
 /** На сколько верхняя из плашек выступает над доком (px) — ровно столько
@@ -1564,6 +1564,7 @@ function onQuickOutside(event: Event): void {
   }
   if (
     activeHitId.value &&
+    !target.closest(".privacy-composer-chrome") &&
     !target.closest(".token-name-panel") &&
     !target.closest(".privacy-hit-nav") &&
     !target.closest(".chat-panel__token-row")
@@ -1674,7 +1675,7 @@ function onComposerBlur(event: FocusEvent): void {
   if (next && dockEl.value?.contains(next)) return;
   // Тап по панелям токенов (полоса кнопок, список ⟦имя⟧, плашка выделения)
   // ввод не закрывает: они возвращают фокус в поле сами.
-  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet")) return;
+  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .privacy-composer-chrome, .chat-panel__selection, .token-sheet")) return;
   // В поле есть выделение — плашка над ним нужна, а сворачивание ввода её
   // прятало бы: человек выделил слово, тапнул мимо поля (в ленту), а действий
   // так и не увидел. Пока выделение живо, ввод не закрываем.
@@ -1687,7 +1688,7 @@ function onComposerBlur(event: FocusEvent): void {
     // вставки ⟦имя⟧ пропадало и поле, и клавиатура.
     if (
       active?.closest?.(
-        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet",
+        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .privacy-composer-chrome, .chat-panel__selection, .token-sheet",
       )
     )
       return;
@@ -1728,7 +1729,7 @@ function onPanelPress(event: Event): void {
   // сворачивание ввода через onComposerBlur.
   const inTokenPanels = Boolean(
     target.closest(
-      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .chat-panel__selection, .token-sheet",
+      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__token-row, .token-name-panel, .privacy-composer-chrome, .chat-panel__selection, .token-sheet",
     ),
   );
   if (inTokenPanels || active?.closest(".chat-panel__composer, .token-sheet")) {
@@ -4433,40 +4434,33 @@ function filesOf(message: Message): MessageAttachment[] {
             {{ t("chat.cancel") }}
           </button>
         </p>
-        <TokenNamePanel
+        <PrivacyComposerChrome
           v-if="tokenSessionNow"
-          :active="!!activeHit || panelTokenized"
-          :value="panelValue || activeHit?.value || ''"
-          :name="panelName"
+          :panel-active="!!activeHit || panelTokenized"
+          :panel-value="panelValue || activeHit?.value || ''"
+          :panel-name="panelName"
           :row1="privacyChips.row1"
           :row2="privacyChips.row2"
           :hints="privacyNameHints"
           :ignored="activeHit?.status === 'ignored'"
           :tokenized="panelTokenized"
-          @update:name="panelName = $event"
+          :open-hit-count="openHitCount"
+          :active-open-index="activeOpenIndex"
+          :pick-open="tokenPickOpen"
+          :view-values="viewValues"
+          @update:panel-name="panelName = $event"
           @confirm="(n) => void confirmActive(n)"
           @ignore="() => void ignoreActive()"
           @restore="() => void restoreActive()"
           @untokenize="() => untokenizeActive()"
           @close="selectHit(null)"
+          @prev="goPrev"
+          @next="goNext"
+          @dictionary="openDictionary"
+          @toggle-pick="toggleTokenPick"
+          @toggle-values="viewValues = !viewValues"
+          @exit="leaveTokenMode"
         />
-        <div v-if="isTokenSession(activeSession)" class="chat-panel__token-row">
-          <PrivacyHitNav
-            :count="openHitCount"
-            :index="activeOpenIndex"
-            @prev="goPrev"
-            @next="goNext"
-          />
-          <ComposerTokenBar
-            :inline="true"
-            :pick-open="tokenPickOpen"
-            :view-values="viewValues"
-            @dictionary="openDictionary"
-            @toggle-pick="toggleTokenPick"
-            @toggle-values="viewValues = !viewValues"
-            @exit="leaveTokenMode"
-          />
-        </div>
         <AttachmentTray
           :images="pendingImages"
           :docs="pendingDocs"

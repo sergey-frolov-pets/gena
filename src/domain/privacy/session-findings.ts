@@ -256,6 +256,61 @@ export interface HitReplacement {
   insertLen: number;
 }
 
+/**
+ * Спаны → замены с обрезкой краёв пробелов, как в planCandidateMask.
+ *
+ * Пересекающиеся/наезжающие спаны пропускаем (cursor вперёд только по
+ * принятым). Пустые после trim не входят в список.
+ */
+export function replacementsFromSpans(
+  text: string,
+  spans: readonly { start: number; end: number }[],
+  insertLen: number,
+): HitReplacement[] {
+  const source = String(text ?? "");
+  const out: HitReplacement[] = [];
+  const ordered = [...spans]
+    .filter((span) => span.end > span.start)
+    .sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  for (const span of ordered) {
+    if (span.start < cursor) continue;
+    const raw = source.slice(span.start, span.end);
+    const lead = raw.length - raw.trimStart().length;
+    const trail = raw.length - raw.trimEnd().length;
+    const from = span.start + lead;
+    const to = span.end - trail;
+    if (!(to > from)) continue;
+    out.push({ start: from, end: to, insertLen });
+    cursor = to;
+  }
+  return out;
+}
+
+/**
+ * Все точные вхождения `value` в тексте (тип person — fallback без детектора).
+ *
+ * Нужен, когда findingsOfValue пуст, а confirm всё равно маскирует «все».
+ */
+export function collectExactSpans(
+  text: string,
+  value: string,
+  type: FindingType = "person",
+): Array<{ start: number; end: number; type: FindingType }> {
+  const source = String(text ?? "");
+  const needle = String(value ?? "");
+  const spans: Array<{ start: number; end: number; type: FindingType }> = [];
+  if (!needle) return spans;
+  let from = 0;
+  while (from <= source.length) {
+    const at = source.indexOf(needle, from);
+    if (at < 0) break;
+    spans.push({ start: at, end: at + needle.length, type });
+    from = at + needle.length;
+  }
+  return spans;
+}
+
 export interface RemapHitsResult {
   hits: FindingHit[];
   /** Старый id → новый (только сдвинутые composer-хиты). */

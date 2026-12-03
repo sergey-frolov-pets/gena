@@ -8,9 +8,10 @@
  * в `ChatView`.
  */
 import { computed, ref } from "vue";
-import { formAt, type FormStore } from "@/lib/tokens/forms";
-import { highlightSegments, markChatHtml, type MarkSpan } from "@/lib/tokens/highlight";
+import { formLookup, type FormStore } from "@/lib/tokens/forms";
+import { highlightSegments, markChatHtml, segmentsText, type MarkSpan } from "@/lib/tokens/highlight";
 import { restoreValuesWithCase } from "@/lib/tokens/context-case";
+import { shownTokenValue, visibleText } from "@/lib/tokens/display";
 import { findOfferSpans } from "@/domain/token/substitute";
 import { withDeclensions } from "@/lib/tokens/morph/service";
 import type { TokenEntry } from "@/lib/tokens/registry";
@@ -166,18 +167,31 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
    */
   const highlightParts = computed(() => {
     formRevision.value;
-    return deps.isTokenSession(deps.session())
-      ? highlightSegments(
-          deps.draft(),
-          deps.displayValues(),
-          (raw, name, index) =>
-            formAt(tokenForms, name, index) ?? restoreValuesWithCase(raw, deps.dialogTokenLookup),
-          markSpans.value,
-          deps.isAutoToken,
-          deps.isSharedToken,
-        )
-      : [];
+    if (!deps.isTokenSession(deps.session())) return [];
+    // Тот же restore, что у textarea (`visibleText` / `shownTokenValue`):
+    // иначе подложка и глифы расходятся по длине и переносятся в разных местах.
+    const forms = formLookup(tokenForms);
+    return highlightSegments(
+      deps.draft(),
+      deps.displayValues(),
+      (raw, name, index) => shownTokenValue(raw, name, index, forms, deps.dialogTokenLookup),
+      markSpans.value,
+      deps.isAutoToken,
+      deps.isSharedToken,
+    );
   });
+
+  /** Инвариант: сумма кусков подсветки = видимый текст поля. */
+  function highlightMatchesField(): boolean {
+    if (!deps.isTokenSession(deps.session())) return true;
+    const shown = visibleText(
+      deps.draft(),
+      deps.displayValues(),
+      formLookup(tokenForms),
+      deps.dialogTokenLookup,
+    );
+    return segmentsText(highlightParts.value) === shown;
+  }
 
   return {
     messageForms,
@@ -193,5 +207,6 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
     candidateSpans,
     markSpans,
     highlightParts,
+    highlightMatchesField,
   };
 }

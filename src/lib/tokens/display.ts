@@ -19,6 +19,25 @@ import { replaceValues, restoreValues, type TokenEntry } from "./registry";
 export type FormLookup = (name: string, index: number) => string | null;
 
 /**
+ * Что показать вместо одного `⟦имя⟧` в поле и в подложке подсветки.
+ *
+ * Один путь для textarea и marks: иначе фон съезжает с глифами, когда форма
+ * и канон расходятся. Сначала запомненная форма вхождения, иначе канон
+ * справочника (без падежа по предлогу — у одиночного raw контекста нет).
+ */
+export function shownTokenValue(
+  raw: string,
+  name: string,
+  index: number,
+  formFor?: FormLookup,
+  lookup?: TokenLookup,
+): string {
+  const form = formFor?.(name, index) ?? null;
+  if (form && form.trim()) return form;
+  return lookup ? tokensToValues(raw, lookup) : restoreValues(raw);
+}
+
+/**
  * Текст для показа в поле: значения (расшифровка) или сами токены.
  *
  * С `formFor` одноимённые токены получают каждый свою форму — той, что была
@@ -30,10 +49,11 @@ export function visibleText(
   formFor?: FormLookup,
   lookup?: TokenLookup,
 ): string {
-  const read = (raw: string) => (lookup ? tokensToValues(raw, lookup) : restoreValues(raw));
   if (!showValues) return tokenText;
   const source = String(tokenText ?? "");
-  if (!source.includes("⟦")) return read(source);
+  if (!source.includes("⟦")) {
+    return lookup ? tokensToValues(source, lookup) : restoreValues(source);
+  }
   const tokens = parseTokens(source);
   if (tokens.length === 0) return source;
   const counters = new Map<string, number>();
@@ -44,8 +64,7 @@ export function visibleText(
     const key = normalizeTokenName(token.name).toLocaleLowerCase();
     const index = counters.get(key) ?? 0;
     counters.set(key, index + 1);
-    const form = formFor?.(token.name, index) ?? null;
-    out += form && form.trim() ? form : read(token.raw);
+    out += shownTokenValue(token.raw, token.name, index, formFor, lookup);
     from = token.end;
   }
   return out + source.slice(from);
@@ -136,9 +155,7 @@ export function visiblePieces(
     const key = normalizeTokenName(token.name).toLocaleLowerCase();
     const index = counters.get(key) ?? 0;
     counters.set(key, index + 1);
-    const form = formFor?.(token.name, index) ?? null;
-    const read = lookup ? tokensToValues(token.raw, lookup) : restoreValues(token.raw);
-    const shown = form && form.trim() ? form : read;
+    const shown = shownTokenValue(token.raw, token.name, index, formFor, lookup);
     pieces.push({
       draftStart: token.start,
       draftEnd: token.end,

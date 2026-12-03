@@ -1,4 +1,12 @@
 <script setup lang="ts">
+/**
+ * Поле ввода с подложкой подсветки токенов.
+ *
+ * Подложка и textarea делят одни и те же правила переноса и типографики
+ * (`--composer-type-*`), иначе фон «уезжает» относительно глифов.
+ * Прокрутка поля уезжает в transform подложки; gutter полосы прокрутки
+ * компенсируется padding-right на внутреннем слое.
+ */
 import { computed, ref } from "vue";
 import type { HighlightSegment } from "@/lib/tokens/highlight";
 
@@ -45,7 +53,7 @@ function onInput(event: Event): void {
 </script>
 
 <template>
-  <div class="chat-panel__field">
+  <div class="chat-panel__field" :class="{ 'is-token-mode': tokenMode }">
     <div v-if="tokenMode" class="chat-panel__marks" aria-hidden="true">
       <div class="chat-panel__marks-inner" :style="innerStyle">
         <span
@@ -90,11 +98,18 @@ function onInput(event: Event): void {
 
 <style scoped>
 .chat-panel__field {
+  /* Общая типографика поля и подложки: любое расхождение даёт сдвиг фона. */
+  --composer-type-size: 0.9rem;
+  --composer-type-line: 1.4;
+  --composer-type-pad-y: 6px;
+  --composer-type-wrap: anywhere;
+  --composer-type-break: normal;
   position: relative;
   display: flex;
   flex: 1 1 auto;
   /* Высота — по полю, иначе подложка выше текста и подсветка съезжает. */
   align-self: flex-start;
+  align-items: stretch;
   min-width: 0;
 }
 
@@ -107,33 +122,47 @@ function onInput(event: Event): void {
   position: absolute;
   inset: 0;
   z-index: 0;
-  padding: 6px 0;
+  box-sizing: border-box;
+  padding: var(--composer-type-pad-y) 0;
   overflow: hidden;
   color: transparent;
-  font-size: 0.9rem;
-  line-height: 1.4;
+  font: inherit;
+  font-size: var(--composer-type-size);
+  line-height: var(--composer-type-line);
+  letter-spacing: inherit;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: normal;
+  overflow-wrap: var(--composer-type-wrap);
+  word-break: var(--composer-type-break);
   pointer-events: none;
   user-select: none;
 }
 
 /* Внутренний слой едет за прокруткой поля: он и есть «страница» текста. */
 .chat-panel__marks-inner {
+  box-sizing: border-box;
+  font: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: var(--composer-type-wrap);
+  word-break: var(--composer-type-break);
 }
 
 .chat-panel__marks .is-token {
   border-radius: 3px;
   background: var(--token-mark);
+  /* Фон не должен менять метрики глифа. */
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Ещё не заменённая форма справочника: другой цвет, тап решает судьбу. */
 .chat-panel__marks .is-offer {
   border-radius: 3px;
   background: var(--token-offer);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Токен поставило автоскрытие, а не человек. */
@@ -150,6 +179,8 @@ function onInput(event: Event): void {
 .chat-panel__marks .is-candidate {
   border-radius: 3px;
   background: var(--token-candidate);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Ручная пометка фрагмента (выделение в поле). */
@@ -168,26 +199,31 @@ function onInput(event: Event): void {
   position: relative;
   z-index: 1;
   flex: 1 1 auto;
-  align-self: center;
+  /* В token-mode верх совпадает с подложкой: center съезжал на 1–2px. */
+  align-self: stretch;
   width: 100%;
   min-width: 0;
   min-height: 32px;
+  box-sizing: border-box;
   user-select: text;
   -webkit-user-select: text;
   /* Высоту считает autoGrow() по замеру строк; field-sizing: content
      конфликтует с ним и даёт мерцание на границе строк. */
-  padding: 6px 0;
+  padding: var(--composer-type-pad-y) 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 0.9rem;
-  line-height: 1.4;
+  font: inherit;
+  font-size: var(--composer-type-size);
+  line-height: var(--composer-type-line);
+  letter-spacing: inherit;
   resize: none;
   overflow-y: auto;
   scrollbar-gutter: stable;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: var(--composer-type-wrap);
+  word-break: var(--composer-type-break);
 }
 
 .chat-panel__input:focus {
@@ -197,20 +233,19 @@ function onInput(event: Event): void {
 /* Подсказка мельче текста, но строка та же: иначе глифы сидят выше середины поля. */
 .chat-panel__input::placeholder {
   font-size: 0.72rem;
-  line-height: calc(0.9rem * 1.4);
+  line-height: calc(var(--composer-type-size) * var(--composer-type-line));
   letter-spacing: -0.02em;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 @media (max-width: 720px) {
-  .chat-panel__marks,
-  .chat-panel__input {
-    font-size: 1rem;
+  .chat-panel__field {
+    --composer-type-size: 1rem;
   }
   .chat-panel__input::placeholder {
     font-size: 0.84rem;
-    line-height: 1.4;
+    line-height: var(--composer-type-line);
   }
 }
 </style>

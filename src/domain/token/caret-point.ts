@@ -68,8 +68,9 @@ export function measureCaret(
   style.border = "0";
   style.overflow = "hidden";
   style.whiteSpace = "pre-wrap";
+  /* Как у textarea/marks: break-word давал другой перенос и облачко мимо слова. */
   style.overflowWrap = "anywhere";
-  style.wordBreak = "break-word";
+  style.wordBreak = "normal";
   style.visibility = "hidden";
   style.pointerEvents = "none";
 

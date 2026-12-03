@@ -121,4 +121,32 @@ describe("useTokenHighlight", () => {
     expect(h.spellingsOf("вклад")).toEqual(["ВТБ"]);
     expect(h.spellingsOf("нет-такой")).toEqual([]);
   });
+
+  it("подложка и видимый текст поля совпадают по сумме кусков", () => {
+    const draft = ref("о ⟦вклад⟧ и ⟦сумма⟧");
+    const display = ref(true);
+    const entries = [
+      { name: "вклад", value: "вклад ВТБ" },
+      { name: "сумма", value: "1200" },
+    ];
+    const h = useTokenHighlight({
+      session: () => ({ id: "s1" } as never),
+      draft: () => draft.value,
+      displayValues: () => display.value,
+      entries: () => entries as never,
+      privacyText: () => draft.value,
+      privacyFindings: () => [],
+      isTokenSession: () => true,
+      displayContent: (text) => text,
+      tokenEntryByName: (name) => entries.find((item) => item.name === name) as never,
+      dialogTokenLookup: (name) => entries.find((item) => item.name === name)?.value,
+      isAutoToken: () => false,
+      isSharedToken: () => false,
+    });
+    h.tokenForms.set("вклад#0", "вкладе");
+    h.touchForms();
+    expect(h.highlightMatchesField()).toBe(true);
+    display.value = false;
+    expect(h.highlightMatchesField()).toBe(true);
+  });
 });
