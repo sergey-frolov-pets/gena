@@ -78,10 +78,17 @@ export function buildHitsFromFindings(
   const origin: FindingHitOrigin = opts.origin ?? "auto";
   const hits: FindingHit[] = [];
   for (const finding of findings) {
-    const start = Math.trunc(finding.start);
-    const end = Math.trunc(finding.end);
+    let start = Math.trunc(finding.start);
+    let end = Math.trunc(finding.end);
     if (!(end > start)) continue;
-    const raw = sourceText.slice(start, end) || String(finding.value ?? "");
+    // Обрезаем пробелы по краям: иначе подсветка захватывает буквы соседей.
+    const sliced = sourceText.slice(start, end);
+    const lead = sliced.length - sliced.trimStart().length;
+    const trail = sliced.length - sliced.trimEnd().length;
+    start += lead;
+    end -= trail;
+    if (!(end > start)) continue;
+    const raw = sourceText.slice(start, end) || String(finding.value ?? "").trim();
     if (!raw) continue;
     const hit: FindingHit = {
       id: hitId(opts.source, opts.messageId, start, end),

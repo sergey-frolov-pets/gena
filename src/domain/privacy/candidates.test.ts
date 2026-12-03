@@ -142,16 +142,36 @@ describe("план замены кандидата", () => {
     expect(plan.text).toBe("⟦сумма3⟧");
   });
 
-  it("занятое имя получает свободный номер", () => {
+  it("явный выбор существующего имени привязывает другую форму к нему", () => {
+    // «Сергея» → чип «Сергей»: не плодим Сергей2, вызывающий добавит variant.
+    const person = (name: string, value: string): TokenEntry => ({
+      ...entry(name, value),
+      type: "person",
+    });
     const plan = planCandidateMask(
-      "100 ₽",
-      [{ start: 0, end: 5, type: "money" }],
+      "видел Сергея",
+      [{ start: 6, end: 12, type: "person" }],
+      "Сергей",
+      "person",
+      [person("Сергей", "Сергей")],
+      ["Сергей"],
+    );
+    expect(plan.name).toBe("Сергей");
+    expect(plan.create).toEqual([]);
+    expect(plan.text).toBe("видел ⟦Сергей⟧");
+  });
+
+  it("обрезает пробелы по краям спана", () => {
+    const plan = planCandidateMask(
+      " 100 ₽ ",
+      [{ start: 0, end: 7, type: "money" }],
       "сумма1",
       "amount",
-      [entry("сумма1", "999 ₽")],
-      ["сумма1"],
+      [],
+      [],
     );
-    expect(plan.name).toBe("сумма2");
+    expect(plan.text).toBe(" ⟦сумма1⟧ ");
+    expect(plan.create[0]?.value).toBe("100 ₽");
   });
 
   it("не трогает уже стоящие токены", () => {

@@ -135,15 +135,24 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
   });
 
   /** Всё, что подсвечиваем вторым слоем: значения справочника и находки щита. */
-  const markSpans = computed<MarkSpan[]>(() => [
-    ...offerSpans.value.map((span) => ({
-      start: span.start,
-      end: span.end,
-      kind: "offer" as const,
-      name: span.name,
-    })),
-    ...candidateSpans.value,
-  ]);
+  const markSpans = computed<MarkSpan[]>(() => {
+    const candidates = candidateSpans.value;
+    // Offer не должен перекрывать кандидата: иначе цвет мигает и края «плывут».
+    const offers = offerSpans.value
+      .filter(
+        (span) =>
+          !candidates.some(
+            (hit) => span.start < hit.end && hit.start < span.end,
+          ),
+      )
+      .map((span) => ({
+        start: span.start,
+        end: span.end,
+        kind: "offer" as const,
+        name: span.name,
+      }));
+    return [...offers, ...candidates];
+  });
 
   /**
    * Подложка поля ввода: какие слова в нём — токены.

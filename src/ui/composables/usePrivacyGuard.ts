@@ -34,11 +34,11 @@ import {
   planCandidateMask,
 } from "@/domain/privacy/candidates";
 import { gcAutoTokens } from "@/domain/privacy/gc";
-import { formatToken, normalizeTokenName, parseTokens } from "@/domain/token/format";
+import { formatToken, normalizeTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { loadNameBases } from "@/domain/token/name-bases";
-import { entriesForSession, type TokenEntry } from "@/lib/tokens/registry";
+import { entriesForSession, type TokenEntry, type TokenInput } from "@/lib/tokens/registry";
 import { listMessages } from "@/storage/db";
 import { draftKey, readStoredText } from "@/domain/turn/draft";
 import type { Session } from "@/domain/session";
@@ -77,6 +77,8 @@ export interface PrivacyGuardDeps {
   pendingSessionTokenIds: Ref<string[]>;
   autoGrow: () => void | Promise<void>;
   createAutoTokens: (items: readonly PlannedToken[]) => Promise<TokenEntry[] | null>;
+  /** Обновить запись (варианты написания) — как saveToken с id. */
+  saveToken: (input: TokenInput) => Promise<TokenEntry | null>;
   removeTokens: (ids: string[]) => Promise<void | number>;
   /** Сохранить хеши игноров в сессии (без значений ПД). */
   saveIgnoredForms: (sessionId: string, hashes: readonly string[]) => Promise<void>;
@@ -478,12 +480,17 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   }
 
   function applyHiddenText(text: string): void {
+    // Сначала foundText: иначе watch(draft) решит, что скан устарел, и сотрёт хиты.
+    foundText.value = text;
     deps.draft.value = text;
     void nextTick(() => void deps.autoGrow());
   }
 
   /**
    * Подтвердить имя для активного хита (и всех точных вхождений формы по умолчанию).
+   *
+   * Если выбрано имя уже существующего токена («Сергей»), а в тексте другая
+   * форма («Сергея») — добавляем её в variants и ставим тот же `⟦Сергей⟧`.
    */
   async function confirmActive(name: string, scope: "all" | "one" = "all"): Promise<HideResult | null> {
     const hit = activeHit.value;
@@ -508,7 +515,6 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
             (item) => ({ start: item.start, end: item.end, type: item.type }),
           );
 
-    // Для manual без type — все точные совпадения строки.
     const effectiveSpans =
       spans.length > 0
         ? spans
@@ -516,23 +522,64 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
           ? [{ start: hit.start, end: hit.end, type: finding.type }]
           : collectExact(text, hit.value);
 
+    const sessionEntries = entriesForSession(deps.activeSessionId());
     const plan = planCandidateMask(
       text,
       effectiveSpans,
       trimmed,
       candidateTokenType(finding),
-      entriesForSession(deps.activeSessionId()),
+      sessionEntries,
       deps.tokenEntries.value.map((entry) => entry.name),
     );
     if (!plan.hidden) return null;
+
+    const existing = sessionEntries.find(
+      (entry) => tokenNameKey(entry.name) === tokenNameKey(plan.name),
+    );
+    if (existing) {
+      const spelling = hit.value.trim();
+      const known = [existing.value, ...(existing.variants ?? [])].some(
+        (item) => item.trim().toLocaleLowerCase() === spelling.toLocaleLowerCase(),
+      );
+      if (!known && spelling) {
+        const saved = await deps.saveToken({
+          id: existing.id,
+          name: existing.name,
+          value: existing.value,
+          variants: [...(existing.variants ?? []), spelling],
+          note: existing.note,
+          caseSensitive: existing.caseSensitive,
+          sessionId: existing.sessionId,
+          shared: existing.shared,
+        });
+        if (!saved) return null;
+      }
+    }
+
     const created = await createAutoPlan(plan.create);
     if (!created) return null;
     applyHiddenText(plan.text);
     hits.value = setHitStatus(hits.value, hit.id, "tokenized");
+    // Остальные open-хиты с тем же текстом формы тоже закрыты заменой.
+    if (scope !== "one") {
+      hits.value = hits.value.map((item) =>
+        item.source === "composer" &&
+        item.status === "open" &&
+        item.value === hit.value
+          ? { ...item, status: "tokenized" as const }
+          : item,
+      );
+    }
     foundText.value = plan.text;
     const first = openHits(hits.value)[0];
     activeHitId.value = first?.id ?? null;
-    return { before: text, after: plan.text, created, name: trimmed };
+    if (first) applyPanelForHit(first);
+    else {
+      panelName.value = "";
+      panelValue.value = "";
+      panelTokenized.value = false;
+    }
+    return { before: text, after: plan.text, created, name: plan.name };
   }
 
   function collectExact(
@@ -549,6 +596,74 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       from = at + value.length;
     }
     return spans;
+  }
+
+  /**
+   * Перед отправкой: свежий локальный скан композера → хиты и подсветка.
+   *
+   * Нужен, когда после щита текст меняли: иначе openHitCount от устаревших
+   * координат, а подсветка пустая (foundText !== draft). После отмены модалки
+   * находки остаются подсвеченными.
+   */
+  async function prepareSendCheck(): Promise<number> {
+    if (!deps.isTokenSession()) return 0;
+    const text = deps.draft.value;
+    const seq = ++scanSeq;
+    const outcome = await scanPrivacy(text, { model: false });
+    if (seq !== scanSeq) return openHitCount.value;
+    for (const finding of outcome.findings) {
+      const raw = text.slice(finding.start, finding.end) || finding.value;
+      await indexForm(raw);
+    }
+    if (seq !== scanSeq) return openHitCount.value;
+    const taken = deps.tokenEntries.value.map((entry) => entry.name);
+    const nextSuggested = new Map(suggestedByHit.value);
+    const built = buildHitsFromFindings(text, outcome.findings, {
+      source: "composer",
+      isIgnored,
+      origin: "auto",
+    }).filter(
+      (hit) =>
+        !soleTokenName(hit.value) &&
+        !parseTokens(hit.value).some((token) => token.raw === hit.value),
+    );
+    for (const hit of built) {
+      if (hit.status === "open" && hit.type && !nextSuggested.has(hit.id)) {
+        const finding = outcome.findings.find(
+          (item) => item.start === hit.start && item.end === hit.end,
+        );
+        if (finding) {
+          const name = suggestNameFor(finding, [...taken, ...nextSuggested.values()]);
+          nextSuggested.set(hit.id, name);
+        }
+      }
+    }
+    // Сохраняем ручные open/ignored хиты композера, если диапазон ещё на месте.
+    const keptManual = hits.value.filter((hit) => {
+      if (hit.source !== "composer" || hit.origin !== "manual") return false;
+      if (hit.status === "tokenized") return false;
+      if (hit.end > text.length) return false;
+      return text.slice(hit.start, hit.end) === hit.value;
+    });
+    const autoIds = new Set(built.map((hit) => hit.id));
+    const merged = [
+      ...built,
+      ...keptManual.filter((hit) => !autoIds.has(hit.id)),
+    ];
+    hits.value = merged;
+    suggestedByHit.value = nextSuggested;
+    foundText.value = text;
+    const first = openHits(merged)[0];
+    if (first) {
+      activeHitId.value = first.id;
+      applyPanelForHit(first);
+    } else if (!activeHit.value || activeHit.value.source !== "composer") {
+      activeHitId.value = null;
+      panelName.value = "";
+      panelValue.value = "";
+      panelTokenized.value = false;
+    }
+    return openCount(merged);
   }
 
   /** Скрыть все open composer-хиты перед отправкой (кнопка модалки). */
@@ -613,6 +728,18 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     },
   );
 
+  // Черновик уехал от скана — координаты лгут: сбрасываем хиты, иначе
+  // подсветка мигает/пусто, а send всё ещё видит старый openHitCount.
+  watch(deps.draft, (value) => {
+    if (!foundText.value || foundText.value === value) return;
+    hits.value = [];
+    foundText.value = "";
+    activeHitId.value = null;
+    panelName.value = "";
+    panelValue.value = "";
+    panelTokenized.value = false;
+  });
+
   // Совместимость со старыми вызовами ChatView: candidates из open composer hits.
   const candidates = computed(() => {
     formsRevision.value;
@@ -665,6 +792,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     ignoreActive,
     restoreActive,
     confirmActive,
+    prepareSendCheck,
     hideOpenOutgoing,
     shieldHint,
     modelOn,
