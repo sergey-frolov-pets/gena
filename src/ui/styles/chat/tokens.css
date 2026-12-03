@@ -61,6 +61,14 @@
   background: var(--token-candidate);
 }
 
+:deep(.md-candidate.is-manual) {
+  background: var(--token-manual);
+}
+
+:deep(.md-candidate.is-ignored) {
+  background: var(--token-ignored);
+}
+
 :deep(.md-token.is-auto) {
   background: var(--token-auto);
 }

@@ -18,13 +18,25 @@ function setup(options: {
   draft?: string;
   entries?: Entry[];
   privacyText?: string;
-  findings?: { start: number; end: number }[];
+  findings?: {
+    start: number;
+    end: number;
+    origin?: "auto" | "manual";
+    status?: "open" | "ignored" | "tokenized";
+  }[];
 } = {}) {
   const draft = ref(options.draft ?? "");
   const token = ref(options.token ?? true);
   const entries = ref<Entry[]>(options.entries ?? []);
   const privacyText = ref(options.privacyText ?? "");
-  const findings = ref<{ start: number; end: number }[]>(options.findings ?? []);
+  const findings = ref<
+    {
+      start: number;
+      end: number;
+      origin?: "auto" | "manual";
+      status?: "open" | "ignored" | "tokenized";
+    }[]
+  >(options.findings ?? []);
 
   const api = useTokenHighlight({
     session: () => (token.value ? ({ id: "s1" } as never) : undefined),
@@ -76,6 +88,23 @@ describe("useTokenHighlight", () => {
     h.draft.value = "телефон 8 916 000-00-00 и ещё";
     await nextTick();
     expect(h.candidateSpans.value).toEqual([]);
+  });
+
+  it("ручные и игнор-находки помечают спаны manual/ignored", () => {
+    const h = setup({ draft: "Иван и Пётр", privacyText: "Иван и Пётр" });
+    h.findings.value = [
+      { start: 0, end: 4, origin: "manual", status: "open" },
+      { start: 7, end: 11, origin: "auto", status: "ignored" },
+    ];
+    expect(h.candidateSpans.value).toEqual([
+      { start: 0, end: 4, kind: "candidate", manual: true, ignored: false },
+      { start: 7, end: 11, kind: "candidate", manual: false, ignored: true },
+    ]);
+    const parts = h.highlightParts.value.filter((part) => part.candidate);
+    expect(parts).toEqual([
+      { text: "Иван", token: false, candidate: true, manual: true },
+      { text: "Пётр", token: false, candidate: true, ignored: true },
+    ]);
   });
 
   it("формы пишутся по ревизии: смена написания видна подсветке", () => {

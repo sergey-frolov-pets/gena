@@ -27,7 +27,13 @@ export interface TokenHighlightDeps {
   entries: () => TokenEntry[];
   /** Текст, на котором щит искал ПД. */
   privacyText: () => string;
-  privacyFindings: () => readonly { start: number; end: number }[];
+  /** Находки щита: origin/status красят manual/ignored. */
+  privacyFindings: () => readonly {
+    start: number;
+    end: number;
+    origin?: "auto" | "manual";
+    status?: "open" | "ignored" | "tokenized";
+  }[];
   isTokenSession: (session?: Session | null) => boolean;
   displayContent: (text: string, messageId?: string) => string;
   tokenEntryByName: (name: string) => TokenEntry | undefined;
@@ -123,6 +129,8 @@ export function useTokenHighlight(deps: TokenHighlightDeps) {
       start: finding.start,
       end: finding.end,
       kind: "candidate" as const,
+      manual: finding.origin === "manual",
+      ignored: finding.status === "ignored",
     }));
   });
 

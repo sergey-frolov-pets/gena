@@ -171,6 +171,7 @@ export const connectionsMessages = {
   "connections.privacy.checkFail": "Не получилось: {reason}",
   "connections.privacy.badgeOn": "модель",
   "connections.privacy.badgeOff": "только локально",
+  "connections.privacy.confirmPlainSend": "Повторно подтверждать отправку открытых данных",
   "balances.title": "Баланс провайдеров",
   "balances.lead": "Сколько денег осталось у провайдеров и сколько стоят модели. Цены и балансы обновляются запросом к API провайдера по сохранённому ключу.",
   "balances.note": "Снимок баланса показывается до следующего обновления. Ключи не покидают браузер.",
