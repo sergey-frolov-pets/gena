@@ -58,6 +58,7 @@ function onInput(event: Event): void {
             'is-manual': part.manual,
             'is-ignored': part.ignored,
             'is-auto': part.auto,
+            'is-shared': part.shared,
           }"
           >{{ part.text }}</span
         >
@@ -138,6 +139,11 @@ function onInput(event: Event): void {
 /* Токен поставило автоскрытие, а не человек. */
 .chat-panel__marks .is-token.is-auto {
   background: var(--token-auto);
+}
+
+/* Общий токен (во всех диалогах) — свой цвет поверх авто. */
+.chat-panel__marks .is-token.is-shared {
+  background: var(--token-shared);
 }
 
 /* Находка щита ПД: пока не скрыта, стоит в тексте открытым значением. */

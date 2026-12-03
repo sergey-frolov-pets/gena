@@ -50,6 +50,7 @@ function setup(options: {
     tokenEntryByName: (name) => entries.value.find((item) => item.name === name) as never,
     dialogTokenLookup: () => undefined,
     isAutoToken: () => false,
+    isSharedToken: () => false,
   });
 
   return { draft, token, entries, privacyText, findings, ...api };

@@ -20,16 +20,21 @@ import {
   saveToken,
   saveTokens,
   tokenEntries,
+  tokenIsCommon,
   TokenError,
   tokensBroken,
   type TokenEntry,
 } from "@/lib/tokens/registry";
+import { useViewport } from "@/ui/composables/useViewport";
 import ConfirmModal from "@/components/ConfirmModal.vue";
+
+/** Вкладки списка: этот диалог или общая коллекция. */
+type SheetTab = "dialog" | "shared";
 
 const props = defineProps<{
   showValues: boolean;
   sessionId?: string | null;
-  /** Диалоги для переноса выбранных записей. */
+  /** Открытые вкладки устройства — только в них можно перенести. */
   sessions?: readonly { id: string; title: string }[];
 }>();
 
@@ -58,21 +63,60 @@ const error = ref("");
 const notice = ref("");
 const revealed = ref<Set<string>>(new Set());
 const pendingRemoveIds = ref<string[]>([]);
+/** Ожидает подтверждения переноса: общая коллекция или вкладка-диалог. */
+const pendingMove = ref<null | { kind: "shared" } | { kind: "session"; sessionId: string; title: string }>(
+  null,
+);
 const query = ref("");
 const openMenuId = ref<string | null>(null);
 const selectedIds = ref<Set<string>>(new Set());
 const moveTargetId = ref("");
+const sheetTab = ref<SheetTab>("dialog");
+
+/** Область над клавиатурой: fixed inset:0 на телефоне уезжает под неё. */
+const wrapStyle = ref<Record<string, string>>({});
+
+function syncWrapToViewport(): void {
+  if (typeof window === "undefined") return;
+  const viewport = window.visualViewport;
+  const top = Math.round(viewport?.offsetTop ?? 0);
+  const height = Math.round(viewport?.height ?? window.innerHeight);
+  wrapStyle.value = {
+    top: `${top}px`,
+    height: `${height}px`,
+    bottom: "auto",
+  };
+}
+
+useViewport({ onSync: syncWrapToViewport });
 
 const editing = computed(() => creating.value || editingId.value !== null);
 
-/** Строки по алфавиту: длинный список иначе не найти глазами. */
+function belongsToTab(entry: TokenEntry, tab: SheetTab): boolean {
+  if (tab === "shared") return tokenIsCommon(entry);
+  if (tokenIsCommon(entry)) return false;
+  if (entry.sessionId) return entry.sessionId === props.sessionId;
+  // Без сессии и не общий — ждёт привязки к текущему диалогу.
+  return true;
+}
+
+/** Строки вкладки по алфавиту: длинный список иначе не найти глазами. */
 const rows = computed(() =>
-  [...tokenEntries.value].sort((a, b) => {
-    const left = a.name.toLowerCase();
-    const right = b.name.toLowerCase();
-    if (left === right) return 0;
-    return left < right ? -1 : 1;
-  }),
+  tokenEntries.value
+    .filter((entry) => belongsToTab(entry, sheetTab.value))
+    .sort((a, b) => {
+      const left = a.name.toLowerCase();
+      const right = b.name.toLowerCase();
+      if (left === right) return 0;
+      return left < right ? -1 : 1;
+    }),
+);
+
+const dialogCount = computed(
+  () => tokenEntries.value.filter((entry) => belongsToTab(entry, "dialog")).length,
+);
+const sharedCount = computed(
+  () => tokenEntries.value.filter((entry) => belongsToTab(entry, "shared")).length,
 );
 
 const visibleRows = computed(() => {
@@ -93,12 +137,23 @@ const allVisibleSelected = computed(() => {
   return list.length > 0 && list.every((entry) => selectedIds.value.has(entry.id));
 });
 
+/** Только открытые вкладки; текущий диалог в списке не нужен. */
 const sessionOptions = computed(() =>
-  (props.sessions ?? []).map((session) => ({
-    id: session.id,
-    title: session.title.trim() || t("chat.ctx.untitled"),
-  })),
+  (props.sessions ?? [])
+    .filter((session) => session.id && session.id !== props.sessionId)
+    .map((session) => ({
+      id: session.id,
+      title: session.title.trim() || t("chat.ctx.untitled"),
+    })),
 );
+
+const pendingMoveMessage = computed(() => {
+  const move = pendingMove.value;
+  if (!move) return "";
+  const count = selectedIds.value.size;
+  if (move.kind === "shared") return t("tokens.sheet.moveSharedQuestion", { count });
+  return t("tokens.sheet.moveDialogQuestion", { count, title: move.title });
+});
 
 const pendingRemoveName = computed(() => {
   const ids = pendingRemoveIds.value;
@@ -120,6 +175,15 @@ function describeTokenError(code: string): string {
   return key ? t(key as Parameters<typeof t>[0]) : t("tokens.error.save_failed");
 }
 
+function setSheetTab(tab: SheetTab): void {
+  if (sheetTab.value === tab) return;
+  sheetTab.value = tab;
+  selectedIds.value = new Set();
+  moveTargetId.value = "";
+  openMenuId.value = null;
+  if (editing.value) cancelEdit();
+}
+
 function startEdit(entry?: TokenEntry): void {
   error.value = "";
   notice.value = "";
@@ -133,7 +197,7 @@ function startEdit(entry?: TokenEntry): void {
     form.note = entry.note ?? "";
     form.caseSensitive = entry.caseSensitive === true;
     // «Общий» — только явная галочка записи: запись своего диалога не общая.
-    form.shared = entry.shared === true;
+    form.shared = entry.shared === true || tokenIsCommon(entry);
   } else {
     editingId.value = null;
     creating.value = true;
@@ -142,7 +206,8 @@ function startEdit(entry?: TokenEntry): void {
     form.variants = "";
     form.note = "";
     form.caseSensitive = false;
-    form.shared = false;
+    // Новая запись со вкладки «Общие» сразу общая.
+    form.shared = sheetTab.value === "shared";
   }
 }
 
@@ -310,19 +375,41 @@ async function moveSelected(target: Parameters<typeof tokenMoveInput>[1]): Promi
   }
 }
 
-async function moveSelectedShared(): Promise<void> {
-  await moveSelected({ kind: "shared" });
+function askMoveShared(): void {
+  if (selectedIds.value.size === 0) return;
+  notice.value = "";
+  pendingMove.value = { kind: "shared" };
 }
 
-async function onMoveDialogChange(): Promise<void> {
+function onMoveDialogChange(): void {
   const sessionId = moveTargetId.value.trim();
   if (!sessionId) return;
-  await moveSelected({ kind: "session", sessionId });
+  const title =
+    sessionOptions.value.find((session) => session.id === sessionId)?.title ?? t("chat.ctx.untitled");
+  notice.value = "";
+  pendingMove.value = { kind: "session", sessionId, title };
+}
+
+function cancelPendingMove(): void {
+  pendingMove.value = null;
   moveTargetId.value = "";
 }
 
+async function confirmPendingMove(): Promise<void> {
+  const move = pendingMove.value;
+  pendingMove.value = null;
+  moveTargetId.value = "";
+  if (!move) return;
+  if (move.kind === "shared") await moveSelected({ kind: "shared" });
+  else await moveSelected({ kind: "session", sessionId: move.sessionId });
+}
+
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && pendingRemoveIds.value.length === 0) {
+  if (
+    event.key === "Escape" &&
+    pendingRemoveIds.value.length === 0 &&
+    pendingMove.value === null
+  ) {
     event.preventDefault();
     emit("close");
   }
@@ -330,6 +417,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   document.addEventListener("keydown", onKeydown);
+  syncWrapToViewport();
   void loadTokens().catch(() => undefined);
 });
 
@@ -339,7 +427,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="token-sheet__wrap">
+  <div class="token-sheet__wrap" :style="wrapStyle">
     <div class="token-sheet__backdrop" @click="emit('close')" />
     <aside class="token-sheet" role="dialog" aria-modal="true" :aria-label="t('tokens.sheet.title')">
       <div class="token-sheet__top">
@@ -362,6 +450,31 @@ onBeforeUnmount(() => {
           </button>
         </header>
 
+        <div class="token-sheet__tabs" role="tablist" :aria-label="t('tokens.sheet.title')">
+          <button
+            type="button"
+            role="tab"
+            class="token-sheet__tab"
+            :aria-selected="sheetTab === 'dialog'"
+            :class="{ 'is-active': sheetTab === 'dialog' }"
+            @click="setSheetTab('dialog')"
+          >
+            {{ t("tokens.sheet.tabDialog") }}
+            <span class="token-sheet__tab-count">{{ dialogCount }}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="token-sheet__tab"
+            :aria-selected="sheetTab === 'shared'"
+            :class="{ 'is-active': sheetTab === 'shared' }"
+            @click="setSheetTab('shared')"
+          >
+            {{ t("tokens.sheet.tabShared") }}
+            <span class="token-sheet__tab-count">{{ sharedCount }}</span>
+          </button>
+        </div>
+
         <div v-if="!editing && selectedCount > 0" class="token-sheet__bulk" role="toolbar" :aria-label="t('tokens.sheet.bulk')">
           <span class="token-sheet__bulk-count">{{ t("tokens.sheet.selected", { count: selectedCount }) }}</span>
           <button type="button" class="token-sheet__button" @click="clearSelection">
@@ -370,10 +483,15 @@ onBeforeUnmount(() => {
           <button type="button" class="token-sheet__button is-danger" @click="askRemoveSelected">
             {{ t("tokens.delete") }}
           </button>
-          <button type="button" class="token-sheet__button" @click="moveSelectedShared">
+          <button
+            v-if="sheetTab === 'dialog'"
+            type="button"
+            class="token-sheet__button"
+            @click="askMoveShared"
+          >
             {{ t("tokens.sheet.moveShared") }}
           </button>
-          <label class="token-sheet__bulk-move">
+          <label v-if="sessionOptions.length > 0" class="token-sheet__bulk-move">
             <span class="token-sheet__visually-hidden">{{ t("tokens.sheet.moveDialog") }}</span>
             <select
               v-model="moveTargetId"
@@ -472,7 +590,11 @@ onBeforeUnmount(() => {
             v-for="entry in visibleRows"
             :key="entry.id"
             class="token-card"
-            :class="{ 'is-open': openMenuId === entry.id, 'is-selected': isSelected(entry.id) }"
+            :class="{
+              'is-open': openMenuId === entry.id,
+              'is-selected': isSelected(entry.id),
+              'is-shared': tokenIsCommon(entry),
+            }"
           >
             <label class="token-card__check">
               <input
@@ -553,13 +675,29 @@ onBeforeUnmount(() => {
       @confirm="confirmRemove"
       @cancel="pendingRemoveIds = []"
     />
+
+    <ConfirmModal
+      :open="pendingMove !== null"
+      :title="t('tokens.sheet.moveTitle')"
+      :message="pendingMoveMessage"
+      :confirm-label="t('tokens.sheet.moveConfirm')"
+      :cancel-label="t('tokens.cancel')"
+      :danger="false"
+      @confirm="confirmPendingMove"
+      @cancel="cancelPendingMove"
+    />
   </div>
 </template>
 
 <style scoped>
 .token-sheet__wrap {
   position: fixed;
-  inset: 0;
+  /* top/height задаёт wrapStyle по visualViewport — иначе шторка уезжает
+     под клавиатуру на телефоне. inset:0 нельзя: inline top не перебьёт. */
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 60;
   display: flex;
   justify-content: flex-end;
@@ -639,6 +777,57 @@ onBeforeUnmount(() => {
   to {
     transform: translateY(0);
   }
+}
+
+.token-sheet__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 0 2px;
+}
+
+.token-sheet__tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.token-sheet__tab:hover,
+.token-sheet__tab:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-2) 80%, transparent);
+}
+
+.token-sheet__tab.is-active {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--panel-2);
+}
+
+.token-sheet__tab-count {
+  min-width: 1.4em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.token-sheet__tab.is-active .token-sheet__tab-count {
+  background: color-mix(in srgb, var(--token-shared) 55%, var(--border));
+  color: var(--text);
 }
 
 .token-sheet__head {
@@ -824,6 +1013,12 @@ onBeforeUnmount(() => {
 .token-card.is-open,
 .token-card.is-selected {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+/* Общая запись: бирюзовый край — тот же тон, что подсветка в поле. */
+.token-card.is-shared {
+  border-color: color-mix(in srgb, var(--token-shared) 70%, var(--border));
+  box-shadow: inset 3px 0 0 var(--token-shared);
 }
 
 .token-card__check {

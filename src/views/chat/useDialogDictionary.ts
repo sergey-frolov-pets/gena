@@ -11,7 +11,7 @@ import { computed, ref } from "vue";
 import { isValidTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { aliasByName, upsertAlias, type DialogAlias } from "@/domain/token/dialog-alias";
-import { tokenInSession, type TokenEntry } from "@/lib/tokens/registry";
+import { tokenInSession, tokenIsCommon, type TokenEntry } from "@/lib/tokens/registry";
 import type { Message } from "@/domain/message";
 import type { Session } from "@/domain/session";
 
@@ -164,6 +164,20 @@ export function useDialogDictionary(deps: DialogDictionaryDeps) {
     return autoTokenNames.value.has(tokenNameKey(name));
   }
 
+  /** Имена общих записей: в подсветке у них свой цвет. */
+  const sharedTokenNames = computed(() => {
+    const names = new Set<string>();
+    for (const entry of sessionEntries.value) {
+      if (tokenIsCommon(entry)) names.add(tokenNameKey(entry.name));
+    }
+    return names;
+  });
+
+  /** Токен из общей коллекции, а не только этого диалога. */
+  function isSharedToken(name: string): boolean {
+    return sharedTokenNames.value.has(tokenNameKey(name));
+  }
+
   function dialogTokenLookup(name: string): string | undefined {
     const key = tokenNameKey(name);
     const direct = sessionEntries.value.find((entry) => tokenNameKey(entry.name) === key);
@@ -235,6 +249,8 @@ export function useDialogDictionary(deps: DialogDictionaryDeps) {
     visibleTokenNames,
     autoTokenNames,
     isAutoToken,
+    sharedTokenNames,
+    isSharedToken,
     dialogTokenLookup,
     dialogTokenLinks,
     saveDialogAlias,

@@ -79,6 +79,30 @@ describe("highlightSegments: авто-токены и кандидаты", () =>
     expect(parts).toEqual([{ text: "⟦сумма1⟧", token: true, auto: true }]);
   });
 
+  it("общий токен помечен shared", () => {
+    const parts = highlightSegments(
+      "⟦имя⟧",
+      false,
+      () => "",
+      [],
+      () => false,
+      (name) => name === "имя",
+    );
+    expect(parts).toEqual([{ text: "⟦имя⟧", token: true, shared: true }]);
+  });
+
+  it("общий авто-токен несёт оба флага", () => {
+    const parts = highlightSegments(
+      "⟦имя1⟧",
+      false,
+      () => "",
+      [],
+      () => true,
+      () => true,
+    );
+    expect(parts).toEqual([{ text: "⟦имя1⟧", token: true, auto: true, shared: true }]);
+  });
+
   it("ручной токен auto не получает", () => {
     const parts = highlightSegments("⟦вклад⟧ ⟦сумма1⟧", false, () => "", [], (name) => name === "сумма1");
     expect(parts).toEqual([
@@ -117,6 +141,18 @@ describe("markChatHtml: пометки", () => {
   it("авто-токен получает класс is-auto", () => {
     const html = markChatHtml("⟦сумма1⟧", false, () => "", [], (name) => name === "сумма1");
     expect(html).toContain('class="md-token is-auto"');
+  });
+
+  it("общий токен получает класс is-shared", () => {
+    const html = markChatHtml(
+      "⟦имя⟧",
+      false,
+      () => "",
+      [],
+      () => false,
+      (name) => name === "имя",
+    );
+    expect(html).toContain('class="md-token is-shared"');
   });
 
   it("ручной токен без is-auto, кандидат — md-candidate", () => {
