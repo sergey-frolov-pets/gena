@@ -1198,6 +1198,7 @@ const {
   pickManual,
   untokenizeActive,
   selectHit,
+  prepareSendCheck,
   hideOpenOutgoing,
   resetCheck: resetPrivacyCheck,
   runCheck,
@@ -1212,6 +1213,17 @@ const {
   messages,
   pendingSessionTokenIds,
   autoGrow,
+  saveToken: async (input) => {
+    try {
+      return await saveToken(input);
+    } catch (failure) {
+      error.value =
+        failure instanceof TokenError
+          ? describeTokenError(failure.code)
+          : t("tokens.error.save_failed");
+      return null;
+    }
+  },
   createAutoTokens: async (items) => {
     try {
       const created = await saveTokens(
@@ -1253,10 +1265,6 @@ async function onShieldClick(): Promise<void> {
 
 const privacySendOpen = ref(false);
 const privacySendStep = ref<1 | 2>(1);
-
-function needsPrivacySendConfirm(): boolean {
-  return isTokenSession(activeSession.value) && openHitCount.value > 0;
-}
 
 function cancelPrivacySend(): void {
   privacySendOpen.value = false;
@@ -2445,6 +2453,16 @@ const {
   startSession,
 });
 
+/** Свежий скан перед модалкой: после отмены находки остаются подсвеченными. */
+async function gatePrivacySend(): Promise<boolean> {
+  if (!isTokenSession(activeSession.value)) return false;
+  const count = await prepareSendCheck();
+  if (count <= 0) return false;
+  privacySendOpen.value = true;
+  privacySendStep.value = 1;
+  return true;
+}
+
 /** Отправка с проверкой open-находок: при N>0 — модалка, без молчаливого mask. */
 async function send(): Promise<void> {
   error.value = "";
@@ -2458,20 +2476,12 @@ async function send(): Promise<void> {
     pendingTokenSend.value = true;
     return;
   }
-  if (needsPrivacySendConfirm()) {
-    privacySendOpen.value = true;
-    privacySendStep.value = 1;
-    return;
-  }
+  if (await gatePrivacySend()) return;
   await deliverSendNow();
 }
 
 async function sendNow(): Promise<void> {
-  if (needsPrivacySendConfirm()) {
-    privacySendOpen.value = true;
-    privacySendStep.value = 1;
-    return;
-  }
+  if (await gatePrivacySend()) return;
   await deliverSendNow();
 }
 

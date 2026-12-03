@@ -159,14 +159,26 @@ export function planCandidateMask(
   const first = ordered[0];
   if (!first) return { text: source, create: [], hidden: 0, name: "" };
 
-  const sample = source.slice(first.start, first.end);
+  const sample = source.slice(first.start, first.end).trim();
   const key = valueKey(sample);
-  const same = entries.find((entry) => valueKey(entry.value) === key);
+  /** То же значение или уже известный вариант написания. */
+  const sameValue = entries.find(
+    (entry) =>
+      valueKey(entry.value) === key ||
+      (entry.variants ?? []).some((item) => valueKey(item) === key),
+  );
+  /**
+   * Человек явно выбрал имя существующего токена (чипа диалога): «Сергея»
+   * к «Сергей» — не плодим имя2, а привязываем форму к той же записи.
+   */
+  const byName = entries.find(
+    (entry) => tokenNameKey(entry.name) === tokenNameKey(desiredName || ""),
+  );
   const used = new Set([...taken, ...parseTokens(source).map((token) => token.name)].map(tokenNameKey));
-  let name = normalizeTokenName(same?.name || desiredName || "");
+  let name = normalizeTokenName(byName?.name || sameValue?.name || desiredName || "");
   if (!name) name = first.type ? autoTokenName(first.type, [...used]) : autoWordName([...used]);
-  if (!same && used.has(tokenNameKey(name))) {
-    // Имя занято другим значением — берём ближайший свободный номер.
+  // Явный выбор существующего имени важнее занятости: форму добавит вызывающий.
+  if (!byName && !sameValue && used.has(tokenNameKey(name))) {
     const base = name.replace(/\d+$/, "") || name;
     let n = 2;
     while (used.has(tokenNameKey(`${base}${n}`)) && n < 1000) n += 1;
@@ -179,16 +191,23 @@ export function planCandidateMask(
   for (const span of ordered) {
     if (span.start < cursor) continue;
     if (overlaps(span, existing)) continue;
-    pieces.push(source.slice(cursor, span.start));
+    // Края из пробелов не входят в токен — иначе подсветка/замена ест соседей.
+    const raw = source.slice(span.start, span.end);
+    const lead = raw.length - raw.trimStart().length;
+    const trail = raw.length - raw.trimEnd().length;
+    const from = span.start + lead;
+    const to = span.end - trail;
+    if (!(to > from)) continue;
+    pieces.push(source.slice(cursor, from));
     pieces.push(formatToken(name));
-    cursor = span.end;
+    cursor = to;
     hidden += 1;
   }
   if (!hidden) return { text: source, create: [], hidden: 0, name };
   pieces.push(source.slice(cursor));
   return {
     text: pieces.join(""),
-    create: same ? [] : [{ name, value: sample, type }],
+    create: byName || sameValue ? [] : [{ name, value: sample, type }],
     hidden,
     name,
   };

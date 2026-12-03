@@ -43,6 +43,17 @@ function hit(
 
 describe("session-findings", () => {
   describe("buildHitsFromFindings", () => {
+    it("обрезает пробелы в координатах находки", () => {
+      const text = "xx Сергей yy";
+      const hits = buildHitsFromFindings(
+        text,
+        [finding(2, 10, "person", " Сергей ")],
+        { source: "composer", isIgnored: () => false },
+      );
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ start: 3, end: 9, value: "Сергей" });
+    });
+
     it("собирает open-хиты и помечает игнор по точной форме", () => {
       const text = "8 999 ₽ и 8999 ₽";
       const findings = [
@@ -57,6 +68,8 @@ describe("session-findings", () => {
       expect(hits[0]).toMatchObject({
         id: "composer::0:7",
         value: "8 999 ₽",
+        start: 0,
+        end: 7,
         type: "money",
         origin: "auto",
         status: "ignored",
