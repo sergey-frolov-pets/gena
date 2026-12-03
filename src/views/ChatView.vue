@@ -1249,6 +1249,7 @@ const {
   removeTokens,
   saveIgnoredForms: (id, hashes) => setSessionPrivacyIgnoredForms(id, hashes),
   historyText: () => messages.value.map((message) => message.content ?? "").join("\n"),
+  tokenForms,
 });
 
 /** Щит: включить защищённый режим (если ещё нет) и сразу проверить корпус. */

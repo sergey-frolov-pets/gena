@@ -40,6 +40,7 @@ import { scanPrivacy } from "@/lib/privacy/scan";
 import { MASK_LABEL } from "@/domain/privacy/mask";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import { entriesForSession, type TokenEntry, type TokenInput } from "@/lib/tokens/registry";
+import { rememberFormsForSpans, type FormStore } from "@/lib/tokens/forms";
 import { listMessages } from "@/storage/db";
 import { draftKey, readStoredText } from "@/domain/turn/draft";
 import type { Session } from "@/domain/session";
@@ -84,6 +85,8 @@ export interface PrivacyGuardDeps {
   /** Сохранить хеши игноров в сессии (без значений ПД). */
   saveIgnoredForms: (sessionId: string, hashes: readonly string[]) => Promise<void>;
   historyText: () => string;
+  /** Формы вхождений в композере: «Сергея» при ⟦имя1⟧, а не канон. */
+  tokenForms: FormStore;
 }
 
 export interface HideResult {
@@ -566,6 +569,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
 
     const created = await createAutoPlan(plan.create);
     if (!created) return null;
+    // До замены: иначе в режиме значений вместо «Сергея» всплывёт канон «Сергей».
+    rememberFormsForSpans(deps.tokenForms, text, plan.name, effectiveSpans);
     applyHiddenText(plan.text);
     hits.value = setHitStatus(hits.value, hit.id, "tokenized");
     // Остальные open-хиты с тем же текстом формы тоже закрыты заменой.

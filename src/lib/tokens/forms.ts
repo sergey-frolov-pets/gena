@@ -89,6 +89,44 @@ export function rememberForm(
   store.set(storeKey(name, index), value);
 }
 
+function spanOverlapsToken(
+  span: { start: number; end: number },
+  tokens: readonly { start: number; end: number }[],
+): boolean {
+  return tokens.some((token) => !(span.end <= token.start || span.start >= token.end));
+}
+
+/**
+ * Запомнить формы для диапазонов, которые станут ⟦имя⟧ (маска из панели).
+ *
+ * Идём с конца: иначе номера одноимённых вхождений сдвинутся неверно.
+ * Пробелы по краям и уже стоящие токены пропускаем — как `planCandidateMask`.
+ * Без этого «Сергея» → ⟦имя1⟧ в режиме значений показывал бы канон «Сергей».
+ */
+export function rememberFormsForSpans(
+  store: FormStore,
+  text: string,
+  name: string,
+  spans: readonly { start: number; end: number }[],
+): void {
+  const source = String(text ?? "");
+  if (!normalizeTokenName(name) || spans.length === 0) return;
+  const existing = parseTokens(source);
+  const ordered = [...spans]
+    .filter((span) => span.end > span.start)
+    .sort((a, b) => b.start - a.start);
+  for (const span of ordered) {
+    if (spanOverlapsToken(span, existing)) continue;
+    const raw = source.slice(span.start, span.end);
+    const lead = raw.length - raw.trimStart().length;
+    const trail = raw.length - raw.trimEnd().length;
+    const from = span.start + lead;
+    const to = span.end - trail;
+    if (!(to > from)) continue;
+    rememberForm(store, source, name, from, source.slice(from, to));
+  }
+}
+
 /**
  * Сменить форму уже стоящего токена, не сдвигая соседние номера.
  *
