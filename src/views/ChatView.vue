@@ -1803,6 +1803,9 @@ function onComposerBlur(event: FocusEvent): void {
   if (Date.now() < blurGuardUntil) return;
   const next = event.relatedTarget as Node | null;
   if (next && dockEl.value?.contains(next)) return;
+  // Тап по панелям токенов (полоса кнопок, список ⟦имя⟧, плашка выделения)
+  // ввод не закрывает: они возвращают фокус в поле сами.
+  if ((next as HTMLElement | null)?.closest?.(".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__selection, .token-sheet")) return;
   // В поле есть выделение — плашка над ним нужна, а сворачивание ввода её
   // прятало бы: человек выделил слово, тапнул мимо поля (в ленту), а действий
   // так и не увидел. Пока выделение живо, ввод не закрываем.
@@ -1810,6 +1813,15 @@ function onComposerBlur(event: FocusEvent): void {
   window.setTimeout(() => {
     const active = document.activeElement;
     if (active && dockEl.value?.contains(active)) return;
+    // Панели токенов возвращают фокус в поле: пока тап был по ним или фокус
+    // остался на одной из их кнопок, ввод не сворачиваем — иначе после
+    // вставки ⟦имя⟧ пропадало и поле, и клавиатура.
+    if (
+      active?.closest?.(
+        ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__selection, .token-sheet",
+      )
+    )
+      return;
     // Облачко над подсветкой живёт вне дока: тап по нему — работа с токеном,
     // а не уход из чата. Пока облачко открыто, ввод не сворачиваем.
     if (active?.closest(".chat-panel__pick")) return;
@@ -1842,9 +1854,18 @@ function onPanelPress(event: Event): void {
   // Панель ввода и лист токенов: в обоих есть своё поле, и потеря фокуса
   // означает схлопнутую клавиатуру. Переключатель «скрыть/показать» живёт
   // в обоих местах, поэтому закрываем оба случая.
-  if (!active?.closest(".chat-panel__composer, .token-sheet")) return;
-  blurGuardUntil = Date.now() + 1_500;
-  if (event.cancelable) event.preventDefault();
+  // Панель вставки ⟦имя⟧, полоса кнопок и плашка выделения возвращают фокус
+  // в поле сами: тап по ним не должен ни уводить фокус, ни запускать
+  // сворачивание ввода через onComposerBlur.
+  const inTokenPanels = Boolean(
+    target.closest(
+      ".chat-panel__token-pick, .chat-panel__tokenbar, .chat-panel__selection, .token-sheet",
+    ),
+  );
+  if (inTokenPanels || active?.closest(".chat-panel__composer, .token-sheet")) {
+    blurGuardUntil = Date.now() + 1_500;
+    if (event.cancelable) event.preventDefault();
+  }
 }
 
 /* ── Сеть и стабильность ──────────────────────────────────────────────── */
