@@ -11,7 +11,7 @@ import { useLocale } from "@/i18n";
 const props = defineProps<{
   /** Есть активный фрагмент — показываем контролы внутри оболочки. */
   active: boolean;
-  /** Найденный фрагмент целиком. */
+  /** Найденный фрагмент целиком (видимое значение, не скобки токена). */
   value: string;
   /** Черновик / предложенное имя. */
   name: string;
@@ -21,6 +21,8 @@ const props = defineProps<{
   row2: readonly string[];
   /** Фрагмент уже в игноре — вместо «Игнорировать» показываем «Вернуть». */
   ignored?: boolean;
+  /** Выделен уже стоящий токен — показываем снятие токенизации. */
+  tokenized?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +30,7 @@ const emit = defineEmits<{
   confirm: [name: string];
   ignore: [];
   restore: [];
+  untokenize: [];
   close: [];
 }>();
 
@@ -67,7 +70,17 @@ function pickChip(chip: string): void {
         <span v-if="props.value" class="token-name-panel__value" :title="props.value">
           {{ props.value }}
         </span>
-        <form class="token-name-panel__form" @submit.prevent="submit">
+        <template v-if="props.tokenized">
+          <span v-if="props.name" class="token-name-panel__token-label">⟦{{ props.name }}⟧</span>
+          <button
+            type="button"
+            class="token-name-panel__chip is-name"
+            @click="emit('untokenize')"
+          >
+            {{ t("chat.tokens.untokenize") }}
+          </button>
+        </template>
+        <form v-else class="token-name-panel__form" @submit.prevent="submit">
           <input
             type="text"
             class="token-name-panel__input"
@@ -82,7 +95,7 @@ function pickChip(chip: string): void {
           </button>
         </form>
         <button
-          v-if="!props.ignored"
+          v-if="!props.tokenized && !props.ignored"
           type="button"
           class="token-name-panel__chip is-quiet"
           @click="emit('ignore')"
@@ -90,7 +103,7 @@ function pickChip(chip: string): void {
           {{ t("chat.privacy.ignore") }}
         </button>
         <button
-          v-else
+          v-else-if="!props.tokenized"
           type="button"
           class="token-name-panel__chip is-quiet"
           @click="emit('restore')"
@@ -110,7 +123,7 @@ function pickChip(chip: string): void {
         </button>
       </div>
 
-      <div v-if="props.row1.length" class="token-name-panel__strip">
+      <div v-if="!props.tokenized && props.row1.length" class="token-name-panel__strip">
         <button
           v-for="chip in props.row1"
           :key="`r1:${chip}`"
@@ -123,7 +136,7 @@ function pickChip(chip: string): void {
         </button>
       </div>
 
-      <div v-if="props.row2.length" class="token-name-panel__strip">
+      <div v-if="!props.tokenized && props.row2.length" class="token-name-panel__strip">
         <button
           v-for="chip in props.row2"
           :key="`r2:${chip}`"
@@ -171,6 +184,16 @@ function pickChip(chip: string): void {
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
+}
+
+.token-name-panel__token-label {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .token-name-panel__form {

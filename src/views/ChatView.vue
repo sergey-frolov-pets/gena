@@ -65,7 +65,7 @@ import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import { notifyAnswer } from "@/lib/notifications";
-import { describeFieldPick, tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
+import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
 import ComposerPanel from "@/ui/components/ComposerPanel.vue";
@@ -622,19 +622,7 @@ function onComposerSelect(): void {
     }
   }
 
-  // Выделение ровно подсвеченного блока — то же облачко, что и по клику.
-  // После «Другого» облачко не возвращаем: человек уже отказался от этого имени.
-  let covered = other ? null : describeFieldPick(draft.value, start, declinedEntries.value);
-  if (!covered && !other && start > 0) covered = describeFieldPick(draft.value, start - 1, declinedEntries.value);
-  const coveredText = covered ? draft.value.slice(covered.start, covered.end).trim() : "";
-  // Жёлтое значение в одном месте — облачко с готовым токеном, без переименования.
-  // Токен и жёлтое в нескольких местах — плашка под полем.
-  if (covered && text === coveredText && !covered.tokenized && plainOccurrenceCount(text) <= 1) {
-    fieldPick.value = covered;
-    clearSelection();
-    finishOccurrences();
-    return;
-  }
+  // Жёлтое offer-значение ведём в ту же панель имени (не в старое облачко).
   fieldPick.value = null;
   fieldPickAnchor.value = null;
   if (text.length < 2) {
@@ -643,9 +631,40 @@ function onComposerSelect(): void {
   }
   void ensureTokens();
   const known = other ? undefined : findSelectionEntry(text, declinedEntries.value);
+  // Видимый текст выделения (режим значений) — для подписи в панели.
+  const visibleSelected = (() => {
+    if (!displayValues.value) return text;
+    const forms = formLookup(tokenForms);
+    const left = visibleOffsetForDraft(draft.value, start, true, forms, dialogTokenLookup);
+    const right = visibleOffsetForDraft(draft.value, end, true, forms, dialogTokenLookup);
+    const shown = visibleText(draft.value, true, forms, dialogTokenLookup);
+    return shown.slice(Math.min(left, right), Math.max(left, right));
+  })();
+
+  // Выделен сам токен (в т.ч. в режиме значений) → снять токенизацию в панели.
+  if (!other && known && text.trim() === formatToken(known.name)) {
+    pickManual({ start, end, text, displayValue: visibleSelected || known.value });
+    clearSelection();
+    finishOccurrences();
+    return;
+  }
+
   // Нет записи в справочнике — ручная пометка для панели имени (щит).
   if (!other && !known) {
-    pickManual({ start, end, text });
+    pickManual({ start, end, text, displayValue: visibleSelected });
+    clearSelection();
+    finishOccurrences();
+    return;
+  }
+  // Известное значение справочника ещё открытым текстом — тоже в панель имени.
+  if (!other && known) {
+    pickManual({
+      start,
+      end,
+      text,
+      displayValue: visibleSelected || text,
+      suggestedName: known.name,
+    });
     clearSelection();
     finishOccurrences();
     return;
@@ -655,19 +674,12 @@ function onComposerSelect(): void {
     // «Другой»: карточка нового токена для этого же фрагмента.
     selectionForcedNew.value = text;
     selectionName.value = "";
-  } else if (known) {
-    selectionName.value = known.name;
   } else if (selectionSource.value !== text) {
     selectionName.value = "";
   }
   if (!other) selectionForcedNew.value = null;
   selectionSource.value = text;
   selectionConfirm.value = null;
-  // Выделен сам токен: панель добавления с переименованием, без серии замен.
-  if (known && text.trim() === formatToken(known.name)) {
-    finishOccurrences();
-    return;
-  }
 
   // Вхождения того же фрагмента: поле ввода и сообщения открытого диалога.
   // Только счёт — текущее вхождение не подсвечиваем, выделение сделал человек.
@@ -1175,6 +1187,8 @@ const {
   activeOpenIndex,
   activeHitId,
   panelName,
+  panelValue,
+  panelTokenized,
   chips: privacyChips,
   confirmActive,
   ignoreActive,
@@ -1182,6 +1196,7 @@ const {
   goNext,
   goPrev,
   pickManual,
+  untokenizeActive,
   selectHit,
   hideOpenOutgoing,
   resetCheck: resetPrivacyCheck,
@@ -4417,17 +4432,19 @@ function filesOf(message: Message): MessageAttachment[] {
         </p>
         <TokenNamePanel
           v-if="tokenSessionNow"
-          :active="!!activeHit"
-          :value="activeHit?.value ?? ''"
+          :active="!!activeHit || panelTokenized"
+          :value="panelValue || activeHit?.value || ''"
           :name="panelName"
           :row1="privacyChips.row1"
           :row2="privacyChips.row2"
           :ignored="activeHit?.status === 'ignored'"
+          :tokenized="panelTokenized"
           @update:name="panelName = $event"
           @confirm="(n) => void confirmActive(n)"
           @ignore="() => void ignoreActive()"
           @restore="() => void restoreActive()"
-          @close="activeHitId = null"
+          @untokenize="() => untokenizeActive()"
+          @close="selectHit(null)"
         />
         <div v-if="isTokenSession(activeSession)" class="chat-panel__token-row">
           <PrivacyHitNav
