@@ -12,13 +12,13 @@ import ComposerTokenBar from "./ComposerTokenBar.vue";
 const global = { directives: { tip: {}, longpress: {} } };
 
 describe("ComposerTokenBar (smoke)", () => {
-  it("рендерит тулбар с пятью кнопками", () => {
+  it("рендерит тулбар с четырьмя кнопками", () => {
     const wrapper = mount(ComposerTokenBar, {
       props: { pickOpen: false, viewValues: false },
       global,
     });
     expect(wrapper.find('[role="toolbar"]').exists()).toBe(true);
-    expect(wrapper.findAll("button")).toHaveLength(5);
+    expect(wrapper.findAll("button")).toHaveLength(4);
   });
 
   it("каждая кнопка эмитит своё событие", async () => {
@@ -32,19 +32,7 @@ describe("ComposerTokenBar (smoke)", () => {
     expect(wrapper.emitted("dictionary")).toHaveLength(1);
     expect(wrapper.emitted("togglePick")).toHaveLength(1);
     expect(wrapper.emitted("toggleValues")).toHaveLength(1);
-    expect(wrapper.emitted("toggleAuto")).toHaveLength(1);
     expect(wrapper.emitted("exit")).toHaveLength(1);
-  });
-
-  it("тумблер автоподсветки показывает включённое состояние", async () => {
-    const wrapper = mount(ComposerTokenBar, {
-      props: { pickOpen: false, viewValues: false, autoOn: false },
-      global,
-    });
-    const auto = wrapper.findAll("button").at(3);
-    expect(auto?.attributes("aria-pressed")).toBe("false");
-    await wrapper.setProps({ autoOn: true });
-    expect(auto?.attributes("aria-pressed")).toBe("true");
   });
 
   it("отражает открытый список в aria-expanded", async () => {

@@ -196,7 +196,6 @@ import { useSelectionToken } from "@/views/chat/useSelectionToken";
 import { useTokenComposer } from "@/views/chat/useTokenComposer";
 import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import { useCandidateCloud } from "@/ui/composables/useCandidateCloud";
-import CandidateCloud from "@/ui/components/CandidateCloud.vue";
 import PrivacyPeekBar from "@/ui/components/PrivacyPeekBar.vue";
 import PrivacyMarkupBar from "@/ui/components/PrivacyMarkupBar.vue";
 import MarkupSheet from "@/ui/components/MarkupSheet.vue";
@@ -1204,7 +1203,6 @@ const {
   pickedWord: candidateWordRange,
   pickedName: candidateName,
   pickedIgnored: candidateIgnored,
-  anchor: candidateAnchor,
   openAt: openCandidateAt,
   close: closeCandidateCloud,
   applyOther: applyCandidateOther,
@@ -1271,12 +1269,15 @@ const markupChips = computed<string[]>(() => {
   return names;
 });
 
-/** Тумблер автоподсветки: включили — сразу сканируем, выключили — гасим. */
-function togglePrivacyAuto(): void {
-  guardBlur();
-  setPrivacyAutoOn(!privacyAutoOn.value);
-  if (!privacyAutoOn.value) closeCandidateCloud();
-}
+/**
+ * Тумблера «робот» больше нет: защищённый режим — это и есть подсветка.
+ * Вход в токеновый диалог включает её принудительно, выход — гасит.
+ */
+watch(
+  () => isTokenSession(activeSession.value),
+  (on) => setPrivacyAutoOn(on),
+  { immediate: true },
+);
 
 /**
  * Скрытие одним тапом (телефон): снимок для отката и таймер подписи.
@@ -4421,7 +4422,7 @@ function filesOf(message: Message): MessageAttachment[] {
           </button>
         </p>
         <PrivacyPeekBar
-          v-if="isTokenSession(activeSession) && privacyAutoOn && !candidatePicked && !candidateWord && (privacyCandidates.length > 0 || privacyHidden)"
+          v-if="isTokenSession(activeSession) && (privacyCandidates.length > 0 || privacyHidden)"
           :count="privacyCandidates.length"
           :hidden="privacyHiddenName"
           :hidden-count="privacyHiddenCount"
@@ -4453,11 +4454,9 @@ function filesOf(message: Message): MessageAttachment[] {
           v-if="isTokenSession(activeSession)"
           :pick-open="tokenPickOpen"
           :view-values="viewValues"
-          :auto-on="privacyAutoOn"
           @dictionary="openDictionary"
           @toggle-pick="toggleTokenPick"
           @toggle-values="viewValues = !viewValues"
-          @toggle-auto="togglePrivacyAuto"
           @exit="leaveTokenMode"
         />
         <AttachmentTray
@@ -4532,17 +4531,6 @@ function filesOf(message: Message): MessageAttachment[] {
               @scroll="onComposerScroll"
             />
             <template #popover>
-            <CandidateCloud
-              v-if="candidatePicked && !compact"
-              ref="candidateCloudRef"
-              :name="candidateName"
-              :ignored="candidateIgnored"
-              :anchor="candidateAnchor"
-              @apply="applyCandidateOther"
-              @ignore="ignoreCandidate"
-              @restore="restoreCandidate"
-              @close="closeCandidateCloud"
-            />
             <div
               v-if="fieldPick"
               ref="fieldPickEl"
