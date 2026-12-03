@@ -11,6 +11,7 @@
 import { ref } from "vue";
 import { useLocale } from "@/i18n";
 import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
+import SpeechRateMenu from "@/components/SpeechRateMenu.vue";
 import { SPEECH_RATES } from "@/lib/speech";
 import type { Project } from "@/storage/types";
 
@@ -67,8 +68,8 @@ const emit = defineEmits<{
   toggleMdMenu: [];
   saveMarkdown: [withThoughts: boolean];
   speakChat: [];
-  toggleAutoSpeak: [];
-  rateChange: [event: Event];
+  toggleAutoSpeak: [value: boolean];
+  rateChange: [value: number];
   showTitle: [title: string];
   selectProject: [id: string | null];
   createProject: [];
@@ -283,33 +284,14 @@ defineExpose({ menuEl });
         <path d="M20 11v2" />
       </svg>
     </button>
-    <button
+    <SpeechRateMenu
       v-if="speechAvailable"
-      type="button"
-      class="chat-panel__tool"
-      :class="{ 'is-on': autoSpeak }"
-      data-tool="autospeak"
-      v-tip="t('chat.autoSpeak')"
-      :aria-label="t('chat.autoSpeak')"
-      :aria-pressed="autoSpeak"
-      @click="emit('toggleAutoSpeak')"
-    >
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M11 5 6 9H3v6h3l5 4z" />
-        <path d="M16 9a4 4 0 0 1 0 6" />
-        <path d="M19 6a8 8 0 0 1 0 12" />
-      </svg>
-    </button>
-    <select
-      v-if="speechAvailable"
-      class="chat-panel__rate"
-      :value="speechRate"
-      v-tip="t('chat.speechRate')"
-      :aria-label="t('chat.speechRate')"
-      @change="emit('rateChange', $event)"
-    >
-      <option v-for="rate in SPEECH_RATES" :key="rate" :value="rate">{{ rate }}×</option>
-    </select>
+      :rate="speechRate"
+      :rates="SPEECH_RATES"
+      :auto-speak="autoSpeak"
+      @update:rate="emit('rateChange', $event)"
+      @update:auto-speak="emit('toggleAutoSpeak', $event)"
+    />
     </div>
   </Teleport>
 </template>
