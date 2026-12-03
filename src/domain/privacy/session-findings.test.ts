@@ -8,8 +8,11 @@ import {
   nextOpenIndex,
   openCount,
   openHits,
+  nameSuggestions,
   panelChips,
   prevOpenIndex,
+  remapComposerHits,
+  remapSuggestedByHit,
   setHitStatus,
   type FindingHit,
 } from "./session-findings";
@@ -232,14 +235,15 @@ describe("session-findings", () => {
   });
 
   describe("panelChips", () => {
-    it("строит две строки: suggested+bases и токены диалога без дублей row1", () => {
+    it("строит две строки: suggested + основы по алфавиту, диалог без дублей", () => {
       // Основы приходят уже пронумерованными (suggestBaseNames снаружи).
       const chips = panelChips({
         suggestedName: "сумма1",
         nameBases: ["сумма2", "имя1", "сумма1", "", "компания1"],
         dialogTokenNames: ["сумма1", "телефон1", "имя1", "дата1", "телефон1"],
       });
-      expect(chips.row1).toEqual(["сумма1", "сумма2", "имя1", "компания1"]);
+      // suggested первым, основы — А→Я (и < к < с).
+      expect(chips.row1).toEqual(["сумма1", "имя1", "компания1", "сумма2"]);
       expect(chips.row2).toEqual(["телефон1", "дата1"]);
     });
 
@@ -254,6 +258,69 @@ describe("session-findings", () => {
 
     it("пустой ввод даёт пустые строки", () => {
       expect(panelChips({})).toEqual({ row1: [], row2: [] });
+    });
+
+    it("диалог сохраняет переданный порядок (молодые слева снаружи)", () => {
+      const chips = panelChips({
+        dialogTokenNames: ["новый", "старый", "средний"],
+      });
+      expect(chips.row2).toEqual(["новый", "старый", "средний"]);
+    });
+  });
+
+  describe("remapComposerHits", () => {
+    it("сдвигает соседей после замены и помечает пересечения tokenized", () => {
+      const list = [
+        hit({ source: "composer", start: 0, end: 6, value: "Сергей", type: "person" }),
+        hit({ source: "composer", start: 9, end: 13, value: "Иван", type: "person" }),
+        hit({
+          source: "message",
+          messageId: "m1",
+          start: 0,
+          end: 4,
+          value: "Иван",
+          type: "person",
+        }),
+      ];
+      // «Сергей» (6) → ⟦имя1⟧ (7)
+      const { hits: next, idMap } = remapComposerHits(list, [
+        { start: 0, end: 6, insertLen: 7 },
+      ]);
+      expect(next[0]?.status).toBe("tokenized");
+      expect(next[1]).toMatchObject({
+        value: "Иван",
+        start: 10,
+        end: 14,
+        status: "open",
+        id: "composer::10:14",
+      });
+      expect(idMap.get(list[1]!.id)).toBe("composer::10:14");
+      expect(next[2]).toEqual(list[2]);
+    });
+
+    it("переносит подсказки имён на новые id", () => {
+      const suggested = new Map([["composer::9:13", "имя2"]]);
+      const mapped = remapSuggestedByHit(suggested, new Map([["composer::9:13", "composer::10:14"]]));
+      expect(mapped.get("composer::10:14")).toBe("имя2");
+      expect(mapped.has("composer::9:13")).toBe(false);
+    });
+  });
+
+  describe("nameSuggestions", () => {
+    it("фильтрует справочник и диалог по подстроке", () => {
+      expect(nameSuggestions("им", ["имя1", "сумма1", "компания1"], ["имя2", "дата1"])).toEqual([
+        "имя1",
+        "имя2",
+      ]);
+    });
+
+    it("точное совпадение не дублирует подсказку", () => {
+      expect(nameSuggestions("имя1", ["имя1", "имя10"], ["дата1"])).toEqual(["имя10"]);
+    });
+
+    it("пустой запрос — без подсказок", () => {
+      expect(nameSuggestions("", ["имя1"], ["дата1"])).toEqual([]);
+      expect(nameSuggestions("   ", ["имя1"], [])).toEqual([]);
     });
   });
 });

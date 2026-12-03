@@ -228,6 +228,73 @@ export function setHitStatus(
   return changed ? next : [...hits];
 }
 
+/** Замена в координатах исходного текста: [start, end) → insertLen символов. */
+export interface HitReplacement {
+  start: number;
+  end: number;
+  insertLen: number;
+}
+
+export interface RemapHitsResult {
+  hits: FindingHit[];
+  /** Старый id → новый (только сдвинутые composer-хиты). */
+  idMap: Map<string, string>;
+}
+
+/**
+ * После маскировки сдвинуть координаты оставшихся composer-хитов.
+ *
+ * Иначе подсветка «сползает»: текст стал короче/длиннее из‑за `⟦имя⟧`,
+ * а start/end у соседей остались от старого черновика. Пересечения с
+ * заменами помечаем `tokenized`. Сообщения ленты не трогаем.
+ */
+export function remapComposerHits(
+  hits: readonly FindingHit[],
+  replacements: readonly HitReplacement[],
+): RemapHitsResult {
+  const ordered = [...replacements]
+    .filter((item) => item.end > item.start)
+    .sort((a, b) => a.start - b.start);
+  if (!ordered.length) return { hits: [...hits], idMap: new Map() };
+
+  const idMap = new Map<string, string>();
+  const next = hits.map((hit) => {
+    if (hit.source !== "composer") return hit;
+
+    for (const rep of ordered) {
+      if (!(hit.end <= rep.start || hit.start >= rep.end)) {
+        return hit.status === "tokenized" ? hit : { ...hit, status: "tokenized" as const };
+      }
+    }
+
+    let delta = 0;
+    for (const rep of ordered) {
+      if (rep.end <= hit.start) delta += rep.insertLen - (rep.end - rep.start);
+      else break;
+    }
+    if (delta === 0) return hit;
+    const start = hit.start + delta;
+    const end = hit.end + delta;
+    const id = hitId(hit.source, hit.messageId, start, end);
+    if (id !== hit.id) idMap.set(hit.id, id);
+    return { ...hit, start, end, id };
+  });
+  return { hits: next, idMap };
+}
+
+/** Применить карту id к подсказкам имён после remap. */
+export function remapSuggestedByHit(
+  suggested: ReadonlyMap<string, string>,
+  idMap: ReadonlyMap<string, string>,
+): Map<string, string> {
+  if (!idMap.size) return new Map(suggested);
+  const next = new Map<string, string>();
+  for (const [id, name] of suggested) {
+    next.set(idMap.get(id) ?? id, name);
+  }
+  return next;
+}
+
 export interface PanelChipsInput {
   suggestedName?: string;
   nameBases?: readonly string[];
@@ -237,9 +304,10 @@ export interface PanelChipsInput {
 /**
  * Две строки чипов панели имени.
  *
- * `row1` — уникальные непустые `[suggested, ...bases]` (основы уже с номером
+ * `row1` — suggested, затем основы справочника по алфавиту (уже с номером
  * снаружи, через `suggestBaseNames`);
- * `row2` — токены диалога без тех, что уже в первой строке.
+ * `row2` — токены диалога в переданном порядке (снаружи: молодые слева),
+ * без тех, что уже в первой строке.
  */
 export function panelChips(input: PanelChipsInput): { row1: string[]; row2: string[] } {
   const row1: string[] = [];
@@ -252,10 +320,48 @@ export function panelChips(input: PanelChipsInput): { row1: string[]; row2: stri
   };
 
   pushUnique(row1, input.suggestedName);
-  for (const base of input.nameBases ?? []) pushUnique(row1, base);
+  const bases = [...(input.nameBases ?? [])]
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  for (const base of bases) pushUnique(row1, base);
 
   const row2: string[] = [];
   for (const name of input.dialogTokenNames ?? []) pushUnique(row2, name);
 
   return { row1, row2 };
+}
+
+/**
+ * Подсказки имени при печати: из основ справочника и токенов диалога.
+ * Пустой ввод — пустой список (чипы и так видны).
+ */
+export function nameSuggestions(
+  query: string,
+  bases: readonly string[],
+  dialogNames: readonly string[],
+  limit = 12,
+): string[] {
+  const needle = String(query ?? "").trim().toLocaleLowerCase();
+  if (!needle) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const consider = (raw: string | undefined): void => {
+    const name = String(raw ?? "").trim();
+    if (!name || seen.has(name)) return;
+    const lower = name.toLocaleLowerCase();
+    // Точное совпадение не подсказываем: имя уже набрано целиком.
+    if (lower === needle || !lower.includes(needle)) return;
+    seen.add(name);
+    out.push(name);
+  };
+  for (const name of bases) {
+    consider(name);
+    if (out.length >= limit) return out;
+  }
+  for (const name of dialogNames) {
+    consider(name);
+    if (out.length >= limit) return out;
+  }
+  return out;
 }

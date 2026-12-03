@@ -13,13 +13,17 @@ import { formHash } from "@/domain/privacy/declined";
 import {
   buildHitsFromFindings,
   mergeManualHit,
+  nameSuggestions,
   nextOpenIndex,
   openCount,
   openHits,
   panelChips,
   prevOpenIndex,
+  remapComposerHits,
+  remapSuggestedByHit,
   setHitStatus,
   type FindingHit,
+  type HitReplacement,
 } from "@/domain/privacy/session-findings";
 import {
   autoTokenName,
@@ -156,26 +160,48 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     return openList.value.findIndex((hit) => hit.id === id);
   });
 
+  /** Токены диалога: молодые слева (createdAt убывает). */
+  const dialogTokenNames = computed(() =>
+    entriesForSession(deps.activeSessionId())
+      .slice()
+      .sort((a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt)
+      .map((entry) => entry.name),
+  );
+
+  /** Основы справочника с номером — для чипов и подсказок при печати. */
+  const numberedNameBases = computed(() => {
+    const hit = activeHit.value;
+    const suggested =
+      (hit && suggestedByHit.value.get(hit.id)) ||
+      cleanSuggestName(panelName.value, "") ||
+      undefined;
+    const prefer = hit?.type ? MASK_LABEL[hit.type] : "";
+    return suggestBaseNames(
+      loadNameBases(),
+      [...takenNames(), ...(suggested ? [suggested] : []), ...dialogTokenNames.value],
+      prefer,
+    );
+  });
+
   const chips = computed(() => {
     const hit = activeHit.value;
     const suggested =
       (hit && suggestedByHit.value.get(hit.id)) ||
       cleanSuggestName(panelName.value, "") ||
       undefined;
-    const dialogNames = entriesForSession(deps.activeSessionId()).map((entry) => entry.name);
-    // Справочник названий — с номером, как авто-подсказка: «сумма» → «сумма1».
-    const prefer = hit?.type ? MASK_LABEL[hit.type] : "";
-    const numberedBases = suggestBaseNames(
-      loadNameBases(),
-      [...takenNames(), ...(suggested ? [suggested] : []), ...dialogNames],
-      prefer,
-    );
     return panelChips({
       suggestedName: panelTokenized.value ? undefined : suggested,
-      nameBases: numberedBases,
-      dialogTokenNames: dialogNames,
+      nameBases: numberedNameBases.value,
+      dialogTokenNames: dialogTokenNames.value,
     });
   });
+
+  /** Подсказки при вводе имени: справочник + токены диалога. */
+  const nameHints = computed(() =>
+    panelTokenized.value
+      ? []
+      : nameSuggestions(panelName.value, numberedNameBases.value, dialogTokenNames.value),
+  );
 
   /** Composer-хиты как спаны для подсветки (open + ignored). */
   const highlightFindings = computed(() => {
@@ -571,18 +597,13 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     if (!created) return null;
     // До замены: иначе в режиме значений вместо «Сергея» всплывёт канон «Сергей».
     rememberFormsForSpans(deps.tokenForms, text, plan.name, effectiveSpans);
+    const tokenLen = formatToken(plan.name).length;
+    const replacements = replacementsFromSpans(text, effectiveSpans, tokenLen);
     applyHiddenText(plan.text);
-    hits.value = setHitStatus(hits.value, hit.id, "tokenized");
-    // Остальные open-хиты с тем же текстом формы тоже закрыты заменой.
-    if (scope !== "one") {
-      hits.value = hits.value.map((item) =>
-        item.source === "composer" &&
-        item.status === "open" &&
-        item.value === hit.value
-          ? { ...item, status: "tokenized" as const }
-          : item,
-      );
-    }
+    // Сдвигаем координаты соседей — иначе подсветка сползает на чужие буквы.
+    const remapped = remapComposerHits(hits.value, replacements);
+    hits.value = remapped.hits;
+    suggestedByHit.value = remapSuggestedByHit(suggestedByHit.value, remapped.idMap);
     foundText.value = plan.text;
     const first = openHits(hits.value)[0];
     activeHitId.value = first?.id ?? null;
@@ -593,6 +614,32 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       panelTokenized.value = false;
     }
     return { before: text, after: plan.text, created, name: plan.name };
+  }
+
+  /** Спаны → замены с обрезкой краёв, как в planCandidateMask. */
+  function replacementsFromSpans(
+    text: string,
+    spans: readonly { start: number; end: number }[],
+    insertLen: number,
+  ): HitReplacement[] {
+    const source = String(text ?? "");
+    const out: HitReplacement[] = [];
+    const ordered = [...spans]
+      .filter((span) => span.end > span.start)
+      .sort((a, b) => a.start - b.start);
+    let cursor = 0;
+    for (const span of ordered) {
+      if (span.start < cursor) continue;
+      const raw = source.slice(span.start, span.end);
+      const lead = raw.length - raw.trimStart().length;
+      const trail = raw.length - raw.trimEnd().length;
+      const from = span.start + lead;
+      const to = span.end - trail;
+      if (!(to > from)) continue;
+      out.push({ start: from, end: to, insertLen });
+      cursor = to;
+    }
+    return out;
   }
 
   function collectExact(
@@ -792,6 +839,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     panelValue,
     panelTokenized,
     chips,
+    nameHints,
     candidates,
     isIgnored,
     runCheck,
