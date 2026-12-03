@@ -8,7 +8,7 @@
  * Сама полоска ничего не считает: имена приходят готовыми, действия уходят
  * событиями в ChatView, как у облачка кандидата.
  */
-import { nextTick, ref, watch } from "vue";
+import { nextTick, onMounted, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 
 const props = defineProps<{
@@ -20,6 +20,11 @@ const props = defineProps<{
   ignored?: boolean;
   /** Имена токенов того же типа из справочника диалога. */
   chips?: readonly string[];
+  /**
+   * Обычное слово без находки: имя сразу вводится, подсказок и игнора нет —
+   * детектор про это слово ничего не знает, игнорировать нечего.
+   */
+  word?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -32,7 +37,7 @@ const emit = defineEmits<{
 const { t } = useLocale();
 const nameEl = ref<HTMLInputElement | null>(null);
 /** «Другое»: человек вводит своё имя вместо предложенного. */
-const custom = ref(false);
+const custom = ref(!!props.word);
 const draftName = ref("");
 
 watch(
@@ -50,6 +55,10 @@ watch(
     custom.value = false;
   },
 );
+
+onMounted(() => {
+  if (props.word) void nextTick(() => nameEl.value?.focus());
+});
 
 function startOther(): void {
   custom.value = true;
@@ -73,6 +82,7 @@ function submitOther(): void {
     <div class="privacy-bar__row">
       <span class="privacy-bar__value" :title="props.value">{{ props.value }}</span>
       <button
+        v-if="props.name && !props.word"
         type="button"
         class="privacy-bar__chip is-name"
         :title="t('chat.privacy.applyAll')"
@@ -106,20 +116,27 @@ function submitOther(): void {
           {{ chip }}
         </button>
       </div>
-      <button type="button" class="privacy-bar__chip is-quiet" @click="startOther">
-        {{ t("chat.privacy.other") }}
-      </button>
       <button
-        v-if="!props.ignored"
+        v-if="!props.word"
         type="button"
         class="privacy-bar__chip is-quiet"
-        @click="emit('ignore')"
+        @click="startOther"
       >
-        {{ t("chat.privacy.ignore") }}
+        {{ t("chat.privacy.other") }}
       </button>
-      <button v-else type="button" class="privacy-bar__chip is-quiet" @click="emit('restore')">
-        {{ t("chat.privacy.unignore") }}
-      </button>
+      <template v-if="props.name && !props.word">
+        <button
+          v-if="!props.ignored"
+          type="button"
+          class="privacy-bar__chip is-quiet"
+          @click="emit('ignore')"
+        >
+          {{ t("chat.privacy.ignore") }}
+        </button>
+        <button v-else type="button" class="privacy-bar__chip is-quiet" @click="emit('restore')">
+          {{ t("chat.privacy.unignore") }}
+        </button>
+      </template>
     </div>
 
     <form v-if="custom" class="privacy-bar__form" @submit.prevent="submitOther">
@@ -249,6 +266,11 @@ function submitOther(): void {
   color: var(--text);
   font: inherit;
   font-size: 13px;
+}
+
+.privacy-bar__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* На десктопе решение принимается облачком у слова — полоска там лишняя. */

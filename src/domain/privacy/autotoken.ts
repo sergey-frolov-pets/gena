@@ -166,3 +166,74 @@ export function tokenNameOfValue(value: string, entries: readonly TokenEntry[]):
   if (!key) return undefined;
   return entries.find((entry) => valueKey(entry.value) === key)?.name;
 }
+
+/**
+ * Имя для слова, которое ПД не считается: «слово1», «слово2».
+ *
+ * Человек всё равно напишет своё в панели, но пустое имя выглядит поломкой —
+ * подставляем нейтральное и сразу ставим его в поле ввода.
+ */
+export function autoWordName(taken: readonly string[]): string {
+  const used = new Set(taken.map((name) => tokenNameKey(name)));
+  let n = 1;
+  while (used.has(tokenNameKey(`слово${n}`)) && n < 1000) n += 1;
+  return `слово${n}`;
+}
+
+/** Буква, цифра или подчёркивание — то, из чего состоит «слово» под пальцем. */
+function isWordChar(ch: string | undefined): boolean {
+  return !!ch && /[\p{L}\p{N}_]/u.test(ch);
+}
+
+/**
+ * Слово под кареткой: границы по буквам и цифрам.
+ *
+ * Тап между символами даёт позицию после буквы — берём символ слева. Каретка
+ * на пробеле слова не даёт: панель с пустым фрагментом бесполезна.
+ * Дефис внутри слова («карта-1») слово не разрывает, но крайним не считается.
+ */
+export function wordAt(text: string, offset: number): { start: number; end: number } | null {
+  const source = String(text ?? "");
+  if (!source) return null;
+  const pos = Math.min(Math.max(Math.trunc(offset), 0), source.length);
+  let index = pos;
+  if (!isWordChar(source[index]) && isWordChar(source[index - 1])) index = pos - 1;
+  if (!isWordChar(source[index])) return null;
+  let start = index;
+  while (start > 0 && isWordChar(source[start - 1])) start -= 1;
+  let end = index + 1;
+  while (end < source.length && isWordChar(source[end])) end += 1;
+  // Дефис внутри: «карта-1» — одно слово, пока справа снова буква или цифра.
+  while (source[end] === "-" && isWordChar(source[end + 1])) {
+    end += 1;
+    while (end < source.length && isWordChar(source[end])) end += 1;
+  }
+  if (end - start < 2) return null;
+  return { start, end };
+}
+
+/**
+ * Все вхождения слова по границам — для скрытия того, что ПД не считается.
+ *
+ * Находок у обычного слова нет, поэтому опираемся на сам текст: «кот» не
+ * должен находиться внутри «который», а «карта-1» остаётся одним словом.
+ */
+export function wordOccurrences(
+  text: string,
+  word: string,
+): { start: number; end: number }[] {
+  const source = String(text ?? "");
+  const needle = String(word ?? "");
+  if (!source || !needle) return [];
+  const found: { start: number; end: number }[] = [];
+  let from = 0;
+  for (;;) {
+    const at = source.indexOf(needle, from);
+    if (at < 0) break;
+    if (!isWordChar(source[at - 1]) && !isWordChar(source[at + needle.length])) {
+      found.push({ start: at, end: at + needle.length });
+    }
+    from = at + 1;
+  }
+  return found;
+}

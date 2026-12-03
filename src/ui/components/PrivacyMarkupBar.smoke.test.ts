@@ -61,4 +61,19 @@ describe("PrivacyMarkupBar (smoke)", () => {
     await wrapper.get(".privacy-bar__close").trigger("click");
     expect(wrapper.emitted("close")).toHaveLength(1);
   });
+  it("обычное слово: сразу поле имени, без подсказок и игнора", () => {
+    const wrapper = mountBar({ value: "кот", name: "", chips: [], word: true });
+    expect(wrapper.get(".privacy-bar__value").text()).toBe("кот");
+    expect(wrapper.find(".privacy-bar__input").exists()).toBe(true);
+    // Предложенного имени нет, «Другое» и игнор не нужны — поле уже открыто.
+    expect(wrapper.findAll(".privacy-bar__chip.is-name")).toHaveLength(1);
+    expect(wrapper.findAll(".privacy-bar__chip.is-quiet")).toHaveLength(0);
+  });
+
+  it("имя из формы слова уходит событием", async () => {
+    const wrapper = mountBar({ value: "кот", name: "", word: true });
+    await wrapper.get(".privacy-bar__input").setValue("любимец");
+    await wrapper.get(".privacy-bar__form").trigger("submit");
+    expect(wrapper.emitted("apply")?.[0]).toEqual(["любимец"]);
+  });
 });
