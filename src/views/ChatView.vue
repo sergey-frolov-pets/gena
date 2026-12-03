@@ -1190,6 +1190,7 @@ const {
   panelValue,
   panelTokenized,
   chips: privacyChips,
+  nameHints: privacyNameHints,
   confirmActive,
   ignoreActive,
   restoreActive,
@@ -4448,6 +4449,7 @@ function filesOf(message: Message): MessageAttachment[] {
           :name="panelName"
           :row1="privacyChips.row1"
           :row2="privacyChips.row2"
+          :hints="privacyNameHints"
           :ignored="activeHit?.status === 'ignored'"
           :tokenized="panelTokenized"
           @update:name="panelName = $event"

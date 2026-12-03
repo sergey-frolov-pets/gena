@@ -19,6 +19,8 @@ const props = defineProps<{
   row1: readonly string[];
   /** Чипы второй строки: токены диалога. */
   row2: readonly string[];
+  /** Подсказки при печати имени (справочник + диалог). */
+  hints?: readonly string[];
   /** Фрагмент уже в игноре — вместо «Игнорировать» показываем «Вернуть». */
   ignored?: boolean;
   /** Выделен уже стоящий токен — показываем снятие токенизации. */
@@ -81,15 +83,32 @@ function pickChip(chip: string): void {
           </button>
         </template>
         <form v-else class="token-name-panel__form" @submit.prevent="submit">
-          <input
-            type="text"
-            class="token-name-panel__input"
-            :value="props.name"
-            :placeholder="t('chat.privacy.tokenName')"
-            :aria-label="t('chat.privacy.tokenName')"
-            enterkeyhint="done"
-            @input="onNameInput"
-          />
+          <div class="token-name-panel__name-wrap">
+            <input
+              type="text"
+              class="token-name-panel__input"
+              :value="props.name"
+              :placeholder="t('chat.privacy.tokenName')"
+              :aria-label="t('chat.privacy.tokenName')"
+              :aria-autocomplete="'list'"
+              :aria-expanded="(props.hints?.length ?? 0) > 0"
+              enterkeyhint="done"
+              autocomplete="off"
+              @input="onNameInput"
+            />
+            <ul
+              v-if="props.hints && props.hints.length > 0"
+              class="token-name-panel__hints"
+              role="listbox"
+              :aria-label="t('chat.privacy.tokenName')"
+            >
+              <li v-for="hint in props.hints" :key="hint" role="option">
+                <button type="button" class="token-name-panel__hint" @click="pickChip(hint)">
+                  {{ hint }}
+                </button>
+              </li>
+            </ul>
+          </div>
           <button type="submit" class="token-name-panel__chip is-name">
             {{ t("chat.privacy.hide") }}
           </button>
@@ -204,9 +223,15 @@ function pickChip(chip: string): void {
   min-width: 0;
 }
 
-.token-name-panel__input {
+.token-name-panel__name-wrap {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.token-name-panel__input {
+  width: 100%;
+  box-sizing: border-box;
   min-height: 34px;
   padding: 4px 8px;
   border: 1px solid var(--accent);
@@ -215,6 +240,44 @@ function pickChip(chip: string): void {
   color: var(--text);
   font: inherit;
   font-size: 13px;
+}
+
+.token-name-panel__hints {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  top: calc(100% + 2px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+
+.token-name-panel__hint {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.token-name-panel__hint:hover,
+.token-name-panel__hint:focus-visible {
+  background: rgba(59, 130, 246, 0.14);
+  color: var(--accent);
 }
 
 .token-name-panel__input:focus-visible {
