@@ -273,10 +273,4 @@ function submitOther(): void {
   outline-offset: 1px;
 }
 
-/* На десктопе решение принимается облачком у слова — полоска там лишняя. */
-@media (min-width: 721px) {
-  .privacy-bar {
-    display: none;
-  }
-}
 </style>

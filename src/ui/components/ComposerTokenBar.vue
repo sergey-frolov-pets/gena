@@ -6,15 +6,12 @@ const props = defineProps<{
   pickOpen: boolean;
   /** Показаны значения (а не имена токенов). */
   viewValues: boolean;
-  /** Автоподсветка ПД включена. */
-  autoOn?: boolean;
 }>();
 
 const emit = defineEmits<{
   dictionary: [];
   togglePick: [];
   toggleValues: [];
-  toggleAuto: [];
   exit: [];
 }>();
 
@@ -62,22 +59,6 @@ const { t } = useLocale();
           <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
           <circle cx="12" cy="12" r="2.6" />
           <path v-if="props.viewValues" d="M4 4l16 16" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="chat-panel__token-btn is-icon"
-        v-tip="props.autoOn ? t('chat.privacy.autoOn') : t('chat.privacy.auto')"
-        :aria-label="props.autoOn ? t('chat.privacy.autoOn') : t('chat.privacy.auto')"
-        :class="{ 'is-auto': props.autoOn }"
-        :aria-pressed="props.autoOn ? 'true' : 'false'"
-        @click="emit('toggleAuto')"
-      >
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="4" y="8" width="16" height="11" rx="3" />
-          <path d="M12 8V4M9 19v2M15 19v2" />
-          <circle cx="9" cy="13" r="1.2" fill="currentColor" stroke="none" />
-          <circle cx="15" cy="13" r="1.2" fill="currentColor" stroke="none" />
         </svg>
       </button>
       <button
@@ -177,15 +158,9 @@ const { t } = useLocale();
   border-color: var(--accent);
 }
 
-.chat-panel__token-btn[aria-pressed="true"],
-.chat-panel__token-btn.is-auto {
+.chat-panel__token-btn[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent);
-}
-
-/* Автоподсветка: кнопка горит синим, пока режим включён. */
-.chat-panel__token-btn.is-auto {
-  background: color-mix(in srgb, var(--token-candidate) 60%, var(--panel));
 }
 
 /* Кнопки панели токенов — того же размера, что кнопки шапки чата. */
