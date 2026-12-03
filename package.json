@@ -1,7 +1,7 @@
 {
   "name": "gena",
   "private": true,
-  "version": "0.2.202",
+  "version": "0.2.203",
   "type": "module",
   "description": "Gena — serverless messenger SPA with agent connections, encrypted keys, IndexedDB history",
   "scripts": {
