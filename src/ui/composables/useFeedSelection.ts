@@ -173,6 +173,7 @@ export function useFeedSelection(deps: FeedSelectionDeps) {
 
   /** Что выделено в ленте: текст и сообщение, внутри которого он лежит. */
   function readSelection(): void {
+    if (Date.now() < suppressUntil) return;
     if (!deps.isTokenSession(deps.activeSession.value)) {
       clear();
       return;
@@ -220,9 +221,21 @@ export function useFeedSelection(deps: FeedSelectionDeps) {
   }
 
   let selectTimer = 0;
+  /** До этого момента чтение выделения молчит: смена «значения ⇄ токены»
+   *  перерисовывает HTML и selectionchange снова открывал облачко. */
+  let suppressUntil = 0;
+
+  /** На время `ms` не открывать панель/облачко из выделения ленты. */
+  function suppressSelect(ms = 250): void {
+    suppressUntil = Date.now() + ms;
+    window.clearTimeout(selectTimer);
+    selectTimer = 0;
+    clear();
+  }
 
   /** Выделение в ленте с задержкой: на телефоне маркеры двигаются после touchend. */
   function readSelectionSoon(): void {
+    if (Date.now() < suppressUntil) return;
     window.clearTimeout(selectTimer);
     selectTimer = window.setTimeout(readSelection, 120);
   }
@@ -351,6 +364,7 @@ export function useFeedSelection(deps: FeedSelectionDeps) {
     feedAlreadyToken: alreadyToken,
     feedPanel: panel,
     clearFeedSelection: clear,
+    suppressFeedSelect: suppressSelect,
     onFeedSelect: readSelection,
     onFeedSelectSoon: readSelectionSoon,
     tokenAtPoint,
