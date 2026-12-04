@@ -41,12 +41,12 @@ describe("ChatToolbar layout", () => {
     const Host = defineComponent({
       components: { ChatToolbar },
       template: `
-        <div>
-          <header class="topbar">
+        <div class="app" style="display:flex;flex-direction:column;height:420px;overflow:hidden">
+          <header class="topbar" style="flex:0 0 auto;overflow:hidden;position:relative;z-index:5">
             <div id="topbar-project" class="topbar__project"></div>
             <div id="topbar-tools" class="topbar-tools"></div>
           </header>
-          <div class="chat-panel">
+          <div class="chat-panel" style="flex:1 1 auto;min-height:0">
             <ChatToolbar v-bind="props" />
             <div class="chat-panel__stage">stage</div>
           </div>
@@ -65,10 +65,10 @@ describe("ChatToolbar layout", () => {
     await nextTick();
     await nextTick();
 
-    const topbar = document.querySelector(".topbar");
-    const panel = document.querySelector(".chat-panel");
+    const topbar = document.querySelector(".topbar") as HTMLElement;
+    const panel = document.querySelector(".chat-panel") as HTMLElement;
     const toolsSlot = document.getElementById("topbar-tools");
-    const tools = document.querySelector(".chat-tools");
+    const tools = document.querySelector(".chat-tools") as HTMLElement;
     const project = document.querySelector(".chat-panel__toolbar");
 
     expect(tools).toBeTruthy();
@@ -83,6 +83,12 @@ describe("ChatToolbar layout", () => {
     expect(document.getElementById("chat-tools-slot")).toBeNull();
     expect(tools!.querySelector('[data-tool="new"]')).toBeTruthy();
     expect(tools!.querySelector('[data-tool="history"]')).toBeTruthy();
+    // Шапка не сжимается под чат: кнопки не пересекаются с панелью.
+    const topbarBox = topbar.getBoundingClientRect();
+    const toolsBox = tools.getBoundingClientRect();
+    const panelBox = panel.getBoundingClientRect();
+    expect(toolsBox.bottom).toBeLessThanOrEqual(topbarBox.bottom + 0.5);
+    expect(panelBox.top).toBeGreaterThanOrEqual(topbarBox.bottom - 0.5);
 
     wrapper.unmount();
   });
