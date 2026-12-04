@@ -147,10 +147,26 @@ export function replaceFieldPick(
   form?: string | null,
 ): { text: string; caret: number; changed: boolean } {
   const source = String(text ?? "");
-  const original = String(form ?? "").trim() ? String(form) : pick.value;
-  const replacement = target === "token" ? formatToken(pick.name) : original;
-
-  if (!replacement.trim()) return { text: source, caret: pick.end, changed: false };
+  if (target === "token") {
+    const replacement = formatToken(pick.name);
+    if (!replacement.trim()) return { text: source, caret: pick.end, changed: false };
+    return {
+      text: replaceSpan(source, pick.start, pick.end, replacement),
+      caret: pick.start + replacement.length,
+      changed: true,
+    };
+  }
+  // Снятие токена: форма → канон записи → имя. Никогда ⟦…⟧ обратно в текст.
+  const candidates = [form, pick.value, pick.name];
+  let replacement = "";
+  for (const raw of candidates) {
+    const textValue = String(raw ?? "").trim();
+    if (!textValue) continue;
+    if (TOKEN_NAME_RE.test(textValue)) continue;
+    replacement = textValue;
+    break;
+  }
+  if (!replacement) return { text: source, caret: pick.end, changed: false };
   return {
     text: replaceSpan(source, pick.start, pick.end, replacement),
     caret: pick.start + replacement.length,

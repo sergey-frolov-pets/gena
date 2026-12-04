@@ -102,4 +102,37 @@ describe("useFieldPick", () => {
     expect(draft.value).toBe("ВТБ 100");
     expect(store.fieldPick.value).toBeNull();
   });
+
+  it("клик мимо не откатывает уже поставленный токен", () => {
+    const { draft, store } = setup();
+    store.fieldPick.value = { ...plainPick };
+    store.applyFieldPick("token");
+    expect(draft.value).toBe("⟦vtb⟧ 100");
+    store.fieldPick.value = {
+      tokenized: true,
+      name: "vtb",
+      value: "ВТБ",
+      start: 0,
+      end: 5,
+      text: "⟦vtb⟧",
+    };
+    store.dismissFieldPick();
+    expect(draft.value).toBe("⟦vtb⟧ 100");
+    expect(store.fieldPick.value).toBeNull();
+  });
+
+  it("крестик на токене без формы всё равно ставит значение записи", () => {
+    const { draft, lookup, store } = setup("⟦vtb⟧ 100");
+    lookup.mockReturnValueOnce("");
+    store.fieldPick.value = {
+      tokenized: true,
+      name: "vtb",
+      value: "ВТБ",
+      start: 0,
+      end: 5,
+      text: "⟦vtb⟧",
+    };
+    store.closeFieldPick();
+    expect(draft.value).toBe("ВТБ 100");
+  });
 });
