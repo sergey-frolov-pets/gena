@@ -184,12 +184,12 @@ onBeforeUnmount(() => {
             v-if="tabProject(s)"
             class="chat-panel__tab-project"
             :class="{ 'is-busy': busyIds.has(s.id) }"
-            :style="{ color: tabProject(s)!.color, '--dot-color': tabProject(s)!.color }"
+            :style="{ '--dot-color': tabProject(s)!.color }"
             :title="t('project.ofChat') + ': ' + tabProject(s)!.name"
           >
             <span class="chat-panel__tab-project-name">{{ shortProjectName(tabProject(s)!.name, 8) }}</span>
             <span class="chat-panel__tab-project-initials" aria-hidden="true">{{
-              projectInitials(tabProject(s)!.name)
+              projectInitials(tabProject(s)!.name, 1)
             }}</span>
           </span>
           <span

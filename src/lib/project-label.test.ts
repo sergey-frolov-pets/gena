@@ -30,4 +30,9 @@ describe("подписи проекта", () => {
     expect(projectInitials("дизайн системы")).toBe("Дс");
     expect(projectInitials("А Б В", 3)).toBe("Абв");
   });
+
+  it("инициалы: одна буква для кружка на вкладке", () => {
+    expect(projectInitials("Дом", 1)).toBe("Д");
+    expect(projectInitials("дизайн системы", 1)).toBe("Д");
+  });
 });
