@@ -123,6 +123,10 @@ export interface ServerProject {
   updatedAt: number;
   sessionIds?: string[];
   summary?: ServerSummary | null;
+  /** Беклог проекта: markdown «сделано / в работе / предстоит». */
+  backlog?: string;
+  /** Когда беклог правили последний раз (мс). */
+  backlogAt?: number;
   messageCount?: number;
 }
 
@@ -497,7 +501,14 @@ export class GenaServerClient {
     });
   }
 
-  patchProject(id: string, body: { name?: string; sessionIds?: string[] }): Promise<ServerProject> {
+  getProject(id: string): Promise<ServerProject> {
+    return request<ServerProject>(this.url, this.token, this.path("/api/projects", id));
+  }
+
+  patchProject(
+    id: string,
+    body: { name?: string; sessionIds?: string[]; backlog?: string; backlogAt?: number },
+  ): Promise<ServerProject> {
     return request<ServerProject>(this.url, this.token, this.path("/api/projects", id), {
       method: "PATCH",
       body: JSON.stringify(body),

@@ -55,6 +55,10 @@ const maxBacklogRunes = 200_000
 // ошибку, а не получить 500 и потерять правку.
 var ErrBacklogTooLarge = errors.New("беклог длиннее предела")
 
+// ErrBacklogStale — правка старше серверной. Клиенту нужно забрать серверную
+// версию и сравнить тексты, а не перезаписывать её вслепую.
+var ErrBacklogStale = errors.New("беклог изменён на сервере")
+
 // ProjectPatch — частичная правка проекта. nil-поля не трогаются: так PATCH
 // с одним полем не затирает остальные.
 type ProjectPatch struct {
@@ -205,13 +209,20 @@ func (s *Store) PatchProject(id string, patch ProjectPatch) (Project, error) {
 		if len([]rune(text)) > maxBacklogRunes {
 			return Project{}, ErrBacklogTooLarge
 		}
-		project.Backlog = text
 		// Время правки присылает клиент: у него мог быть офлайн-черновик,
 		// и «сейчас сервера» сделало бы старую правку самой свежей.
+		at := time.Now().UnixMilli()
 		if patch.BacklogAt != nil && *patch.BacklogAt > 0 {
-			project.BacklogAt = *patch.BacklogAt
-		} else if text != previousBacklog {
-			project.BacklogAt = time.Now().UnixMilli()
+			at = *patch.BacklogAt
+		}
+		// Старая копия не затирает свежую: клиент получит 409, заберёт
+		// серверный текст и покажет разницу, а не потеряет правку молча.
+		if text != previousBacklog && at < project.BacklogAt {
+			return Project{}, ErrBacklogStale
+		}
+		project.Backlog = text
+		if text != previousBacklog {
+			project.BacklogAt = at
 		}
 	}
 	project.UpdatedAt = time.Now().UnixMilli()

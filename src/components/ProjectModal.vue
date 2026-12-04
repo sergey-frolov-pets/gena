@@ -13,6 +13,7 @@ import { projectColor } from "@/lib/project-color";
 import { PROJECT_NAME_LIMIT } from "@/lib/projects";
 import { DEFAULT_PROJECT_BACKLOG } from "@/lib/summary";
 import { renderMarkdown } from "@/lib/markdown";
+import { diffBacklogLines, type BacklogConflict } from "@/lib/backlog-sync";
 import type { Project } from "@/storage/types";
 import type { ArtifactSource } from "@/domain/artifact";
 
@@ -24,6 +25,8 @@ const props = defineProps<{
   summaryFresh?: boolean;
   /** Идёт расчёт саммари проекта. */
   summaryBusy?: boolean;
+  /** Беклог разошёлся с сервером: показываем дифф и спрашиваем, что оставить. */
+  backlogConflict?: BacklogConflict | null;
 }>();
 
 const emit = defineEmits<{
@@ -42,6 +45,8 @@ const emit = defineEmits<{
   openSource: [ArtifactSource];
   /** Считать или открыть саммари проекта. */
   summarize: [];
+  /** Решение по расхождению беклога: своё или серверное. */
+  backlogResolve: ["local" | "server"];
 }>();
 
 
@@ -93,6 +98,13 @@ const backlogHtml = computed(() => {
   if (!text) return "";
   return renderMarkdown(text, { copy: t("chat.copyMessage") });
 });
+
+/** Дифф: `removed` — есть только на устройстве, `added` — только на сервере. */
+const backlogDiff = computed(() =>
+  props.backlogConflict
+    ? diffBacklogLines(props.backlogConflict.local, props.backlogConflict.remote)
+    : [],
+);
 
 const wide = computed(() => tab.value === "artifacts" || tab.value === "backlog" || tab.value === "summary");
 
@@ -374,6 +386,34 @@ function remove(): void {
       </div>
 
       <div v-if="tab === 'backlog'" class="pmodal__pane">
+        <div v-if="backlogConflict" class="pmodal__conflict">
+          <div class="pmodal__conflict-head">
+            <strong>{{ t("project.backlogConflict") }}</strong>
+            <div class="pmodal__conflict-actions">
+              <button
+                type="button"
+                class="pmodal__btn"
+                @click="emit('backlogResolve', 'local')"
+              >
+                {{ t("project.backlogKeepLocal") }}
+              </button>
+              <button
+                type="button"
+                class="pmodal__btn pmodal__btn--primary"
+                @click="emit('backlogResolve', 'server')"
+              >
+                {{ t("project.backlogTakeServer") }}
+              </button>
+            </div>
+          </div>
+          <p class="pmodal__muted">{{ t("project.backlogDiffLegend") }}</p>
+          <pre class="pmodal__conflict-diff"><span
+            v-for="(line, index) in backlogDiff"
+            :key="index"
+            :class="'is-' + line.kind"
+          >{{ line.text || " " }}
+</span></pre>
+        </div>
         <div class="pmodal__backlog-bar">
           <span class="pmodal__hint">{{ t("project.backlogHint") }}</span>
           <button
@@ -588,6 +628,55 @@ function remove(): void {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* Расхождение с сервером: дифф и выбор версии — до правки беклога. */
+.pmodal__conflict {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-border, #c98a1b);
+  border-radius: 9px;
+  background: var(--warn-bg, rgba(201, 138, 27, 0.08));
+}
+
+.pmodal__conflict-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pmodal__conflict-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pmodal__conflict .pmodal__muted {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.pmodal__conflict-diff {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+.pmodal__conflict-diff .is-removed {
+  color: #c2410c;
+}
+
+.pmodal__conflict-diff .is-added {
+  color: #2f9e6e;
 }
 
 .pmodal__md {
