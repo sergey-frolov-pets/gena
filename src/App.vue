@@ -458,7 +458,11 @@ onBeforeUnmount(() => {
 
 .topbar {
   --icon-btn-size: 32px;
+  /* Не сжиматься: иначе при низком окне flex отдаёт высоту чату,
+     кнопки второй строки вылезают за border-bottom, а панель чата их перекрывает. */
+  flex: 0 0 auto;
   position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -470,11 +474,21 @@ onBeforeUnmount(() => {
      Без действий ряд схлопывается, и хедер снова одной строкой. */
   flex-wrap: wrap;
   min-width: 0;
+  overflow: hidden;
 }
 
 /* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
 .topbar__project {
   display: contents;
+}
+
+/* Чип в шапке: без рамки/паддингов панели чата — иначе «выползают» за низ.
+   :deep — узлы приезжают Teleport'ом из ChatToolbar со своим scope. */
+.topbar :deep(.chat-panel__toolbar) {
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+  row-gap: 0;
 }
 
 /* Ряд действий чата — вторая строка шапки на всю ширину (не узкая колонка чата). */
@@ -486,7 +500,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-width: 0;
   min-height: var(--icon-btn-size);
-  padding-top: 2px;
+  padding-top: 4px;
 }
 
 .topbar-tools:empty {
@@ -494,7 +508,7 @@ onBeforeUnmount(() => {
 }
 
 /* Полоска из ChatToolbar: без нижней рамки панели, блок кнопок справа. */
-.topbar-tools .chat-tools {
+.topbar-tools :deep(.chat-tools) {
   flex: 0 1 auto;
   margin-inline-start: auto;
   padding: 0;
