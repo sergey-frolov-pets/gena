@@ -18,6 +18,7 @@ defineProps<{
   hints: readonly string[];
   ignored: boolean;
   tokenized: boolean;
+  matchCount: number;
   openHitCount: number;
   activeOpenIndex: number;
   pickOpen: boolean;
@@ -26,7 +27,7 @@ defineProps<{
 
 const emit = defineEmits<{
   "update:panelName": [name: string];
-  confirm: [name: string];
+  confirm: [name: string, scope: "one" | "all"];
   ignore: [];
   restore: [];
   untokenize: [];
@@ -51,8 +52,9 @@ const emit = defineEmits<{
       :hints="hints"
       :ignored="ignored"
       :tokenized="tokenized"
+      :match-count="matchCount"
       @update:name="emit('update:panelName', $event)"
-      @confirm="emit('confirm', $event)"
+      @confirm="(name, scope) => emit('confirm', name, scope)"
       @ignore="emit('ignore')"
       @restore="emit('restore')"
       @untokenize="emit('untokenize')"

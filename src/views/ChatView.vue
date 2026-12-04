@@ -1188,6 +1188,7 @@ const {
   chips: privacyChips,
   nameHints: privacyNameHints,
   confirmActive,
+  activeMatchCount,
   ignoreActive,
   restoreActive,
   goNext,
@@ -4487,12 +4488,13 @@ function filesOf(message: Message): MessageAttachment[] {
           :hints="privacyNameHints"
           :ignored="activeHit?.status === 'ignored'"
           :tokenized="panelTokenized"
+          :match-count="activeMatchCount"
           :open-hit-count="openHitCount"
           :active-open-index="activeOpenIndex"
           :pick-open="tokenPickOpen"
           :view-values="viewValues"
           @update:panel-name="panelName = $event"
-          @confirm="(n) => void confirmActive(n)"
+          @confirm="(n, scope) => void confirmActive(n, scope)"
           @ignore="() => void ignoreActive()"
           @restore="() => void restoreActive()"
           @untokenize="() => untokenizeActive()"

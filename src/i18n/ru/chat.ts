@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "Найдено: {count}",
   "chat.privacy.hide": "Скрыть",
   "chat.privacy.hideAll": "Скрыть всё",
+  "chat.privacy.hideAllCount": "Скрыть все {count}",
   "chat.privacy.markup": "Разметка",
   "chat.privacy.markupTitle": "Личные данные в черновике",
   "chat.privacy.markupEmpty": "В черновике пока ничего не найдено",

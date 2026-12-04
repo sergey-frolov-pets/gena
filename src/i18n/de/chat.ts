@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "{count} gefunden",
   "chat.privacy.hide": "Ausblenden",
   "chat.privacy.hideAll": "Alle ausblenden",
+  "chat.privacy.hideAllCount": "Alle {count} ausblenden",
   "chat.privacy.markup": "Markierung",
   "chat.privacy.markupTitle": "Persönliche Daten im Entwurf",
   "chat.privacy.markupEmpty": "Im Entwurf wurde noch nichts gefunden",

@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "تم العثور على {count}",
   "chat.privacy.hide": "إخفاء",
   "chat.privacy.hideAll": "إخفاء الكل",
+  "chat.privacy.hideAllCount": "إخفاء الكل {count}",
   "chat.privacy.markup": "الترميز",
   "chat.privacy.markupTitle": "البيانات الشخصية في المسودة",
   "chat.privacy.markupEmpty": "لم يُعثر على شيء في المسودة بعد",

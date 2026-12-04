@@ -26,8 +26,10 @@ describe("TokenNamePanel shell", () => {
         name: "почта6",
         row1: ["почта6", "имя2", "компания1"],
         row2: ["имя1", "телефон"],
+        matchCount: 2,
       },
     });
+    expect(full.text()).toContain("Hide all 2");
     const emptyHeight = (empty.element as HTMLElement).style.height;
     const fullHeight = (full.element as HTMLElement).style.height;
     expect(emptyHeight).toBe(fullHeight);

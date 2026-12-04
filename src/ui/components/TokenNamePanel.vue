@@ -32,11 +32,13 @@ const props = defineProps<{
   ignored?: boolean;
   /** Выделен уже стоящий токен — показываем снятие токенизации. */
   tokenized?: boolean;
+  /** Точных вхождений значения в черновике — для «Скрыть все N». */
+  matchCount?: number;
 }>();
 
 const emit = defineEmits<{
   "update:name": [name: string];
-  confirm: [name: string];
+  confirm: [name: string, scope: "one" | "all"];
   ignore: [];
   restore: [];
   untokenize: [];
@@ -55,15 +57,16 @@ function onNameInput(event: Event): void {
   emit("update:name", (event.target as HTMLInputElement).value);
 }
 
-function submit(): void {
+function submit(scope: "one" | "all" = "one"): void {
   const text = props.name.trim();
   if (!text) return;
-  emit("confirm", text);
+  emit("confirm", text, scope);
 }
 
 function pickChip(chip: string): void {
   emit("update:name", chip);
-  emit("confirm", chip);
+  // Чип — сразу все вхождения, если их несколько.
+  emit("confirm", chip, (props.matchCount ?? 0) > 1 ? "all" : "one");
 }
 </script>
 
@@ -117,7 +120,7 @@ function pickChip(chip: string): void {
             {{ t("chat.tokens.untokenize") }}
           </button>
         </template>
-        <form v-else class="token-name-panel__form" @submit.prevent="submit">
+        <form v-else class="token-name-panel__form" @submit.prevent="submit('one')">
           <div class="token-name-panel__name-wrap">
             <input
               type="text"
@@ -146,6 +149,14 @@ function pickChip(chip: string): void {
           </div>
           <button type="submit" class="token-name-panel__chip is-name">
             {{ t("chat.privacy.hide") }}
+          </button>
+          <button
+            v-if="(props.matchCount ?? 0) > 1"
+            type="button"
+            class="token-name-panel__chip is-name"
+            @click="submit('all')"
+          >
+            {{ t("chat.privacy.hideAllCount", { count: props.matchCount ?? 0 }) }}
           </button>
         </form>
         <button

@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "{count} 件見つかりました",
   "chat.privacy.hide": "隠す",
   "chat.privacy.hideAll": "すべて隠す",
+  "chat.privacy.hideAllCount": "{count} 件すべて隠す",
   "chat.privacy.markup": "マーク",
   "chat.privacy.markupTitle": "下書きの個人情報",
   "chat.privacy.markupEmpty": "下書きにはまだ何もありません",

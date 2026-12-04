@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "{count} मिले",
   "chat.privacy.hide": "छिपाएँ",
   "chat.privacy.hideAll": "सभी छिपाएँ",
+  "chat.privacy.hideAllCount": "सभी {count} छिपाएँ",
   "chat.privacy.markup": "मार्कअप",
   "chat.privacy.markupTitle": "ड्राफ़्ट में निजी डेटा",
   "chat.privacy.markupEmpty": "ड्राफ़्ट में अभी कुछ नहीं मिला",

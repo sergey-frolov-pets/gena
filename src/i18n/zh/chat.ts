@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "找到 {count} 项",
   "chat.privacy.hide": "隐藏",
   "chat.privacy.hideAll": "全部隐藏",
+  "chat.privacy.hideAllCount": "全部隐藏 {count}",
   "chat.privacy.markup": "标记",
   "chat.privacy.markupTitle": "草稿中的个人数据",
   "chat.privacy.markupEmpty": "草稿中暂未发现内容",

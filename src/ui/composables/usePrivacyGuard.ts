@@ -632,6 +632,16 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
    * Если выбрано имя уже существующего токена («Сергей»), а в тексте другая
    * форма («Сергея») — добавляем её в variants и ставим тот же `⟦Сергей⟧`.
    */
+  /** Сколько точных вхождений активного значения в черновике. */
+  const activeMatchCount = computed(() => {
+    const hit = activeHit.value;
+    if (!hit || hit.source !== "composer") return 0;
+    if (foundText.value !== deps.draft.value) return 0;
+    const value = hit.value.trim();
+    if (!value) return 0;
+    return collectExactSpans(deps.draft.value, value, hit.type ?? "person").length;
+  });
+
   async function confirmActive(name: string, scope: "all" | "one" = "all"): Promise<HideResult | null> {
     const hit = activeHit.value;
     if (!hit || hit.source !== "composer") return null;
@@ -648,19 +658,40 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       value: hit.value,
       confidence: 1,
     };
-    const spans =
+    // «Все» — по точному тексту в черновике. Раньше findingsOfValue звали
+    // со списком из одного хита, поэтому второе «$0.5m» не скрывалось.
+    const openFindings = hits.value
+      .filter((item) => item.source === "composer" && item.status === "open")
+      .map((item) => ({
+        start: item.start,
+        end: item.end,
+        type: item.type ?? ("person" as const),
+        value: item.value,
+        confidence: 1,
+      }));
+    const fromHits =
       scope === "one"
         ? [{ start: hit.start, end: hit.end, type: finding.type }]
-        : findingsOfValue(text, [{ start: hit.start, end: hit.end, type: finding.type, value: hit.value, confidence: 1 }], finding).map(
-            (item) => ({ start: item.start, end: item.end, type: item.type }),
-          );
-
+        : findingsOfValue(text, openFindings, finding).map((item) => ({
+            start: item.start,
+            end: item.end,
+            type: item.type,
+          }));
+    const exact =
+      scope === "one" ? [] : collectExactSpans(text, hit.value, finding.type);
+    const merged = new Map<string, { start: number; end: number; type: Finding["type"] }>();
+    for (const span of [...fromHits, ...exact]) {
+      if (!(span.end > span.start)) continue;
+      merged.set(`${span.start}:${span.end}`, {
+        start: span.start,
+        end: span.end,
+        type: span.type ?? finding.type,
+      });
+    }
     const effectiveSpans =
-      spans.length > 0
-        ? spans
-        : scope === "one"
-          ? [{ start: hit.start, end: hit.end, type: finding.type }]
-          : collectExactSpans(text, hit.value);
+      merged.size > 0
+        ? [...merged.values()].sort((a, b) => a.start - b.start)
+        : [{ start: hit.start, end: hit.end, type: finding.type }];
 
     const sessionEntries = lookupEntries();
     // Имя из чипа могло быть в полном справочнике, но не в узкой сессии —
@@ -867,6 +898,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     ignoreActive,
     restoreActive,
     confirmActive,
+    activeMatchCount,
     prepareSendCheck,
     hideOpenOutgoing,
     shieldHint,

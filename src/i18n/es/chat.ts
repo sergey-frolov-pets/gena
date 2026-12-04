@@ -181,6 +181,7 @@ export const chatMessages = {
   "chat.privacy.found": "{count} encontrados",
   "chat.privacy.hide": "Ocultar",
   "chat.privacy.hideAll": "Ocultar todo",
+  "chat.privacy.hideAllCount": "Ocultar las {count}",
   "chat.privacy.markup": "Marcado",
   "chat.privacy.markupTitle": "Datos personales en el borrador",
   "chat.privacy.markupEmpty": "Aún no se encontró nada en el borrador",
