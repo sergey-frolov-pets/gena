@@ -374,6 +374,14 @@
   font-size: 0.72rem;
 }
 
+/* Текст плашки — одна строка: короткая формулировка + ellipsis на узком экране. */
+.chat-panel__lift > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 
 
 

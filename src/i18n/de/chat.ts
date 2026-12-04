@@ -156,7 +156,7 @@ export const chatMessages = {
   "chat.error.noPrompt": "Nichts zu wiederholen: im Dialog gibt es keine Nutzernachricht",
   "chat.editMessage": "Nachricht bearbeiten",
   "chat.liftMessage": "Ins Eingabefeld holen",
-  "chat.lifted": "Nachricht im Eingabefeld: Senden erstellt eine neue Nachricht.",
+  "chat.lifted": "Im Feld — Senden erstellt neue.",
   "chat.edited": "bearbeitet · frühere Versionen",
   "chat.queue.title": "In der Warteschlange: {count}",
   "chat.queue.attachment": "Anhang",

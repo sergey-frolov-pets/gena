@@ -2,13 +2,18 @@
 /**
  * Постоянная оболочка панели имени токена над композером.
  *
- * В token-mode всегда в DOM. Высота оболочки фиксирована под три ряда
- * (значение/форма + две полоски чипов), поэтому появление чипов и кнопок
+ * В token-mode всегда в DOM. Высота оболочки фиксирована под четыре ряда
+ * (значение → форма → две полоски чипов), поэтому появление чипов и кнопок
  * не двигает ленту. Содержимое — только при active; пустая оболочка
  * показывает легенду цветов подсветки. Действия уходят событиями наружу.
  */
 import { useLocale } from "@/i18n";
-import { TOKEN_NAME_PANEL_HEIGHT_PX } from "./token-name-panel";
+import {
+  TOKEN_NAME_PANEL_GAP_PX,
+  TOKEN_NAME_PANEL_HEIGHT_PX,
+  TOKEN_NAME_PANEL_PAD_Y_PX,
+  TOKEN_NAME_PANEL_ROW_PX,
+} from "./token-name-panel";
 
 const props = defineProps<{
   /** Есть активный фрагмент — показываем контролы внутри оболочки. */
@@ -66,18 +71,44 @@ function pickChip(chip: string): void {
   <div
     class="token-name-panel"
     :class="{ 'is-active': props.active }"
-    :style="{ height: `${TOKEN_NAME_PANEL_HEIGHT_PX}px` }"
+    :style="{
+      height: `${TOKEN_NAME_PANEL_HEIGHT_PX}px`,
+      '--tnp-row': `${TOKEN_NAME_PANEL_ROW_PX}px`,
+      '--tnp-gap': `${TOKEN_NAME_PANEL_GAP_PX}px`,
+      '--tnp-pad-y': `${TOKEN_NAME_PANEL_PAD_Y_PX / 2}px`,
+    }"
     role="group"
     :aria-label="t('chat.privacy.tokenName')"
     @pointerdown="keepFocus"
   >
-    <div class="token-name-panel__row" :aria-hidden="!props.active">
+    <!-- Ряд 1: найденное значение (или заголовок легенды). Отдельно от имени — не наезжает. -->
+    <div class="token-name-panel__row is-value">
       <template v-if="props.active">
         <span v-if="props.value" class="token-name-panel__value" :title="props.value">
           {{ props.value }}
         </span>
+        <span
+          v-else-if="props.tokenized && props.name"
+          class="token-name-panel__token-label"
+        >
+          ⟦{{ props.name }}⟧
+        </span>
+      </template>
+      <template v-else>
+        <p class="token-name-panel__legend-title">{{ t("chat.privacy.legendTitle") }}</p>
+      </template>
+    </div>
+
+    <!-- Ряд 2: поле имени + действия / легенда-чипы. -->
+    <div
+      class="token-name-panel__row is-actions"
+      :class="{ 'is-legend': !props.active }"
+    >
+      <template v-if="props.active">
         <template v-if="props.tokenized">
-          <span v-if="props.name" class="token-name-panel__token-label">⟦{{ props.name }}⟧</span>
+          <span v-if="props.name && props.value" class="token-name-panel__token-label">
+            ⟦{{ props.name }}⟧
+          </span>
           <button
             type="button"
             class="token-name-panel__chip is-name"
@@ -140,23 +171,25 @@ function pickChip(chip: string): void {
           :aria-label="t('chat.close')"
           @click="emit('close')"
         >
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
       </template>
       <template v-else>
-        <p class="token-name-panel__legend-title">{{ t("chat.privacy.legendTitle") }}</p>
+        <span class="token-name-panel__swatch is-candidate">{{ t("chat.privacy.legendCandidate") }}</span>
+        <span class="token-name-panel__swatch is-ignored">{{ t("chat.privacy.legendIgnored") }}</span>
+        <span class="token-name-panel__swatch is-token">{{ t("chat.privacy.legendToken") }}</span>
+        <span class="token-name-panel__swatch is-shared">{{ t("chat.privacy.legendShared") }}</span>
       </template>
     </div>
 
     <div
       class="token-name-panel__strip"
       :class="{
-        'is-empty': props.active ? props.tokenized || props.row1.length === 0 : false,
-        'is-legend': !props.active,
+        'is-empty': props.active ? props.tokenized || props.row1.length === 0 : true,
       }"
-      :aria-hidden="props.active && (props.tokenized || props.row1.length === 0)"
+      :aria-hidden="!props.active || props.tokenized || props.row1.length === 0"
     >
       <template v-if="props.active && !props.tokenized">
         <button
@@ -169,13 +202,6 @@ function pickChip(chip: string): void {
         >
           {{ chip }}
         </button>
-      </template>
-      <template v-else-if="!props.active">
-        <!-- Один ряд: находка(=ручной выбор), игнор, токен(красн), общий(зел). -->
-        <span class="token-name-panel__swatch is-candidate">{{ t("chat.privacy.legendCandidate") }}</span>
-        <span class="token-name-panel__swatch is-ignored">{{ t("chat.privacy.legendIgnored") }}</span>
-        <span class="token-name-panel__swatch is-token">{{ t("chat.privacy.legendToken") }}</span>
-        <span class="token-name-panel__swatch is-shared">{{ t("chat.privacy.legendShared") }}</span>
       </template>
     </div>
 
@@ -204,22 +230,19 @@ function pickChip(chip: string): void {
 
 <style scoped>
 .token-name-panel {
-  /* Три ряда фиксированной высоты: форма + две полоски чипов.
-     Чипы появляются внутри уже занятого места — лента не скачет. */
+  /* Четыре ряда фиксированной высоты: значение + форма + две полоски чипов. */
   display: grid;
-  grid-template-rows: 34px 34px 34px;
+  grid-template-rows: var(--tnp-row) var(--tnp-row) var(--tnp-row) var(--tnp-row);
   align-content: start;
-  gap: 4px;
+  gap: var(--tnp-gap);
   box-sizing: border-box;
   /* height — инлайн из TOKEN_NAME_PANEL_HEIGHT_PX */
   max-width: 100%;
   margin: 0 0 6px;
-  padding: 4px 6px 4px 10px;
+  padding: var(--tnp-pad-y) 6px var(--tnp-pad-y) 8px;
   border: 1px solid rgba(59, 130, 246, 0.45);
   border-radius: 10px;
   background: rgba(59, 130, 246, 0.1);
-  /* Пустая оболочка не должна рисовать вылезшие чипы; при active — visible,
-     иначе абсолютные подсказки имени обрезаются фиксированной высотой. */
   overflow: hidden;
 }
 
@@ -235,10 +258,20 @@ function pickChip(chip: string): void {
 .token-name-panel__row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  min-height: 34px;
-  height: 34px;
+  min-height: var(--tnp-row);
+  height: var(--tnp-row);
+}
+
+.token-name-panel__row.is-value {
+  /* Значение на всю ширину ряда — не делит место с полем имени. */
+  padding-inline: 2px;
+}
+
+.token-name-panel__row.is-legend {
+  gap: 5px;
+  overflow: hidden;
 }
 
 .token-name-panel__legend-title {
@@ -247,16 +280,14 @@ function pickChip(chip: string): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
 }
 
 .token-name-panel__value {
-  /* Без min-width:0 длинный email не сжимается и наезжает на поле имени. */
-  flex: 0 1 28%;
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: 28%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -268,11 +299,11 @@ function pickChip(chip: string): void {
 .token-name-panel__token-label {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 36%;
+  max-width: 42%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -280,7 +311,7 @@ function pickChip(chip: string): void {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -293,15 +324,16 @@ function pickChip(chip: string): void {
 .token-name-panel__input {
   width: 100%;
   box-sizing: border-box;
-  height: 34px;
-  min-height: 34px;
-  padding: 4px 8px;
+  height: var(--tnp-row);
+  min-height: var(--tnp-row);
+  padding: 0 7px;
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: calc(var(--tnp-row) - 2px);
 }
 
 .token-name-panel__hints {
@@ -311,9 +343,9 @@ function pickChip(chip: string): void {
   right: 0;
   top: calc(100% + 2px);
   margin: 0;
-  padding: 4px;
+  padding: 3px;
   list-style: none;
-  max-height: 160px;
+  max-height: 140px;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -324,14 +356,14 @@ function pickChip(chip: string): void {
 .token-name-panel__hint {
   display: block;
   width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
+  min-height: 26px;
+  padding: 3px 7px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
   text-align: left;
   cursor: pointer;
 }
@@ -350,24 +382,18 @@ function pickChip(chip: string): void {
 .token-name-panel__strip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  min-height: 34px;
-  height: 34px;
+  min-height: var(--tnp-row);
+  height: var(--tnp-row);
   overflow-x: auto;
   scrollbar-width: none;
-  /* Край гаснет: видно, что имена листаются, а не обрезаны. */
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
 }
 
 .token-name-panel__strip.is-empty {
   mask-image: none;
   pointer-events: none;
-}
-
-.token-name-panel__strip.is-legend {
-  mask-image: none;
-  overflow: hidden;
 }
 
 .token-name-panel__strip::-webkit-scrollbar {
@@ -378,14 +404,14 @@ function pickChip(chip: string): void {
   flex: 1 1 0;
   min-width: 0;
   box-sizing: border-box;
-  height: 28px;
-  padding: 0 8px;
+  height: 22px;
+  padding: 0 6px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: 6px;
-  font-size: 11px;
+  border-radius: 5px;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 26px;
+  line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: center;
@@ -401,7 +427,6 @@ function pickChip(chip: string): void {
 }
 
 .token-name-panel__swatch.is-token {
-  /* Как диалоговый ⟦токен⟧ в поле — красный, не синий авто. */
   background: var(--token-mark);
 }
 
@@ -412,15 +437,15 @@ function pickChip(chip: string): void {
 .token-name-panel__chip {
   flex: 0 0 auto;
   box-sizing: border-box;
-  height: 34px;
-  min-height: 34px;
-  padding: 0 10px;
+  height: var(--tnp-row);
+  min-height: var(--tnp-row);
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -450,8 +475,8 @@ function pickChip(chip: string): void {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: var(--tnp-row);
+  height: var(--tnp-row);
   margin-left: auto;
   padding: 0;
   border: 0;
