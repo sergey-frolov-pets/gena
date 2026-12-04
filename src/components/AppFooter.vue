@@ -66,7 +66,7 @@ const VERSION = "0.2.232";
   gap: 8px;
   flex-wrap: nowrap;
   min-height: 0;
-  padding: 2px 10px;
+  padding: 6px 10px;
   border-top: 1px solid var(--border);
   background: var(--panel);
   line-height: 1;
