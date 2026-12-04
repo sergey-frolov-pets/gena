@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import ChatToolbar from "./ChatToolbar.vue";
 
 /** В приложении директивы регистрирует main.ts; в тесте — пустые заглушки.
-    Teleport заменён заглушкой: в приложении полоска кнопок уезжает в слот
-    панели чата, а тест проверяет её прямо в компоненте. */
+    Teleport заглушен: чип проекта в приложении уезжает в шапку, а здесь
+    остаётся в дереве компонента рядом с полоской кнопок. */
 const global = { directives: { tip: {}, longpress: {} }, stubs: { teleport: true } };
 
 function mountToolbar(overrides: Record<string, unknown> = {}) {

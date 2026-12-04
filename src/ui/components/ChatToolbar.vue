@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * Строка инструментов над лентой: проект, новый диалог, история, защищённый
- * режим, «Сохранить в md», озвучка и скорость речи.
+ * Инструменты чата: чип проекта (в шапку) и полоска кнопок над лентой.
  *
- * Компонент не знает ни о сессиях, ни о справочнике токенов: состояние приходит
- * пропсами, действия уходят событиями. Единственная «своя» вещь — меню «Сохранить
- * в md»: его элемент нужен вызывающему коду, чтобы подвинуть меню внутрь экрана,
- * поэтому он отдаётся наружу через `defineExpose`.
+ * Чип телепортируется в `#topbar-project`, кнопки остаются в панели чата —
+ * так полоска всегда занимает высоту в flex-колонке и не наползает на ленту.
+ * Состояние приходит пропсами, действия уходят событиями. Меню «Сохранить
+ * в md» отдаётся наружу через `defineExpose` (нужен живой элемент для клампа).
  */
 import { ref } from "vue";
 import { useLocale } from "@/i18n";
@@ -87,39 +86,43 @@ defineExpose({ menuEl });
 </script>
 
 <template>
-  <div class="chat-panel__toolbar">
-    <ProjectSwitcher
-      :projects="projects"
-      :active-id="activeProjectId"
-      :counts="projectCounts"
-      :loose-count="looseCount"
-      :chat-mode="chatMode"
-      :chat-title="chatTitle"
-      :servers="servers"
-      :chat-server="chatServer"
-      @select="(id) => emit('selectProject', id)"
-      @server="(payload) => emit('server', payload)"
-      @create="emit('createProject')"
-      @edit="emit('editProject')"
-    />
-    <!-- Проекта у диалога нет — карандаш ведёт в создание, а не в правку. -->
-    <button
-      v-if="!activeProjectId"
-      type="button"
-      class="chat-panel__project-new"
-      v-tip="t('project.editTitle')"
-      :aria-label="t('project.editTitle')"
-      @click="emit('editProject')"
-    >
-      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M4 20h4l10-10-4-4L4 16v4z" />
-      </svg>
-    </button>
-  </div>
-  <!-- Кнопки действий — своей полоской над лентой, как было до 0.2.175: в шапке
-       приложения живёт только проект, а инструменты не сжимают заголовок. -->
-  <Teleport to="#chat-tools-slot" defer>
-    <div class="chat-tools">
+  <!-- Чип проекта — в шапку приложения. Сам компонент остаётся в панели чата,
+       чтобы полоска кнопок не ходила туда-обратно вторым Teleport'ом: вложенный
+       телепорт в #chat-tools-slot на Windows/Chrome оставлял кнопки без высоты
+       и они наползали на ленту. -->
+  <Teleport to="#topbar-project" defer>
+    <div class="chat-panel__toolbar">
+      <ProjectSwitcher
+        :projects="projects"
+        :active-id="activeProjectId"
+        :counts="projectCounts"
+        :loose-count="looseCount"
+        :chat-mode="chatMode"
+        :chat-title="chatTitle"
+        :servers="servers"
+        :chat-server="chatServer"
+        @select="(id) => emit('selectProject', id)"
+        @server="(payload) => emit('server', payload)"
+        @create="emit('createProject')"
+        @edit="emit('editProject')"
+      />
+      <!-- Проекта у диалога нет — карандаш ведёт в создание, а не в правку. -->
+      <button
+        v-if="!activeProjectId"
+        type="button"
+        class="chat-panel__project-new"
+        v-tip="t('project.editTitle')"
+        :aria-label="t('project.editTitle')"
+        @click="emit('editProject')"
+      >
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 20h4l10-10-4-4L4 16v4z" />
+        </svg>
+      </button>
+    </div>
+  </Teleport>
+  <!-- Кнопки действий — своей полоской над лентой, в потоке панели чата. -->
+  <div class="chat-tools">
     <button
       type="button"
       class="chat-panel__tool"
@@ -292,8 +295,7 @@ defineExpose({ menuEl });
       @update:rate="emit('rateChange', $event)"
       @update:auto-speak="emit('toggleAutoSpeak', $event)"
     />
-    </div>
-  </Teleport>
+  </div>
 </template>
 
 <style scoped src="../styles/chat/toolbar.css"></style>

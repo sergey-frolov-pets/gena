@@ -3932,63 +3932,59 @@ function filesOf(message: Message): MessageAttachment[] {
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- Действия и чип проекта живут в шапке приложения. Телепорт стоит на
-         безусловном уровне: внутри панели над лентой кнопки умирали вместе с
-         ней, и шапка оставалась без проекта и без действий. -->
-    <Teleport to="#topbar-project" defer>
-      <ChatToolbar
-        ref="toolbarRef"
-        :tabs-count="recentTabs.length"
-        :title="activeSession?.title ?? null"
-        :projects="headerProjects"
-        :active-project-id="chatProjectId"
-        :chat-mode="!!activeSession"
-        :chat-title="activeSession?.title ?? ''"
-        :servers="servers"
-        :chat-server="emptyContext.server"
-        :project-counts="headerCounts"
-        :loose-count="headerLoose"
-        :agents-count="agents.length"
-        :guest-view="activeSession?.continuation === 'view'"
-        :can-toggle-guest-mode="canToggleGuestMode"
-        :guest-mode-busy="guestModeBusy"
-        :history-open="historyOpen"
-        :token-mode="isTokenSession(activeSession)"
-        :view-values="viewValues"
-        :privacy-model-on="privacyModelOn"
-        :privacy-model-down="privacyModelDown"
-        :privacy-shield-hint="privacyShieldHint"
-        :md-menu-open="mdMenuOpen"
-        :md-saved="mdSaved"
-        :md-with-thoughts="mdWithThoughts"
-        :speech-available="speechAvailable"
-        :speaking-chat="speakingId === 'chat'"
-        :auto-speak="autoSpeak"
-        :speech-rate="speechRate"
-        :can-speak="messages.length > 0 || !!liveStreaming"
-        @new-session="newSession"
-        @toggle-guest-mode="toggleGuestMode"
-        @toggle-token-mode="onShieldClick"
-        @open-dictionary="openDictionary"
-        @update:history-open="historyOpen = $event"
-        @update:view-values="viewValues = $event"
-        @update:md-with-thoughts="mdWithThoughts = $event"
-        @toggle-md-menu="toggleMdMenu"
-        @save-markdown="saveSessionMarkdown"
-        @speak-chat="speakChat"
-        @toggle-auto-speak="toggleAutoSpeak"
-        @rate-change="onRateChange"
-        @show-title="showTitle"
-        @select-project="selectProject"
-        @create-project="openProjectCreate"
-        @edit-project="editChatProject"
-        @server="chooseServerDialog"
-      />
-    </Teleport>
-
-    <!-- Сюда ChatToolbar телепортирует полоску кнопок: она живёт над лентой,
-         а не в шапке приложения (как было до 0.2.175). -->
-    <div id="chat-tools-slot" class="chat-panel__tools"></div>
+    <!-- ChatToolbar сам телепортирует чип проекта в #topbar-project, а полоску
+         кнопок рисует здесь — в потоке панели, без второго Teleport'а обратно.
+         Раньше весь тулбар уезжал в шапку и кнопки возвращались вложенным
+         телепортом в #chat-tools-slot: на части Chrome полоска теряла высоту
+         и наползала на ленту. -->
+    <ChatToolbar
+      ref="toolbarRef"
+      :tabs-count="recentTabs.length"
+      :title="activeSession?.title ?? null"
+      :projects="headerProjects"
+      :active-project-id="chatProjectId"
+      :chat-mode="!!activeSession"
+      :chat-title="activeSession?.title ?? ''"
+      :servers="servers"
+      :chat-server="emptyContext.server"
+      :project-counts="headerCounts"
+      :loose-count="headerLoose"
+      :agents-count="agents.length"
+      :guest-view="activeSession?.continuation === 'view'"
+      :can-toggle-guest-mode="canToggleGuestMode"
+      :guest-mode-busy="guestModeBusy"
+      :history-open="historyOpen"
+      :token-mode="isTokenSession(activeSession)"
+      :view-values="viewValues"
+      :privacy-model-on="privacyModelOn"
+      :privacy-model-down="privacyModelDown"
+      :privacy-shield-hint="privacyShieldHint"
+      :md-menu-open="mdMenuOpen"
+      :md-saved="mdSaved"
+      :md-with-thoughts="mdWithThoughts"
+      :speech-available="speechAvailable"
+      :speaking-chat="speakingId === 'chat'"
+      :auto-speak="autoSpeak"
+      :speech-rate="speechRate"
+      :can-speak="messages.length > 0 || !!liveStreaming"
+      @new-session="newSession"
+      @toggle-guest-mode="toggleGuestMode"
+      @toggle-token-mode="onShieldClick"
+      @open-dictionary="openDictionary"
+      @update:history-open="historyOpen = $event"
+      @update:view-values="viewValues = $event"
+      @update:md-with-thoughts="mdWithThoughts = $event"
+      @toggle-md-menu="toggleMdMenu"
+      @save-markdown="saveSessionMarkdown"
+      @speak-chat="speakChat"
+      @toggle-auto-speak="toggleAutoSpeak"
+      @rate-change="onRateChange"
+      @show-title="showTitle"
+      @select-project="selectProject"
+      @create-project="openProjectCreate"
+      @edit-project="editChatProject"
+      @server="chooseServerDialog"
+    />
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
       <span class="chat-panel__usage">{{ limitLabel }}</span>
