@@ -46,6 +46,33 @@ export interface MarkSpan {
 }
 
 /**
+ * Куски пометки вне `⟦токен⟧`: пересечение с токеном больше не глотает
+ * всю находку — подсвечиваем «100 рублей» и почту вокруг уже скрытого имени.
+ */
+export function markPiecesOutsideTokens(
+  start: number,
+  end: number,
+  tokens: readonly { start: number; end: number }[],
+): { start: number; end: number }[] {
+  if (!(end > start)) return [];
+  const overlapping = tokens
+    .filter((token) => token.start < end && token.end > start)
+    .slice()
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  if (overlapping.length === 0) return [{ start, end }];
+  const pieces: { start: number; end: number }[] = [];
+  let cursor = start;
+  for (const token of overlapping) {
+    const edge = Math.min(token.start, end);
+    if (cursor < edge) pieces.push({ start: cursor, end: edge });
+    cursor = Math.max(cursor, token.end);
+    if (cursor >= end) break;
+  }
+  if (cursor < end) pieces.push({ start: cursor, end });
+  return pieces;
+}
+
+/**
  * Разбить черновик на куски «обычный текст / токен».
  *
  * `showValues` — поле показывает значения: токен заменяем его расшифровкой
@@ -82,15 +109,16 @@ export function highlightSegments(
   }
   for (const mark of marks) {
     if (mark.end <= mark.start) continue;
-    if (tokens.some((token) => mark.start < token.end && mark.end > token.start)) continue;
-    spans.push({
-      start: mark.start,
-      end: mark.end,
-      token: false,
-      candidate: mark.kind === "candidate",
-      manual: mark.manual === true,
-      ignored: mark.ignored === true,
-    });
+    for (const piece of markPiecesOutsideTokens(mark.start, mark.end, tokens)) {
+      spans.push({
+        start: piece.start,
+        end: piece.end,
+        token: false,
+        candidate: mark.kind === "candidate",
+        manual: mark.manual === true,
+        ignored: mark.ignored === true,
+      });
+    }
   }
   spans.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token));
   const segments: HighlightSegment[] = [];
@@ -191,16 +219,17 @@ export function markChatHtml(
   }
   for (const span of spans) {
     if (span.end <= span.start) continue;
-    if (tokens.some((token) => span.start < token.end && span.end > token.start)) continue;
-    marks.push({
-      start: span.start,
-      end: span.end,
-      token: false,
-      candidate: span.kind === "candidate",
-      manual: span.manual === true,
-      ignored: span.ignored === true,
-      name: span.kind === "candidate" ? "" : (span.name ?? source.slice(span.start, span.end)),
-    });
+    for (const piece of markPiecesOutsideTokens(span.start, span.end, tokens)) {
+      marks.push({
+        start: piece.start,
+        end: piece.end,
+        token: false,
+        candidate: span.kind === "candidate",
+        manual: span.manual === true,
+        ignored: span.ignored === true,
+        name: span.kind === "candidate" ? "" : (span.name ?? source.slice(piece.start, piece.end)),
+      });
+    }
   }
   marks.sort((a, b) => a.start - b.start || Number(b.token) - Number(a.token));
   const counters = new Map<string, number>();

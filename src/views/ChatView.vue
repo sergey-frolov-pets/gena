@@ -2483,6 +2483,9 @@ async function send(): Promise<void> {
   }
   const session = activeSession.value;
   if ((session ? isTokenSession(session) : isTokenSession(null)) && !session?.tokenSendAck) {
+    // Скан до первого подтверждения: сумма/почта подсвечиваются уже сейчас,
+    // а не только после ack → gatePrivacySend.
+    await prepareSendCheck();
     pendingTokenSend.value = true;
     return;
   }
