@@ -13,6 +13,7 @@ import { indexFormHash } from "@/domain/privacy/declined";
 import {
   buildHitsFromFindings,
   collectExactSpans,
+  liveSuggestedNames,
   mergeManualHit,
   nameSuggestions,
   nextOpenIndex,
@@ -179,13 +180,14 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
       for (const token of parseTokens(text)) push(token.name);
     }
 
+    // Только живые хиты: stale suggestedByHit после слёта черновика не тащим.
+    const liveIds = new Set(hits.value.map((hit) => hit.id));
     for (const [id, name] of suggestedByHit.value) {
-      if (id === activeHitId.value) continue;
+      if (id === activeHitId.value || !liveIds.has(id)) continue;
       push(name);
     }
 
-    // Занятые в справочнике имена того же типа, что open-хиты (сумма*, почта*):
-    // их видно в нумерации, и ими можно переиспользовать маску.
+    // Реальные записи справочника того же типа (сумма*, почта*) — для reuse.
     const stems = new Set<string>();
     for (const hit of hits.value) {
       if (hit.status !== "open" || !hit.type) continue;
@@ -258,9 +260,11 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   });
 
   function takenNames(): string[] {
+    // Без orphan-подсказок: иначе после слёта хитов почта1 остаётся в taken,
+    // чипы предлагают почта2, а выбрать почта1 нельзя.
     return [
       ...deps.tokenEntries.value.map((entry) => entry.name),
-      ...suggestedByHit.value.values(),
+      ...liveSuggestedNames(hits.value, suggestedByHit.value),
     ];
   }
 
@@ -797,8 +801,8 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     },
   );
 
-  // Черновик уехал от скана — координаты лгут: сбрасываем хиты, иначе
-  // подсветка мигает/пусто, а send всё ещё видит старый openHitCount.
+  // Черновик уехал от скана — координаты лгут: сбрасываем хиты и их
+  // подсказки имён. Иначе почта1 залипает в taken как stale.
   watch(deps.draft, (value) => {
     if (!foundText.value || foundText.value === value) return;
     hits.value = [];
@@ -807,6 +811,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     panelName.value = "";
     panelValue.value = "";
     panelTokenized.value = false;
+    suggestedByHit.value = new Map();
   });
 
   // Совместимость со старыми вызовами ChatView: candidates из open composer hits.

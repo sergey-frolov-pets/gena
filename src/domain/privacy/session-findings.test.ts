@@ -11,6 +11,7 @@ import {
   openHits,
   composerHitAtCaret,
   nameSuggestions,
+  liveSuggestedNames,
   panelChips,
   prevOpenIndex,
   remapComposerHits,
@@ -255,6 +256,24 @@ describe("session-findings", () => {
       const next = setHitStatus(list, "missing", "tokenized");
       expect(next).toEqual(list);
       expect(next).not.toBe(list);
+    });
+  });
+
+  describe("liveSuggestedNames", () => {
+    it("отбрасывает подсказки хитов, которых уже нет", () => {
+      const suggested = new Map([
+        ["composer::0:5", "почта1"],
+        ["composer::10:20", "сумма1"],
+        ["gone::0:3", "имя9"],
+      ]);
+      expect(
+        liveSuggestedNames([{ id: "composer::0:5" }, { id: "composer::10:20" }], suggested),
+      ).toEqual(["почта1", "сумма1"]);
+    });
+
+    it("пустые хиты — пустой список (stale taken не проходит)", () => {
+      const suggested = new Map([["composer::0:5", "почта1"]]);
+      expect(liveSuggestedNames([], suggested)).toEqual([]);
     });
   });
 

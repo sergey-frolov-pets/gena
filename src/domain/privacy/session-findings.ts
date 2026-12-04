@@ -378,6 +378,31 @@ export interface PanelChipsInput {
 }
 
 /**
+ * Подсказки имён только для живых хитов.
+ *
+ * После слёта черновика хиты обнуляют, а `suggestedByHit` раньше жил дальше —
+ * `почта1` залипал в taken, чипы давали `почта2`, а выбрать `почта1` было нельзя.
+ */
+export function liveSuggestedNames(
+  hits: readonly { id: string }[],
+  suggested: ReadonlyMap<string, string>,
+): string[] {
+  const live = new Set(hits.map((hit) => hit.id));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const [id, name] of suggested) {
+    if (!live.has(id)) continue;
+    const trimmed = String(name ?? "").trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
  * Две строки чипов панели имени.
  *
  * `row1` — suggested, затем **новые** основы справочника по алфавиту
