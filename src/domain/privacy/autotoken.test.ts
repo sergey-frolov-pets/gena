@@ -173,6 +173,13 @@ describe("privacy/autotoken", () => {
     expect(nameForValue("Сергея", "person", entries, taken, assigned)).toBe("имя1");
     expect(nameForValue("Иван", "person", entries, taken, assigned)).toBe("имя5");
   });
+
+  it("повторный скан: email сохраняет почта1 из assigned, не уезжает в почта2", () => {
+    // Как после send-check: stale taken уже держит почта1, но value помнит имя.
+    const assigned = new Map<string, string>([["sergey@ya.ru", "почта1"]]);
+    const taken = ["имя1", "сумма2", "почта1"];
+    expect(nameForValue("sergey@ya.ru", "email", [], taken, assigned)).toBe("почта1");
+  });
   it("слово под кареткой: границы по буквам и цифрам", () => {
     const text = "кот и карта-1 рядом";
     expect(wordAt(text, 2)).toEqual({ start: 0, end: 3 });

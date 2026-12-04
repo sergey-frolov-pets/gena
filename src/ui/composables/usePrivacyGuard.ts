@@ -46,7 +46,6 @@ import { MASK_LABEL } from "@/domain/privacy/mask";
 import { cleanSuggestName, soleTokenName } from "@/domain/privacy/panel-name";
 import {
   buildPrivacyScanCorpus,
-  mergeComposerSendHits,
   withoutTokenLiteralHits,
 } from "@/domain/privacy/scan-corpus";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
@@ -315,8 +314,13 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     const nextHits: FindingHit[] = [];
     const nextSuggested = new Map<string, string>();
     let anyModelDown = false;
+    // value→имя до пересборки: иначе sergey@ya.ru снова получит почта2,
+    // а почта1 останется «занятым» stale-подсказкой и его нельзя выбрать.
+    const assigned = assignedByValue();
     const taken = [...deps.tokenEntries.value.map((entry) => entry.name)];
-    const assigned = new Map<string, string>();
+    for (const name of assigned.values()) {
+      if (!taken.includes(name)) taken.push(name);
+    }
 
     for (const item of texts) {
       if (!item.text.trim()) continue;
@@ -666,62 +670,15 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
   }
 
   /**
-   * Перед отправкой: свежий локальный скан композера → хиты и подсветка.
+   * Перед отправкой: тот же полный PII-скан, что и щит (корпус + модель).
    *
-   * Нужен, когда после щита текст меняли: иначе openHitCount от устаревших
-   * координат, а подсветка пустая (foundText !== draft). После отмены модалки
-   * находки остаются подсвеченными.
+   * runCheck сохраняет value→имя (почта1 для sergey@ya.ru) и не оставляет
+   * stale-подсказки, из‑за которых имя нельзя было выбрать снова.
    */
   async function prepareSendCheck(): Promise<number> {
     if (!deps.isTokenSession()) return 0;
-    const text = deps.draft.value;
-    const seq = ++scanSeq;
-    const outcome = await scanPrivacy(text, { model: false });
-    if (seq !== scanSeq) return openHitCount.value;
-    for (const finding of outcome.findings) {
-      const raw = text.slice(finding.start, finding.end) || finding.value;
-      await indexForm(raw);
-    }
-    if (seq !== scanSeq) return openHitCount.value;
-    const taken = deps.tokenEntries.value.map((entry) => entry.name);
-    const nextSuggested = new Map(suggestedByHit.value);
-    const built = withoutTokenLiteralHits(
-      buildHitsFromFindings(text, outcome.findings, {
-        source: "composer",
-        isIgnored,
-        origin: "auto",
-      }),
-    );
-    const assigned = new Map<string, string>();
-    const takenNow = [...taken, ...nextSuggested.values()];
-    for (const hit of built) {
-      if (hit.status === "open" && hit.type && !nextSuggested.has(hit.id)) {
-        const finding = outcome.findings.find(
-          (item) => item.start === hit.start && item.end === hit.end,
-        );
-        if (finding) {
-          const name = suggestNameFor(finding, takenNow, assigned);
-          if (!takenNow.includes(name)) takenNow.push(name);
-          nextSuggested.set(hit.id, name);
-        }
-      }
-    }
-    // Сохраняем ручные open/ignored хиты композера, если диапазон ещё на месте.
-    const merged = mergeComposerSendHits(built, hits.value, text);
-    hits.value = merged;
-    suggestedByHit.value = nextSuggested;
-    foundText.value = text;
-    const first = openHits(merged)[0];
-    if (first) {
-      activeHitId.value = first.id;
-      applyPanelForHit(first);
-    } else if (!activeHit.value || activeHit.value.source !== "composer") {
-      activeHitId.value = null;
-      panelName.value = "";
-      panelValue.value = "";
-      panelTokenized.value = false;
-    }
-    return openCount(merged);
+    await runCheck();
+    return openHitCount.value;
   }
 
   /** Скрыть все open composer-хиты перед отправкой (кнопка модалки). */

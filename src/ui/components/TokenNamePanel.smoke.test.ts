@@ -34,6 +34,9 @@ describe("TokenNamePanel shell", () => {
     expect(emptyHeight).toBe(`${TOKEN_NAME_PANEL_HEIGHT_PX}px`);
     expect(empty.classes()).not.toContain("is-active");
     expect(full.classes()).toContain("is-active");
+    expect(empty.text()).toContain("Highlight colors");
+    expect(empty.text()).toContain("Finding");
+    expect(empty.text()).toContain("Token");
     empty.unmount();
     full.unmount();
   });

@@ -212,6 +212,8 @@ export function planCandidateMask(
   }
   if (!hidden) return { text: source, create: [], hidden: 0, name };
   pieces.push(source.slice(cursor));
+  // Запись уже есть (byName/sameValue) или имя занято в taken при явном
+  // выборе — не создаём дубль; вызывающий привяжет форму к существующей.
   const reuse = Boolean(byName || sameValue || (explicitPick && nameTaken));
   return {
     text: pieces.join(""),
