@@ -25,6 +25,14 @@ const WEIGHT: Record<FindingType, number> = {
   email: 1,
 };
 
+/**
+ * «Размытые» типы модели: часто приходят одним широким спаном на всё
+ * предложение и иначе съедают локальные money/email/phone.
+ */
+function isVague(type: FindingType): boolean {
+  return type === "person" || type === "address";
+}
+
 function better(candidate: Finding, current: Finding): boolean {
   if (Math.abs(candidate.confidence - current.confidence) > 0.05) {
     return candidate.confidence > current.confidence;
@@ -39,6 +47,10 @@ function better(candidate: Finding, current: Finding): boolean {
  * Слить два списка: перекрывающиеся спаны схлопываются в один — самый
  * уверенный, затем самый длинный, затем самый специфичный по типу.
  * Локальные находки идут первыми: при полном равенстве они не проигрывают.
+ *
+ * Person/address не вытесняют структурированные типы (money/email/phone/…):
+ * иначе модельный «человек на всё предложение» гасит локальные сумму и почту,
+ * а подсветка потом выкидывает весь спан из‑за пересечения с `⟦токен⟧`.
  */
 export function mergeFindings(
   local: readonly Finding[],
@@ -52,6 +64,13 @@ export function mergeFindings(
   for (const item of sorted) {
     const last = kept[kept.length - 1];
     if (last && item.start < last.end) {
+      const itemVague = isVague(item.type);
+      const lastVague = isVague(last.type);
+      if (itemVague !== lastVague) {
+        // Оставляем структурированную находку, размытую выбрасываем.
+        if (!itemVague) kept[kept.length - 1] = item;
+        continue;
+      }
       if (better(item, last)) kept[kept.length - 1] = item;
       continue;
     }

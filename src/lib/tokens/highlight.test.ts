@@ -130,6 +130,23 @@ describe("highlightSegments: авто-токены и кандидаты", () =>
     expect(parts).toEqual([{ text: "⟦сумма1⟧", token: true }]);
   });
 
+  it("кандидат вокруг токена подсвечивает сумму и почту", () => {
+    const text = "я ⟦имя1⟧ у меня есть 100 рублей и email sergey@ya.ru";
+    const parts = highlightSegments(
+      text,
+      true,
+      (raw) => (raw === "⟦имя1⟧" ? "Сергей" : raw),
+      [{ start: 0, end: text.length, kind: "candidate" }],
+      () => false,
+      () => true,
+    );
+    const candidates = parts.filter((part) => part.candidate).map((part) => part.text).join("");
+    expect(candidates).toContain("100 рублей");
+    expect(candidates).toContain("sergey@ya.ru");
+    expect(parts.some((part) => part.token && part.text === "Сергей")).toBe(true);
+    expect(segmentsText(parts)).toBe("я Сергей у меня есть 100 рублей и email sergey@ya.ru");
+  });
+
   it("сумма текстов не меняется от новых пометок", () => {
     const text = "о ⟦вклад⟧ 1200 ₽ и ещё";
     const parts = highlightSegments(text, false, () => "", [{ start: 12, end: 19, kind: "candidate" }], () => true);
