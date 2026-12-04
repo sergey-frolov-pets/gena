@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
 }
 
 .topbar {
-  --icon-btn-size: 32px;
+  --icon-btn-size: 28px;
   /* Не сжиматься: иначе при низком окне flex отдаёт высоту чату,
      кнопки второй строки вылезают за border-bottom, а панель чата их перекрывает. */
   flex: 0 0 auto;
@@ -465,9 +465,10 @@ onBeforeUnmount(() => {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 8px 12px;
+  /* row-gap / column-gap: между строками шапки почти без воздуха. */
+  gap: 2px 8px;
+  min-height: 0;
+  padding: 2px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
   /* Две строки: название с проектом и, если чат открыт, ряд действий.
@@ -491,16 +492,21 @@ onBeforeUnmount(() => {
   row-gap: 0;
 }
 
+.topbar :deep(.chat-panel__project-new) {
+  width: 24px;
+  height: 24px;
+}
+
 /* Ряд действий чата — вторая строка шапки на всю ширину (не узкая колонка чата). */
 .topbar-tools {
   flex: 1 0 100%;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  min-height: var(--icon-btn-size);
-  padding-top: 4px;
+  min-height: 0;
+  padding: 0;
 }
 
 .topbar-tools:empty {
@@ -514,6 +520,12 @@ onBeforeUnmount(() => {
   padding: 0;
   border-bottom: 0;
   background: transparent;
+  gap: 2px;
+}
+
+.topbar-tools :deep(.chat-panel__tool) {
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
 }
 
 .back-btn {
@@ -669,7 +681,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  line-height: 1.15;
+  line-height: 1.05;
   min-width: 0;
   overflow: hidden;
 }
@@ -814,9 +826,8 @@ onBeforeUnmount(() => {
   .topbar {
     /* Компактная шапка: иконка и кнопки одного размера, две строки по 28 px. */
     --icon-btn-size: 28px;
-    gap: 6px;
-    row-gap: 4px;
-    padding: 4px 8px;
+    gap: 2px 6px;
+    padding: 2px 8px;
   }
   .brand-name {
     font-size: 0.95rem;
@@ -872,7 +883,7 @@ onBeforeUnmount(() => {
 
 @media (min-width: 1100px) {
   .topbar {
-    padding: 10px 20px;
+    padding: 2px 16px;
   }
   .content:not(.content--flush) {
     max-width: 1080px;
