@@ -75,6 +75,14 @@ describe("ChatToolbar (smoke)", () => {
     expect(mountToolbar({ activeProjectId: "p1" }).find(".chat-panel__project-new").exists()).toBe(false);
   });
 
+  it("кнопка саммари эмитит summary и зеленеет, когда свежее", async () => {
+    const wrapper = mountToolbar({ canSummary: true, summaryFresh: true });
+    const btn = tool(wrapper, "summary")[0];
+    expect(btn.classes()).toContain("is-fresh");
+    await btn.trigger("click");
+    expect(wrapper.emitted("summary")).toHaveLength(1);
+  });
+
   it("кнопка истории переключает состояние через update:historyOpen", async () => {
     const wrapper = mountToolbar();
     await tool(wrapper, "history")[0].trigger("click");

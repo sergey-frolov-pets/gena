@@ -51,7 +51,13 @@ export interface ProjectDeps {
   notice: (text: string, ttl?: number) => void;
 }
 
-export type ProjectDraft = { name: string; color: string; description: string; context: string };
+export type ProjectDraft = {
+  name: string;
+  color: string;
+  description: string;
+  context: string;
+  backlog: string;
+};
 
 export function useProjects(deps: ProjectDeps) {
   /** Проекты для шапки: список и число диалогов в каждом. */
@@ -135,7 +141,10 @@ export function useProjects(deps: ProjectDeps) {
         await updateProject(projectEditing.value.id, draft);
       } else {
         const created = await createProject(draft.name);
-        await updateProject(created.id, draft);
+        await updateProject(created.id, {
+          ...draft,
+          backlog: draft.backlog || undefined,
+        });
         setActiveProject(created.id);
         deps.newSession();
       }

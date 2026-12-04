@@ -55,6 +55,10 @@ defineProps<{
   speechRate: number;
   /** Есть что озвучивать: сообщения в ленте или живой ответ. */
   canSpeak: boolean;
+  /** Есть открытый диалог — можно открыть/считать саммари. */
+  canSummary?: boolean;
+  /** Саммари диалога свежее — кнопка зелёная, клик только открывает. */
+  summaryFresh?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -76,6 +80,8 @@ const emit = defineEmits<{
   editProject: [];
   /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
   server: [payload: { serverId: string; projectId: string | null }];
+  /** Саммари открытого диалога: открыть или пересчитать. */
+  summary: [];
 }>();
 
 const { t } = useLocale();
@@ -167,6 +173,22 @@ defineExpose({ menuEl });
         <path d="M3 12a9 9 0 1 0 3-6.7" />
         <path d="M3 4v5h5" />
         <path d="M12 8v4l3 2" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="chat-panel__tool"
+      data-tool="summary"
+      :class="{ 'is-fresh': summaryFresh }"
+      v-tip="summaryFresh ? t('chat.ctx.summaryOpen') : t('chat.ctx.summarize')"
+      :aria-label="summaryFresh ? t('chat.ctx.summaryOpen') : t('chat.ctx.summarize')"
+      :disabled="!canSummary"
+      @click="emit('summary')"
+    >
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6" />
+        <path d="M8 13h8M8 17h6M8 9h2" />
       </svg>
     </button>
     <button

@@ -2,14 +2,17 @@
 /**
  * Модалка проекта: создать, переименовать, задать цвет и описание.
  *
- * Форму держит у себя, наружу уходит только результат — так стор не знает
- * про черновики полей. Удаление просит подтверждение у вызывающего.
+ * У существующего проекта — вкладки: настройки, саммари всех диалогов,
+ * беклог (markdown) и артефакты. Форму держит у себя, наружу уходит
+ * результат; генерацию саммари считает вызывающий.
  */
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ArtifactList from "@/components/ArtifactList.vue";
 import { useLocale } from "@/i18n";
 import { projectColor } from "@/lib/project-color";
 import { PROJECT_NAME_LIMIT } from "@/lib/projects";
+import { DEFAULT_PROJECT_BACKLOG } from "@/lib/summary";
+import { renderMarkdown } from "@/lib/markdown";
 import type { Project } from "@/storage/types";
 import type { ArtifactSource } from "@/domain/artifact";
 
@@ -17,14 +20,20 @@ const props = defineProps<{
   open: boolean;
   /** Проект для правки; null — создаём новый. */
   project: Project | null;
+  /** Саммари покрывает текущие диалоги — кнопка зелёная. */
+  summaryFresh?: boolean;
+  /** Идёт расчёт саммари проекта. */
+  summaryBusy?: boolean;
 }>();
 
 const emit = defineEmits<{
-  save: [{ name: string; color: string; description: string; context: string }];
+  save: [{ name: string; color: string; description: string; context: string; backlog: string }];
   cancel: [];
   remove: [id: string];
   /** Перейти к диалогу-источнику артефакта. */
   openSource: [ArtifactSource];
+  /** Считать или открыть саммари проекта. */
+  summarize: [];
 }>();
 
 
@@ -35,6 +44,8 @@ const COLORS = ["#7c5cff", "#2f9e6e", "#c2410c", "#0f766e", "#b45309", "#be185d"
 const name = ref("");
 const description = ref("");
 const context = ref("");
+const backlog = ref("");
+const backlogPreview = ref(false);
 const color = ref("");
 /** Что набрано в поле hex: может быть недописано, поэтому отдельно от `color`. */
 const hex = ref("");
@@ -54,11 +65,26 @@ const isCustom = computed(() => color.value !== "" && !COLORS.includes(color.val
 const hexOk = computed(() => hex.value.trim() === "" || normalizeHex(hex.value) !== null);
 
 const isNew = computed(() => props.project === null);
-const tab = ref<"settings" | "artifacts">("settings");
+type ProjectTab = "settings" | "summary" | "backlog" | "artifacts";
+const tab = ref<ProjectTab>("settings");
 const showTabs = computed(() => !isNew.value);
 const title = computed(() => (isNew.value ? t("project.createTitle") : t("project.editTitle")));
 const preview = computed(() => color.value || projectColor(props.project?.id ?? name.value));
 const canSave = computed(() => name.value.trim().length > 0);
+
+const summaryHtml = computed(() => {
+  const text = props.project?.summary?.text?.trim() ?? "";
+  if (!text) return "";
+  return renderMarkdown(text, { copy: t("chat.copyMessage") });
+});
+
+const backlogHtml = computed(() => {
+  const text = backlog.value.trim();
+  if (!text) return "";
+  return renderMarkdown(text, { copy: t("chat.copyMessage") });
+});
+
+const wide = computed(() => tab.value === "artifacts" || tab.value === "backlog" || tab.value === "summary");
 
 watch(
   () => props.open,
@@ -68,9 +94,11 @@ watch(
       return;
     }
     tab.value = "settings";
+    backlogPreview.value = false;
     name.value = props.project?.name ?? "";
     description.value = props.project?.description ?? "";
     context.value = props.project?.context ?? "";
+    backlog.value = props.project?.backlog?.trim() ? props.project.backlog : DEFAULT_PROJECT_BACKLOG;
     color.value = props.project?.color ?? "";
     hex.value = color.value;
     window.addEventListener("keydown", onKeydown);
@@ -131,13 +159,14 @@ function onPickColor(event: Event): void {
 }
 
 function save(): void {
-  if (tab.value !== "settings") return;
+  if (tab.value === "artifacts" || tab.value === "summary") return;
   if (!canSave.value) return;
   emit("save", {
     name: name.value,
     color: color.value,
     description: description.value,
     context: context.value,
+    backlog: backlog.value,
   });
 }
 
@@ -149,7 +178,7 @@ function remove(): void {
 <template>
   <div v-if="open" class="pmodal" role="dialog" aria-modal="true" :aria-label="title">
     <div class="pmodal__backdrop" @click="emit('cancel')" />
-    <form ref="cardEl" class="pmodal__card" :class="{ 'is-wide': tab === 'artifacts' }" @submit.prevent="save">
+    <form ref="cardEl" class="pmodal__card" :class="{ 'is-wide': wide }" @submit.prevent="save">
       <h3 class="pmodal__title">{{ title }}</h3>
 
       <div v-if="showTabs" class="pmodal__tabs" role="tablist">
@@ -162,6 +191,26 @@ function remove(): void {
           @click="tab = 'settings'"
         >
           {{ t("project.tabSettings") }}
+        </button>
+        <button
+          type="button"
+          class="pmodal__tab"
+          :class="{ 'is-on': tab === 'summary', 'is-fresh': summaryFresh }"
+          role="tab"
+          :aria-selected="tab === 'summary'"
+          @click="tab = 'summary'"
+        >
+          {{ t("project.tabSummary") }}
+        </button>
+        <button
+          type="button"
+          class="pmodal__tab"
+          :class="{ 'is-on': tab === 'backlog' }"
+          role="tab"
+          :aria-selected="tab === 'backlog'"
+          @click="tab = 'backlog'"
+        >
+          {{ t("project.tabBacklog") }}
         </button>
         <button
           type="button"
@@ -271,6 +320,56 @@ function remove(): void {
 
       </div>
 
+      <div v-if="tab === 'summary' && project" class="pmodal__pane">
+        <p class="pmodal__hint">{{ t("project.summaryHint") }}</p>
+        <button
+          type="button"
+          class="pmodal__btn pmodal__summary-btn"
+          :class="{ 'is-fresh': summaryFresh }"
+          :disabled="summaryBusy"
+          @click="emit('summarize')"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+            <path d="M8 13h8M8 17h6M8 9h2" />
+          </svg>
+          {{
+            summaryBusy
+              ? t("chat.ctx.summarizing")
+              : summaryFresh
+                ? t("chat.ctx.summaryOpen")
+                : t("project.summarize")
+          }}
+        </button>
+        <div v-if="summaryHtml" class="pmodal__md md-body" v-html="summaryHtml" />
+        <p v-else class="pmodal__muted">{{ t("chat.ctx.summaryEmpty") }}</p>
+      </div>
+
+      <div v-if="tab === 'backlog'" class="pmodal__pane">
+        <div class="pmodal__backlog-bar">
+          <span class="pmodal__hint">{{ t("project.backlogHint") }}</span>
+          <button
+            type="button"
+            class="pmodal__btn"
+            :aria-pressed="backlogPreview"
+            @click="backlogPreview = !backlogPreview"
+          >
+            {{ backlogPreview ? t("project.backlogEdit") : t("project.backlogPreview") }}
+          </button>
+        </div>
+        <textarea
+          v-if="!backlogPreview"
+          v-model="backlog"
+          class="pmodal__input pmodal__textarea pmodal__backlog"
+          rows="14"
+          :placeholder="t('project.backlogHint')"
+          :aria-label="t('project.tabBacklog')"
+        ></textarea>
+        <div v-else-if="backlogHtml" class="pmodal__md md-body" v-html="backlogHtml" />
+        <p v-else class="pmodal__muted">{{ t("project.backlogEmpty") }}</p>
+      </div>
+
       <div v-if="tab === 'artifacts' && project" class="pmodal__pane">
         <ArtifactList
           :project="project"
@@ -292,10 +391,20 @@ function remove(): void {
         <button type="button" class="pmodal__btn" @click="emit('cancel')">
           {{ t("project.cancel") }}
         </button>
-        <button v-if="tab === 'settings'" type="submit" class="pmodal__btn is-primary" :disabled="!canSave">
+        <button
+          v-if="tab === 'settings' || tab === 'backlog'"
+          type="submit"
+          class="pmodal__btn is-primary"
+          :disabled="!canSave"
+        >
           {{ t("project.save") }}
         </button>
-        <button v-else type="button" class="pmodal__btn is-primary" @click="emit('cancel')">
+        <button
+          v-else-if="tab === 'artifacts'"
+          type="button"
+          class="pmodal__btn is-primary"
+          @click="emit('cancel')"
+        >
           {{ t("artifact.close") }}
         </button>
       </div>
@@ -343,6 +452,7 @@ function remove(): void {
 
 .pmodal__tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   border-bottom: 1px solid var(--border);
 }
@@ -361,6 +471,14 @@ function remove(): void {
 .pmodal__tab.is-on {
   border-bottom-color: var(--accent);
   color: var(--text);
+}
+
+.pmodal__tab.is-fresh {
+  color: var(--ok);
+}
+
+.pmodal__tab.is-fresh.is-on {
+  border-bottom-color: var(--ok);
 }
 
 .pmodal__pane {
@@ -385,6 +503,19 @@ function remove(): void {
   color: var(--muted);
 }
 
+.pmodal__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.pmodal__muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .pmodal__input {
   width: 100%;
   padding: 8px 10px;
@@ -404,6 +535,44 @@ function remove(): void {
 .pmodal__textarea {
   resize: vertical;
   min-height: 84px;
+}
+
+.pmodal__backlog {
+  min-height: 280px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.pmodal__backlog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pmodal__md {
+  max-height: 360px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel-2);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.pmodal__summary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+}
+
+.pmodal__summary-btn.is-fresh {
+  border-color: var(--ok);
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
 }
 
 .pmodal__colors {

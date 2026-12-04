@@ -85,11 +85,13 @@ import ContextPicker from "@/components/ContextPicker.vue";
 import { makeChip, type ContextChip } from "@/lib/context-bridge";
 import {
   createProject,
+  projectWithMessages,
   removeProject,
+  saveProjectSummary,
   saveSessionSummary,
   syncProjectToServer,
 } from "@/lib/projects";
-import { summarizeSession } from "@/lib/summary";
+import { summaryIsFresh, summarizeProject, summarizeSession } from "@/lib/summary";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
@@ -220,6 +222,7 @@ const SourceSessionView = defineAsyncComponent(() => import("@/components/Source
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
+import SummaryModal from "@/components/SummaryModal.vue";
 import { agentId } from "@/lib/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
@@ -1945,32 +1948,124 @@ async function dropContextProject(id: string): Promise<void> {
   }
 }
 
-/** Саммари диалога по кнопке в списке истории: считает агент диалога. */
+/** Модалка саммари: текст и состояние расчёта. */
+const summaryModalOpen = ref(false);
+const summaryModalBusy = ref(false);
+const summaryModalTitle = ref("");
+const summaryModalText = ref("");
+
+function openSummaryModal(title: string, text: string, busy = false): void {
+  summaryModalTitle.value = title;
+  summaryModalText.value = text;
+  summaryModalBusy.value = busy;
+  summaryModalOpen.value = true;
+}
+
+/** Саммари текущего диалога из шапки. */
+async function summarizeActiveDialog(): Promise<void> {
+  const session = activeSession.value;
+  if (!session) return;
+  await summarizeDialog(session);
+}
+
+/**
+ * Саммари диалога: свежее — сразу в модалку; иначе считаем (инкремент от
+ * прошлого) и открываем результат. Кнопка в истории и в шапке зовут одно.
+ */
 async function summarizeDialog(session: Session): Promise<void> {
+  const list = session.id === activeSessionId.value ? messages.value : await listMessages(session.id);
+  const count = list.length;
+  const fresh = summaryIsFresh(session.summary, count);
+  if (fresh && session.summary?.text) {
+    openSummaryModal(t("chat.ctx.summarize"), session.summary.text);
+    return;
+  }
+
   const agent = agents.value.find((item) => item.id === session.agentId) ?? activeAgent.value;
   if (!agent) {
     error.value = t("chat.error.chooseAgent");
     return;
   }
   try {
+    openSummaryModal(t("chat.ctx.summarize"), "", true);
     showNotice(t("chat.ctx.summarizing"), 4000);
     const key = await getAgentKey(agent);
-    const list = session.id === activeSessionId.value ? messages.value : await listMessages(session.id);
-    const result = await summarizeSession(session, list, {
-      agent,
-      apiKey: key,
-      peers: agents.value,
-      openKey: getAgentKey,
-    });
+    const result = await summarizeSession(
+      session,
+      list,
+      {
+        agent,
+        apiKey: key,
+        peers: agents.value,
+        openKey: getAgentKey,
+      },
+      session.summary,
+    );
     await saveSessionSummary(session, {
       text: result.text,
       model: result.model,
       updatedAt: Date.now(),
       stale: false,
+      coveredMessageCount: result.coveredMessageCount,
+      coveredUntil: result.coveredUntil,
     });
     await loadSessions();
+    summaryModalBusy.value = false;
+    summaryModalText.value = result.text;
     showNotice(t("chat.ctx.summaryReady"), 4000);
   } catch (e) {
+    summaryModalOpen.value = false;
+    summaryModalBusy.value = false;
+    error.value = describeError(e, t);
+  }
+}
+
+/** Саммари проекта из модалки проекта: то же правило свежести и инкремента. */
+async function summarizeActiveProject(): Promise<void> {
+  const project = projectEditing.value;
+  if (!project) return;
+  const entries = await projectWithMessages(project, sessions.value);
+  const count = entries.reduce((sum, entry) => sum + entry.messages.length, 0);
+  if (summaryIsFresh(project.summary, count) && project.summary?.text) {
+    openSummaryModal(t("project.summary"), project.summary.text);
+    return;
+  }
+  const agent = activeAgent.value;
+  if (!agent) {
+    error.value = t("chat.error.chooseAgent");
+    return;
+  }
+  try {
+    openSummaryModal(t("project.summary"), "", true);
+    showNotice(t("chat.ctx.summarizing"), 4000);
+    const key = await getAgentKey(agent);
+    const result = await summarizeProject(
+      project.name,
+      entries,
+      {
+        agent,
+        apiKey: key,
+        peers: agents.value,
+        openKey: getAgentKey,
+      },
+      project.summary,
+    );
+    const saved = await saveProjectSummary(project.id, {
+      text: result.text,
+      model: result.model,
+      updatedAt: Date.now(),
+      stale: false,
+      coveredMessageCount: result.coveredMessageCount,
+      coveredUntil: result.coveredUntil,
+    });
+    projectEditing.value = saved;
+    await refreshHeaderProjects();
+    summaryModalBusy.value = false;
+    summaryModalText.value = result.text;
+    showNotice(t("chat.ctx.summaryReady"), 4000);
+  } catch (e) {
+    summaryModalOpen.value = false;
+    summaryModalBusy.value = false;
     error.value = describeError(e, t);
   }
 }
@@ -3662,6 +3757,7 @@ const {
   projectDeleteServerChats,
   projectDeleteInfo,
   projectDeleteText,
+  refreshHeaderProjects,
   selectProject,
   openProjectCreate,
   openProjectEditById,
@@ -3965,6 +4061,8 @@ function filesOf(message: Message): MessageAttachment[] {
       :auto-speak="autoSpeak"
       :speech-rate="speechRate"
       :can-speak="messages.length > 0 || !!liveStreaming"
+      :can-summary="Boolean(activeSession)"
+      :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
       @new-session="newSession"
       @toggle-guest-mode="toggleGuestMode"
       @toggle-token-mode="onShieldClick"
@@ -3982,6 +4080,7 @@ function filesOf(message: Message): MessageAttachment[] {
       @create-project="openProjectCreate"
       @edit-project="editChatProject"
       @server="chooseServerDialog"
+      @summary="summarizeActiveDialog"
     />
 
     <div v-if="limitLabel" class="chat-panel__agentbar">
@@ -5002,10 +5101,29 @@ function filesOf(message: Message): MessageAttachment[] {
     <ProjectModal
       :open="projectModalOpen"
       :project="projectEditing"
+      :summary-fresh="
+        summaryIsFresh(
+          projectEditing?.summary,
+          sessions
+            .filter((item) => item.projectId === projectEditing?.id)
+            .reduce((sum, item) => sum + (item.messageCount ?? 0), 0),
+        )
+      "
+      :summary-busy="summaryModalBusy && summaryModalTitle === t('project.summary')"
       @save="saveProject"
       @cancel="projectModalOpen = false"
       @remove="askProjectDelete"
       @open-source="openArtifactSource"
+      @summarize="summarizeActiveProject"
+    />
+
+    <SummaryModal
+      :open="summaryModalOpen"
+      :title="summaryModalTitle"
+      :text="summaryModalText"
+      :busy="summaryModalBusy"
+      :busy-label="t('chat.ctx.summarizing')"
+      @close="summaryModalOpen = false"
     />
 
     <SourceSessionView

@@ -263,6 +263,11 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+.chat-panel__tool.is-fresh {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
 /* Щит в режиме «поиск ПД моделью»: только бейдж S, без обводки кнопки. */
 .chat-panel__tool.is-server {
   box-shadow: none;

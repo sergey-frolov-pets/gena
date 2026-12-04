@@ -18,6 +18,7 @@ import { visibleSessions } from "@/lib/session-list";
 import { collectTags } from "@/lib/session-tags";
 import { agentRequiresTokens, type PrivacyAwareAgent } from "@/lib/tokens/agent-lock";
 import { useLocale } from "@/i18n";
+import { summaryIsFresh } from "@/lib/summary";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{
@@ -254,6 +255,11 @@ watch(serverChips, (list) => {
 /** Имя агента для строки истории (у каждой сессии своё). */
 function agentNameOf(id: string): string {
   return props.agents.find((agent) => agent.id === id)?.name?.trim() || t("chat.agent");
+}
+
+/** Зелёная кнопка: саммари есть и покрывает текущее число сообщений. */
+function summaryFresh(session: Session): boolean {
+  return summaryIsFresh(session.summary, session.messageCount ?? 0);
 }
 
 /**
@@ -533,12 +539,15 @@ function serverTitleOf(session: Session): string {
           <button
             type="button"
             class="chat-panel__action"
-            v-tip="t('chat.ctx.summarize')"
-            :aria-label="t('chat.ctx.summarize')"
+            :class="{ 'is-fresh': summaryFresh(s) }"
+            v-tip="summaryFresh(s) ? t('chat.ctx.summaryOpen') : t('chat.ctx.summarize')"
+            :aria-label="summaryFresh(s) ? t('chat.ctx.summaryOpen') : t('chat.ctx.summarize')"
             @click="emit('summary', s)"
           >
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 8h16M4 16h16M9 4l-2 4 2 4M15 20l2-4-2-4" />
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <path d="M14 2v6h6" />
+              <path d="M8 13h8M8 17h6M8 9h2" />
             </svg>
           </button>
           <button
@@ -956,6 +965,11 @@ function serverTitleOf(session: Session): string {
 .chat-panel__action.is-danger:hover {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.chat-panel__action.is-fresh {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
 }
 
 .chat-panel__session-open {

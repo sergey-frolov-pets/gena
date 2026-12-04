@@ -186,10 +186,16 @@ export async function renameProject(id: string, name: string): Promise<Project> 
   return project;
 }
 
-/** Правка полей проекта: имя, цвет, описание, контекст. */
+/** Правка полей проекта: имя, цвет, описание, контекст, беклог. */
 export async function updateProject(
   id: string,
-  patch: { name?: string; color?: string; description?: string; context?: string },
+  patch: {
+    name?: string;
+    color?: string;
+    description?: string;
+    context?: string;
+    backlog?: string;
+  },
 ): Promise<Project> {
   const projects = await listProjects();
   const project = projects.find((item) => item.id === id);
@@ -201,6 +207,9 @@ export async function updateProject(
   }
   if (patch.context !== undefined) {
     project.context = patch.context.trim().slice(0, 4000) || undefined;
+  }
+  if (patch.backlog !== undefined) {
+    project.backlog = patch.backlog.trim() || undefined;
   }
   project.updatedAt = Date.now();
   await putProject(project);
@@ -287,7 +296,16 @@ function remoteProjectId(project: Project): string {
   return project.remoteId ?? project.id;
 }
 
-function toCached(summary: { text: string; model?: string; updatedAt: number; revision?: string; stale?: boolean; characters?: number }): CachedSummary {
+function toCached(summary: {
+  text: string;
+  model?: string;
+  updatedAt: number;
+  revision?: string;
+  stale?: boolean;
+  characters?: number;
+  coveredMessageCount?: number;
+  coveredUntil?: number;
+}): CachedSummary {
   return {
     text: summary.text,
     model: summary.model,
@@ -295,6 +313,8 @@ function toCached(summary: { text: string; model?: string; updatedAt: number; re
     revision: summary.revision,
     stale: summary.stale,
     characters: summary.characters,
+    coveredMessageCount: summary.coveredMessageCount,
+    coveredUntil: summary.coveredUntil,
   };
 }
 
