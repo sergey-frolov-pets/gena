@@ -45,6 +45,13 @@ describe("tokens/outgoing: что уходит агенту", () => {
     expect(forAgent(once)).toBe(once);
   });
 
+  it("[[имя]] и {{имя}} приводятся к ⟦имя⟧ до подстановки", () => {
+    withEntries([entry]);
+    expect(forAgent("баланс [[вклад ВТБ]] и {{вклад ВТБ}}")).toBe(
+      "баланс ⟦вклад ВТБ⟧ и ⟦вклад ВТБ⟧",
+    );
+  });
+
   it("текст без значений не меняется", () => {
     withEntries([entry]);
     expect(forAgent("привет, как дела?")).toBe("привет, как дела?");

@@ -165,7 +165,7 @@ import {
   TokenError,
   type TokenEntry,
 } from "@/lib/tokens/registry";
-import { formatToken } from "@/domain/token/format";
+import { formatToken, normalizeTokenForms, parseTokens } from "@/domain/token/format";
 import { findSelectionEntry } from "@/domain/token/selection";
 import {
   assignForms,
@@ -2468,12 +2468,20 @@ async function gatePrivacySend(): Promise<boolean> {
   if (!isTokenSession(activeSession.value)) return false;
   const count = await prepareSendCheck();
   if (count <= 0) return false;
+  // Перед модалкой — режим токенов: видно то же, что уйдёт агенту.
+  if (viewValues.value) viewValues.value = false;
   privacySendOpen.value = true;
   privacySendStep.value = 1;
   return true;
 }
 
-/** Отправка с проверкой open-находок: при N>0 — модалка, без молчаливого mask. */
+/**
+ * Отправка в защищённом режиме: сначала показать токены (не значения),
+ * спросить подтверждение, при open-ПД — модалка щита.
+ *
+ * Агенту значения не уходят (`forAgent`); UI не должен слать «вслепую»
+ * из режима просмотра значений.
+ */
 async function send(): Promise<void> {
   error.value = "";
   notice.value = "";
@@ -2482,17 +2490,43 @@ async function send(): Promise<void> {
     return;
   }
   const session = activeSession.value;
-  if ((session ? isTokenSession(session) : isTokenSession(null)) && !session?.tokenSendAck) {
-    // Скан до первого подтверждения: сумма/почта подсвечиваются уже сейчас,
-    // а не только после ack → gatePrivacySend.
-    await prepareSendCheck();
+  const tokenSession = session ? isTokenSession(session) : isTokenSession(null);
+  if (!tokenSession) {
+    await deliverSendNow();
+    return;
+  }
+
+  const wasShowingValues = viewValues.value;
+  const normalized = normalizeTokenForms(draft.value);
+  if (normalized !== draft.value) draft.value = normalized;
+
+  await prepareSendCheck();
+
+  const hasTokens = parseTokens(draft.value).length > 0;
+  const hasPii = openHitCount.value > 0;
+  const hasOffers = offerSpans.value.length > 0;
+  const needsReview =
+    hasTokens || hasPii || hasOffers || wasShowingValues || !session?.tokenSendAck;
+
+  if (needsReview && viewValues.value) {
+    viewValues.value = false;
+  }
+
+  if (hasPii) {
+    privacySendOpen.value = true;
+    privacySendStep.value = 1;
+    return;
+  }
+
+  if (needsReview) {
     pendingTokenSend.value = true;
     return;
   }
-  if (await gatePrivacySend()) return;
+
   await deliverSendNow();
 }
 
+/** После явного подтверждения — только щит по open-ПД, без повторного баннера. */
 async function sendNow(): Promise<void> {
   if (await gatePrivacySend()) return;
   await deliverSendNow();
@@ -2942,7 +2976,8 @@ function showTokenText(text: string, saved?: readonly string[] | null): void {
 
 /** Забрать содержимое композера в полезную нагрузку (поле очищается). */
 function takeComposer(): ComposerPayload | null {
-  const text = draft.value.trim();
+  // В историю и очередь — канон ⟦…⟧, не [[…]]/{{…}}.
+  const text = normalizeTokenForms(draft.value).trim();
   const images = pendingImages.value;
   const docs = pendingDocs.value;
   if (!text && images.length === 0 && docs.length === 0) return null;

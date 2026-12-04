@@ -19,6 +19,7 @@ import { trustedProviders } from "@/lib/privacy/trusted-providers";
 import { recordAudit } from "@/storage/audit";
 import type { PrivacyMode } from "@/storage/types";
 
+import { normalizeTokenForms } from "@/domain/token/format";
 import { replaceValues, tokensBroken, tokensLoaded } from "./registry";
 
 /** Справочник прочитан и все записи расшифрованы — можно гарантировать подстановку. */
@@ -39,10 +40,15 @@ export interface AgentExitContext {
 
 const TOKEN_PATTERN = /⟦[^⟧]+⟧/g;
 
-/** Текст для агента: значения заменяются токенами. Уже стоящие токены не ломаются. */
+/**
+ * Текст для агента: только канонические ⟦токены⟧, без значений.
+ *
+ * Сначала `[[…]]`/`{{…}}` → ⟦…⟧, затем значения справочника → токены.
+ * Режим «показ значений» на UI на это не влияет — наружу значения не уходят.
+ */
 export function forAgent(text: string, context?: AgentExitContext): string {
   if (!text) return text;
-  const outgoing = replaceValues(text).text;
+  const outgoing = replaceValues(normalizeTokenForms(text)).text;
   if (context?.agent?.id) void auditSend(outgoing, context);
   return outgoing;
 }
