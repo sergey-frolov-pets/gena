@@ -243,7 +243,8 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--muted);
+  /* В шапке muted почти не читается на wide — ближе к основному тексту. */
+  color: color-mix(in srgb, var(--text) 78%, var(--muted));
   cursor: pointer;
 }
 

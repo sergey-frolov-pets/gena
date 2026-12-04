@@ -316,6 +316,9 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </div>
+      <!-- Действия чата: сюда ChatToolbar телепортирует полоску кнопок.
+           Пусто на других вкладках — строка схлопывается, хедер одной линией. -->
+      <div id="topbar-tools" class="topbar-tools"></div>
     </header>
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
       <!-- Новая сборка уже управляет вкладкой: показываем плашку, а не ждём перезагрузки. -->
@@ -472,6 +475,31 @@ onBeforeUnmount(() => {
 /* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
 .topbar__project {
   display: contents;
+}
+
+/* Ряд действий чата — вторая строка шапки на всю ширину (не узкая колонка чата). */
+.topbar-tools {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--icon-btn-size);
+  padding-top: 2px;
+}
+
+.topbar-tools:empty {
+  display: none;
+}
+
+/* Полоска из ChatToolbar: без нижней рамки панели, блок кнопок справа. */
+.topbar-tools .chat-tools {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
 }
 
 .back-btn {

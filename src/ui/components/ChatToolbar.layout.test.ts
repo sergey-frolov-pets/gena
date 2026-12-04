@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Раскладка ChatToolbar: чип проекта уезжает в шапку, полоска кнопок остаётся
- * в панели чата. Ловит регресс вложенного Teleport'а (кнопки → слот → обратно),
- * из‑за которого на Windows/Chrome полоска теряла место в потоке и наползала
- * на ленту.
+ * Раскладка ChatToolbar: чип и полоска кнопок уезжают в шапку двумя
+ * параллельными Teleport'ами (#topbar-project / #topbar-tools). Ловит регресс,
+ * когда кнопки снова прячутся в узкой колонке чата на широком экране.
  */
 import { mount, flushPromises } from "@vue/test-utils";
 import { defineComponent, nextTick } from "vue";
@@ -38,13 +37,14 @@ const toolbarProps = {
 };
 
 describe("ChatToolbar layout", () => {
-  it("чип проекта в шапке, полоска кнопок — прямой ребёнок панели чата", async () => {
+  it("чип и кнопки в шапке: #topbar-project и #topbar-tools", async () => {
     const Host = defineComponent({
       components: { ChatToolbar },
       template: `
         <div>
           <header class="topbar">
             <div id="topbar-project" class="topbar__project"></div>
+            <div id="topbar-tools" class="topbar-tools"></div>
           </header>
           <div class="chat-panel">
             <ChatToolbar v-bind="props" />
@@ -67,24 +67,20 @@ describe("ChatToolbar layout", () => {
 
     const topbar = document.querySelector(".topbar");
     const panel = document.querySelector(".chat-panel");
+    const toolsSlot = document.getElementById("topbar-tools");
     const tools = document.querySelector(".chat-tools");
     const project = document.querySelector(".chat-panel__toolbar");
-    const stage = document.querySelector(".chat-panel__stage");
 
     expect(tools).toBeTruthy();
     expect(project).toBeTruthy();
-    // Чип уехал в шапку одним Teleport'ом.
+    expect(toolsSlot).toBeTruthy();
+    // Чип уехал в шапку.
     expect(topbar?.contains(project!)).toBe(true);
     expect(panel?.contains(project!)).toBe(false);
-    // Полоска осталась в панели — без обратного телепорта в слот.
-    expect(panel?.contains(tools!)).toBe(true);
-    expect(topbar?.contains(tools!)).toBe(false);
+    // Кнопки — во второй строке шапки, не в колонке чата.
+    expect(toolsSlot?.contains(tools!)).toBe(true);
+    expect(panel?.contains(tools!)).toBe(false);
     expect(document.getElementById("chat-tools-slot")).toBeNull();
-    // Порядок в панели: сначала кнопки, потом stage (лента ниже полоски).
-    const panelChildren = [...(panel?.children ?? [])];
-    expect(panelChildren.indexOf(tools as Element)).toBeLessThan(
-      panelChildren.indexOf(stage as Element),
-    );
     expect(tools!.querySelector('[data-tool="new"]')).toBeTruthy();
     expect(tools!.querySelector('[data-tool="history"]')).toBeTruthy();
 
