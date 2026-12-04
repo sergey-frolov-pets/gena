@@ -22,12 +22,16 @@ describe("чипы контекста", () => {
     expect(chipLabel(chip)).toBe("Пенсия · саммари");
   });
 
-  it("саммари годится, пока сервер не пометил его устаревшим", () => {
-    const chip = makeChip({ kind: "session", mode: "summary", id: "s1", title: "A" });
+  it("саммари годится, пока покрытие совпадает и нет stale", () => {
+    const chip = makeChip({ kind: "session", mode: "summary", id: "s1", title: "A", messageCount: 2 });
     expect(summaryUsable(chip)).toBe(false);
     chip.summary = { text: "кратко", updatedAt: 1 };
     expect(summaryUsable(chip)).toBe(true);
-    chip.summary = { text: "кратко", updatedAt: 1, stale: true };
+    chip.summary = { text: "кратко", updatedAt: 1, coveredMessageCount: 2 };
+    expect(summaryUsable(chip)).toBe(true);
+    chip.summary = { text: "кратко", updatedAt: 1, coveredMessageCount: 1 };
+    expect(summaryUsable(chip)).toBe(false);
+    chip.summary = { text: "кратко", updatedAt: 1, coveredMessageCount: 2, stale: true };
     expect(summaryUsable(chip)).toBe(false);
   });
 

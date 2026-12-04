@@ -43,11 +43,15 @@ export function makeChip(input: Omit<ContextChip, "key">): ContextChip {
   return { ...input, key: chipKey(input.kind, input.id, input.mode) };
 }
 
-/** Саммари годится без пересчёта: есть текст и сервер не пометил его устаревшим. */
+/** Саммари годится без пересчёта: есть текст, не stale, покрытие совпало со счётчиком. */
 export function summaryUsable(chip: ContextChip): boolean {
   const text = chip.summary?.text?.trim();
   if (!text) return false;
-  return !chip.summary?.stale;
+  if (chip.summary?.stale) return false;
+  if (chip.summary?.coveredMessageCount != null && chip.messageCount != null) {
+    return chip.summary.coveredMessageCount === chip.messageCount;
+  }
+  return true;
 }
 
 export interface ContextPart {

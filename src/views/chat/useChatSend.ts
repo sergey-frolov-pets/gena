@@ -14,8 +14,9 @@
 import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
 import { documentsToMessage } from "@/lib/documents";
-import type { ContextChip } from "@/lib/context-bridge";
+import type { ContextChip, ContextPart } from "@/lib/context-bridge";
 import { resolveContext, withContext } from "@/lib/context-resolve";
+import { mergeProjectPreamble } from "@/lib/project-preamble";
 import { forAgent } from "@/lib/tokens/outgoing";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/lib/images";
@@ -60,6 +61,11 @@ export interface ChatSendActions {
   loadMessages: (sessionId: string) => Promise<unknown>;
   getAgentKey: (agent: Agent) => Promise<string>;
   showNotice: (text: string, ttl?: number) => void;
+  /**
+   * Преамбула проекта для первого хода: контекст / саммари / беклог.
+   * Пустой список — подставлять нечего. storage зовёт вызывающий.
+   */
+  projectPreamble: (projectId: string | null | undefined) => Promise<ContextPart[]>;
   appendMessage: (
     sessionId: string,
     role: MessageRole,
@@ -212,6 +218,8 @@ export function useChatSend(deps: ChatSendDeps) {
       text = fixed.text;
     }
 
+    /** Первый ход диалога: ещё нет истории (или только что создали запись). */
+    let firstTurn = false;
     if (!session) {
       if (sessionId !== undefined) {
         error.value = deps.t("chat.error.noSession");
@@ -222,6 +230,7 @@ export function useChatSend(deps: ChatSendDeps) {
         sessionTitle(text, deps.t),
         activeProjectId.value ?? undefined,
       );
+      firstTurn = true;
       // Намерение защищённого режима переносим в запись до первой записи истории.
       await deps.claimPendingTokens(session.id);
       await deps.applyPendingTokenMode(session.id, agent);
@@ -234,6 +243,8 @@ export function useChatSend(deps: ChatSendDeps) {
       if (activeSessionId.value === null) {
         await deps.loadMessages(session.id);
       }
+    } else if (!replace && (session.messageCount ?? 0) === 0) {
+      firstTurn = true;
     }
 
     // Контекст из других диалогов собираем до подстановки токенов: саммари
@@ -258,6 +269,11 @@ export function useChatSend(deps: ChatSendDeps) {
         const first = resolved.errors[0];
         deps.showNotice(deps.t("chat.ctx.errorChip", { name: first.title }), 6000);
       }
+    }
+    // В первый ход нового диалога проекта — контекст / саммари / беклог по настройкам.
+    if (firstTurn && session.projectId) {
+      const preamble = await deps.projectPreamble(session.projectId);
+      contextParts = mergeProjectPreamble(preamble, contextParts);
     }
 
     // Агент получает только токены, настоящие значения остаются на устройстве.

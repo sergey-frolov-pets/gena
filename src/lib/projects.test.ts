@@ -57,7 +57,7 @@ describe("projects: состав и канон projectId", () => {
     expect(await projectByRemoteId("srv3", "pr_9")).toBeUndefined();
   });
 
-  it("updateProject правит цвет, описание и контекст, пустые — сбрасывает", async () => {
+  it("updateProject правит цвет, описание, контекст и галочки подстановки", async () => {
     const project = await createProject("  Дизайн   системы ");
     expect(project.name).toBe("Дизайн системы");
 
@@ -66,16 +66,28 @@ describe("projects: состав и канон projectId", () => {
       color: "#2f9e6e",
       description: "  общий UI  ",
       context: "  Термины: лента, вкладка  ",
+      injectSummary: true,
+      injectBacklog: true,
     });
     expect(edited.name).toBe("Дизайн и код");
     expect(edited.color).toBe("#2f9e6e");
     expect(edited.description).toBe("общий UI");
     expect(edited.context).toBe("Термины: лента, вкладка");
+    expect(edited.injectSummary).toBe(true);
+    expect(edited.injectBacklog).toBe(true);
 
-    const cleared = await updateProject(project.id, { color: "  ", description: "", context: "" });
+    const cleared = await updateProject(project.id, {
+      color: "  ",
+      description: "",
+      context: "",
+      injectSummary: false,
+      injectBacklog: false,
+    });
     expect(cleared.color).toBeUndefined();
     expect(cleared.description).toBeUndefined();
     expect(cleared.context).toBeUndefined();
+    expect(cleared.injectSummary).toBeUndefined();
+    expect(cleared.injectBacklog).toBeUndefined();
   });
 
   it("updateProject не падает на отсутствующем проекте", async () => {

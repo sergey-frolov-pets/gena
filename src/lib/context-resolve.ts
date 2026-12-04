@@ -5,9 +5,9 @@
  *   full    — весь диалог в markdown (обрезается по лимиту);
  *   summary — сжатая выжимка, которую считает выбранный агент и кеширует.
  *
- * Готовое саммари не пересчитывается: сервер помечает его `stale`, когда
- * в диалоге появились новые сообщения. Локальные сессии живут без сервера,
- * поэтому у них саммари считается заново только если его ещё нет.
+ * Готовое саммари не пересчитывается, пока покрытие (`coveredMessageCount`)
+ * совпадает со счётчиком сообщений и сервер не пометил `stale`. Иначе агент
+ * обновляет выжимку инкрементально: старое саммари + новые реплики.
  */
 
 import { composeMessage, type ContextChip, type ContextPart, summaryUsable } from "@/lib/context-bridge";
@@ -19,7 +19,7 @@ import {
   saveProjectSummary,
   saveSessionSummary,
 } from "@/lib/projects";
-import { transcriptOfProject, transcriptOfSession, summarize } from "@/lib/summary";
+import { summarizeProject, summarizeSession } from "@/lib/summary";
 import { sessionToMarkdown } from "@/lib/session-export";
 import { getProject, listMessages, listSessions, listServers } from "@/storage/db";
 import type { Agent, Message, Project, Session } from "@/storage/types";
@@ -107,25 +107,25 @@ async function partOfSession(chip: ContextChip, options: ResolveOptions, compute
       body: sessionToMarkdown(source.session, source.messages),
     };
   }
-  if (summaryUsable(chip)) {
-    return { kind: "session", mode: "summary", title: source.session.title, body: chip.summary!.text };
+  if (summaryUsable({ ...chip, summary: source.session.summary ?? chip.summary, messageCount: source.messages.length })) {
+    const text = (source.session.summary ?? chip.summary)!.text;
+    return { kind: "session", mode: "summary", title: source.session.title, body: text };
   }
   options.onState?.(chip.key, "summarizing");
-  const result = await summarize({
+  const result = await summarizeSession(source.session, source.messages, {
     agent: options.agent,
     apiKey: options.apiKey,
-    title: source.session.title,
-    body: transcriptOfSession(source.session, source.messages),
-    kind: "session",
     signal: options.signal,
     peers: options.peers,
     openKey: options.openKey,
-  });
+  }, source.session.summary);
   await saveSessionSummary(source.session, {
     text: result.text,
     model: result.model,
     updatedAt: Date.now(),
     stale: false,
+    coveredMessageCount: result.coveredMessageCount,
+    coveredUntil: result.coveredUntil,
   });
   computed.push(chip.key);
   return { kind: "session", mode: "summary", title: source.session.title, body: result.text };
@@ -147,25 +147,26 @@ async function partOfProject(chip: ContextChip, options: ResolveOptions, compute
       sessionCount: own.length,
     };
   }
-  if (summaryUsable(chip)) {
-    return { kind: "project", mode: "summary", title: project.name, body: chip.summary!.text };
+  const projectCount = entries.reduce((sum, entry) => sum + entry.messages.length, 0);
+  if (summaryUsable({ ...chip, summary: project.summary ?? chip.summary, messageCount: projectCount })) {
+    const text = (project.summary ?? chip.summary)!.text;
+    return { kind: "project", mode: "summary", title: project.name, body: text, sessionCount: own.length };
   }
   options.onState?.(chip.key, "summarizing");
-  const result = await summarize({
+  const result = await summarizeProject(project.name, entries, {
     agent: options.agent,
     apiKey: options.apiKey,
-    title: project.name,
-    body: transcriptOfProject(entries),
-    kind: "project",
     signal: options.signal,
     peers: options.peers,
     openKey: options.openKey,
-  });
+  }, project.summary);
   await saveProjectSummary(project.id, {
     text: result.text,
     model: result.model,
     updatedAt: Date.now(),
     stale: false,
+    coveredMessageCount: result.coveredMessageCount,
+    coveredUntil: result.coveredUntil,
   });
   computed.push(chip.key);
   return {
