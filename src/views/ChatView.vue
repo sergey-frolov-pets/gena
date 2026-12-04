@@ -3932,11 +3932,9 @@ function filesOf(message: Message): MessageAttachment[] {
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- ChatToolbar сам телепортирует чип проекта в #topbar-project, а полоску
-         кнопок рисует здесь — в потоке панели, без второго Teleport'а обратно.
-         Раньше весь тулбар уезжал в шапку и кнопки возвращались вложенным
-         телепортом в #chat-tools-slot: на части Chrome полоска теряла высоту
-         и наползала на ленту. -->
+    <!-- ChatToolbar двумя параллельными Teleport'ами кладёт чип в
+         #topbar-project и кнопки во вторую строку #topbar-tools (на всю
+         ширину шапки). Сам якорь остаётся в панели — без вложенного телепорта. -->
     <ChatToolbar
       ref="toolbarRef"
       :tabs-count="recentTabs.length"
