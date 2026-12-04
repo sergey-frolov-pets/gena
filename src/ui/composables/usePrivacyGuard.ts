@@ -39,7 +39,7 @@ import {
   planCandidateMask,
 } from "@/domain/privacy/candidates";
 import { gcAutoTokens } from "@/domain/privacy/gc";
-import { formatToken, normalizeTokenName, tokenNameKey } from "@/domain/token/format";
+import { formatToken, normalizeTokenName, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { MASK_LABEL } from "@/domain/privacy/mask";
@@ -50,7 +50,6 @@ import {
 } from "@/domain/privacy/scan-corpus";
 import { loadNameBases, suggestBaseNames } from "@/domain/token/name-bases";
 import {
-  entriesForSession,
   tokenInSession,
   type TokenEntry,
   type TokenInput,
@@ -146,13 +145,68 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     return openList.value.findIndex((hit) => hit.id === id);
   });
 
-  /** Токены диалога: молодые слева (createdAt убывает). */
-  const dialogTokenNames = computed(() =>
-    entriesForSession(deps.activeSessionId())
+  /**
+   * Имена для пунктирного ряда «токены диалога».
+   *
+   * Раньше брали только `entriesForSession` — pending без sessionId, имена из
+   * корпуса `⟦…⟧`, подсказки других хитов и уже занятые сумма1/почта1 из
+   * справочника не попадали в ряд, хотя нумерация их уже учитывала.
+   */
+  const dialogTokenNames = computed(() => {
+    const sessionId = deps.activeSessionId();
+    const pending = new Set(deps.pendingSessionTokenIds.value);
+    const seen = new Set<string>();
+    const ranked: { name: string; createdAt: number; updatedAt: number }[] = [];
+    const push = (raw: string | undefined, createdAt = 0, updatedAt = 0): void => {
+      const name = String(raw ?? "").trim();
+      if (!name) return;
+      const key = name.toLocaleLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      ranked.push({ name, createdAt, updatedAt });
+    };
+
+    const visible = deps.tokenEntries.value
+      .filter((entry) => tokenInSession(entry, sessionId) || pending.has(entry.id))
       .slice()
+      .sort((a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt);
+    for (const entry of visible) push(entry.name, entry.createdAt, entry.updatedAt);
+
+    for (const text of [
+      deps.draft.value,
+      ...deps.messages.value.map((message) => message.content ?? ""),
+    ]) {
+      for (const token of parseTokens(text)) push(token.name);
+    }
+
+    for (const [id, name] of suggestedByHit.value) {
+      if (id === activeHitId.value) continue;
+      push(name);
+    }
+
+    // Занятые в справочнике имена того же типа, что open-хиты (сумма*, почта*):
+    // их видно в нумерации, и ими можно переиспользовать маску.
+    const stems = new Set<string>();
+    for (const hit of hits.value) {
+      if (hit.status !== "open" || !hit.type) continue;
+      stems.add(MASK_LABEL[hit.type].toLocaleLowerCase());
+    }
+    if (stems.size > 0) {
+      const occupied = deps.tokenEntries.value
+        .slice()
+        .sort((a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt);
+      for (const entry of occupied) {
+        const trimmed = entry.name.trim();
+        const match = /^(.*?)(\d+)$/u.exec(trimmed);
+        const stem = (match ? match[1] : trimmed).toLocaleLowerCase();
+        if (stems.has(stem)) push(entry.name, entry.createdAt, entry.updatedAt);
+      }
+    }
+
+    return ranked
       .sort((a, b) => b.createdAt - a.createdAt || b.updatedAt - a.updatedAt)
-      .map((entry) => entry.name),
-  );
+      .map((item) => item.name);
+  });
 
   /** Основы справочника с номером — для чипов и подсказок при печати. */
   const numberedNameBases = computed(() => {
