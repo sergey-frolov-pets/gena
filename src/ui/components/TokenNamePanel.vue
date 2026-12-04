@@ -4,8 +4,8 @@
  *
  * В token-mode всегда в DOM. Высота оболочки фиксирована под три ряда
  * (значение/форма + две полоски чипов), поэтому появление чипов и кнопок
- * не двигает ленту. Содержимое — только при active; пустые ряды держат
- * место. Действия уходят событиями наружу.
+ * не двигает ленту. Содержимое — только при active; пустая оболочка
+ * показывает легенду цветов подсветки. Действия уходят событиями наружу.
  */
 import { useLocale } from "@/i18n";
 import { TOKEN_NAME_PANEL_HEIGHT_PX } from "./token-name-panel";
@@ -145,12 +145,18 @@ function pickChip(chip: string): void {
           </svg>
         </button>
       </template>
+      <template v-else>
+        <p class="token-name-panel__legend-title">{{ t("chat.privacy.legendTitle") }}</p>
+      </template>
     </div>
 
     <div
       class="token-name-panel__strip"
-      :class="{ 'is-empty': !props.active || props.tokenized || props.row1.length === 0 }"
-      :aria-hidden="!props.active || props.tokenized || props.row1.length === 0"
+      :class="{
+        'is-empty': props.active ? props.tokenized || props.row1.length === 0 : false,
+        'is-legend': !props.active,
+      }"
+      :aria-hidden="props.active && (props.tokenized || props.row1.length === 0)"
     >
       <template v-if="props.active && !props.tokenized">
         <button
@@ -164,12 +170,19 @@ function pickChip(chip: string): void {
           {{ chip }}
         </button>
       </template>
+      <template v-else-if="!props.active">
+        <span class="token-name-panel__swatch is-candidate">{{ t("chat.privacy.legendCandidate") }}</span>
+        <span class="token-name-panel__swatch is-manual">{{ t("chat.privacy.legendManual") }}</span>
+      </template>
     </div>
 
     <div
       class="token-name-panel__strip"
-      :class="{ 'is-empty': !props.active || props.tokenized || props.row2.length === 0 }"
-      :aria-hidden="!props.active || props.tokenized || props.row2.length === 0"
+      :class="{
+        'is-empty': props.active ? props.tokenized || props.row2.length === 0 : false,
+        'is-legend': !props.active,
+      }"
+      :aria-hidden="props.active && (props.tokenized || props.row2.length === 0)"
     >
       <template v-if="props.active && !props.tokenized">
         <button
@@ -182,6 +195,10 @@ function pickChip(chip: string): void {
         >
           {{ chip }}
         </button>
+      </template>
+      <template v-else-if="!props.active">
+        <span class="token-name-panel__swatch is-ignored">{{ t("chat.privacy.legendIgnored") }}</span>
+        <span class="token-name-panel__swatch is-token">{{ t("chat.privacy.legendToken") }}</span>
       </template>
     </div>
   </div>
@@ -226,8 +243,21 @@ function pickChip(chip: string): void {
   height: 34px;
 }
 
+.token-name-panel__legend-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .token-name-panel__value {
-  flex: 0 1 auto;
+  /* Без min-width:0 длинный email не сжимается и наезжает на поле имени. */
+  flex: 0 1 28%;
+  min-width: 0;
   max-width: 28%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,8 +268,9 @@ function pickChip(chip: string): void {
 }
 
 .token-name-panel__token-label {
-  flex: 0 0 auto;
-  max-width: 40%;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 36%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -336,8 +367,47 @@ function pickChip(chip: string): void {
   pointer-events: none;
 }
 
+.token-name-panel__strip.is-legend {
+  mask-image: none;
+  overflow: hidden;
+}
+
 .token-name-panel__strip::-webkit-scrollbar {
   display: none;
+}
+
+.token-name-panel__swatch {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.token-name-panel__swatch.is-candidate {
+  background: var(--token-candidate);
+}
+
+.token-name-panel__swatch.is-manual {
+  background: var(--token-manual);
+}
+
+.token-name-panel__swatch.is-ignored {
+  background: var(--token-ignored);
+}
+
+.token-name-panel__swatch.is-token {
+  background: var(--token-auto);
 }
 
 .token-name-panel__chip {

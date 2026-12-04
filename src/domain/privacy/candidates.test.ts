@@ -210,4 +210,33 @@ describe("план замены кандидата", () => {
     const plan = planCandidateMask("кот", [{ start: 0, end: 3 }], "", "generic", [], []);
     expect(plan.name).toBe("слово1");
   });
+
+  it("явный выбор занятого имени не перенумеровывает (имя1 → не имя5)", () => {
+    // Запись есть в taken, но не передана в entries (узкий фильтр сессии):
+    // раньше planCandidateMask делал имя5. Выбор «имя1» священен.
+    const plan = planCandidateMask(
+      "видел Сергея",
+      [{ start: 6, end: 12, type: "person" }],
+      "имя1",
+      "person",
+      [],
+      ["имя1", "имя2", "имя3", "имя4"],
+    );
+    expect(plan.name).toBe("имя1");
+    expect(plan.create).toEqual([]);
+    expect(plan.text).toBe("видел ⟦имя1⟧");
+  });
+
+  it("то же значение из variants переиспользует имя без ренумера", () => {
+    const plan = planCandidateMask(
+      "видел Сергея",
+      [{ start: 6, end: 12, type: "person" }],
+      "имя9",
+      "person",
+      [{ ...entry("имя1", "Сергей"), type: "person", variants: ["Сергея"] }],
+      ["имя1", "имя2", "имя3", "имя4"],
+    );
+    expect(plan.name).toBe("имя1");
+    expect(plan.create).toEqual([]);
+  });
 });

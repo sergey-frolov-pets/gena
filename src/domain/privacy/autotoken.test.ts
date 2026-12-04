@@ -155,6 +155,31 @@ describe("privacy/autotoken", () => {
     expect(nameForValue("Сергея", "person", entries, ["имя1"], assigned)).toBe("имя1");
     expect(nameForValue("Сергей", "person", entries, ["имя1"], assigned)).toBe("имя1");
   });
+
+  it("при занятых имя1…имя4 новое значение получает имя5, а Сергей остаётся имя1", () => {
+    const assigned = new Map<string, string>();
+    const entries = [
+      {
+        id: "t1",
+        name: "имя1",
+        value: "Сергей",
+        variants: ["Сергея"],
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ] satisfies TokenEntry[];
+    const taken = ["имя1", "имя2", "имя3", "имя4"];
+    expect(nameForValue("Сергей", "person", entries, taken, assigned)).toBe("имя1");
+    expect(nameForValue("Сергея", "person", entries, taken, assigned)).toBe("имя1");
+    expect(nameForValue("Иван", "person", entries, taken, assigned)).toBe("имя5");
+  });
+
+  it("повторный скан: email сохраняет почта1 из assigned, не уезжает в почта2", () => {
+    // Как после send-check: stale taken уже держит почта1, но value помнит имя.
+    const assigned = new Map<string, string>([["sergey@ya.ru", "почта1"]]);
+    const taken = ["имя1", "сумма2", "почта1"];
+    expect(nameForValue("sergey@ya.ru", "email", [], taken, assigned)).toBe("почта1");
+  });
   it("слово под кареткой: границы по буквам и цифрам", () => {
     const text = "кот и карта-1 рядом";
     expect(wordAt(text, 2)).toEqual({ start: 0, end: 3 });
