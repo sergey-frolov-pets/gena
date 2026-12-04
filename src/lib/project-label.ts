@@ -22,8 +22,8 @@ export function shortProjectName(name: string, max = PROJECT_NAME_MAX): string {
 }
 
 /**
- * Инициалы для мобильной пилюли: «Дизайн системы» → «Дс», «Дом» → «До».
- * Одна буква тоже допустима — вызывающий сам выбирает длину.
+ * Инициалы проекта: «Дизайн системы» → «Дс», «Дом» → «До».
+ * На вкладке телефона передают `max = 1` — одна буква в цветном кружке.
  */
 export function projectInitials(name: string, max = 2): string {
   const clean = name.replace(/\s+/g, " ").trim();

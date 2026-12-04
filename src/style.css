@@ -172,12 +172,13 @@ label {
 }
 
 /* Имя проекта на вкладке диалога: цвет — по id проекта (см. project-color.ts).
-   На телефоне имя сжимается в пилюлю с инициалами, но не превращается в точку. */
+   На телефоне — одна буква в кружке цвета проекта; кружок не сжимается. */
 .chat-panel__tab-project {
   /* Метка проекта уступает место названию и крестику, а не выталкивает их. */
   flex: 0 1 auto;
   min-width: 0;
   max-width: 7.5ch;
+  color: var(--dot-color);
   font-size: 0.62rem;
   font-weight: 600;
   line-height: 1;
@@ -201,12 +202,23 @@ label {
 }
 
 @media (max-width: 720px) {
-  /* Телефон: пилюля с двумя буквами — читается без наведения и без подсказки. */
+  /* Телефон: фиксированный кружок — буква целиком, без обрезки ellipsis. */
   .chat-panel__tab-project {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 1.05rem;
+    height: 1.05rem;
+    min-width: 1.05rem;
     max-width: none;
-    padding: 1px 4px;
-    border-radius: 6px;
-    background: color-mix(in srgb, currentColor 14%, transparent);
+    padding: 0;
+    border-radius: 50%;
+    background: var(--dot-color);
+    color: #fff;
+    overflow: hidden;
+    text-overflow: clip;
+    letter-spacing: 0;
     opacity: 1;
   }
 
@@ -215,7 +227,10 @@ label {
   }
 
   .chat-panel__tab-project-initials {
-    display: inline;
+    display: block;
+    font-size: 0.58rem;
+    font-weight: 700;
+    line-height: 1;
   }
 
   .chat-panel__tab-project::after {
