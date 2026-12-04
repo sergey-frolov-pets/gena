@@ -92,6 +92,7 @@ import {
   syncProjectToServer,
 } from "@/lib/projects";
 import { summaryIsFresh, summarizeProject, summarizeSession } from "@/lib/summary";
+import { projectPreambleParts } from "@/lib/project-preamble";
 import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
 import { clientFor } from "@/lib/gena-server";
 import { projectScope } from "@/lib/project-scope";
@@ -103,7 +104,7 @@ import type { Project } from "@/storage/types";
 import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
 import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
-import { listMessages, listProjects, listServers, putSession } from "@/storage/db";
+import { getProject, listMessages, listProjects, listServers, putSession } from "@/storage/db";
 import {
   createServerSession,
   serverSyncError,
@@ -2594,6 +2595,11 @@ const {
   loadMessages,
   getAgentKey,
   showNotice,
+  projectPreamble: async (projectId) => {
+    if (!projectId) return [];
+    const project = await getProject(projectId);
+    return projectPreambleParts(project);
+  },
   appendMessage,
   removeMessage,
   listMessages,

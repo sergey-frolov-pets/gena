@@ -27,7 +27,15 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  save: [{ name: string; color: string; description: string; context: string; backlog: string }];
+  save: [{
+    name: string;
+    color: string;
+    description: string;
+    context: string;
+    backlog: string;
+    injectSummary: boolean;
+    injectBacklog: boolean;
+  }];
   cancel: [];
   remove: [id: string];
   /** Перейти к диалогу-источнику артефакта. */
@@ -46,6 +54,8 @@ const description = ref("");
 const context = ref("");
 const backlog = ref("");
 const backlogPreview = ref(false);
+const injectSummary = ref(false);
+const injectBacklog = ref(false);
 const color = ref("");
 /** Что набрано в поле hex: может быть недописано, поэтому отдельно от `color`. */
 const hex = ref("");
@@ -99,6 +109,8 @@ watch(
     description.value = props.project?.description ?? "";
     context.value = props.project?.context ?? "";
     backlog.value = props.project?.backlog?.trim() ? props.project.backlog : DEFAULT_PROJECT_BACKLOG;
+    injectSummary.value = Boolean(props.project?.injectSummary);
+    injectBacklog.value = Boolean(props.project?.injectBacklog);
     color.value = props.project?.color ?? "";
     hex.value = color.value;
     window.addEventListener("keydown", onKeydown);
@@ -167,6 +179,8 @@ function save(): void {
     description: description.value,
     context: context.value,
     backlog: backlog.value,
+    injectSummary: injectSummary.value,
+    injectBacklog: injectBacklog.value,
   });
 }
 
@@ -258,6 +272,19 @@ function remove(): void {
           :placeholder="t('project.contextHint')"
         ></textarea>
       </label>
+
+      <div class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.injectTitle") }}</span>
+        <p class="pmodal__hint">{{ t("project.injectHint") }}</p>
+        <label class="pmodal__check">
+          <input v-model="injectSummary" type="checkbox" />
+          <span>{{ t("project.injectSummary") }}</span>
+        </label>
+        <label class="pmodal__check">
+          <input v-model="injectBacklog" type="checkbox" />
+          <span>{{ t("project.injectBacklog") }}</span>
+        </label>
+      </div>
 
       <div class="pmodal__field">
         <span class="pmodal__label">{{ t("project.color") }}</span>
@@ -508,6 +535,18 @@ function remove(): void {
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+.pmodal__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.pmodal__check input {
+  margin-top: 3px;
 }
 
 .pmodal__muted {

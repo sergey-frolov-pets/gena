@@ -186,7 +186,7 @@ export async function renameProject(id: string, name: string): Promise<Project> 
   return project;
 }
 
-/** Правка полей проекта: имя, цвет, описание, контекст, беклог. */
+/** Правка полей проекта: имя, цвет, описание, контекст, беклог, галочки подстановки. */
 export async function updateProject(
   id: string,
   patch: {
@@ -195,6 +195,8 @@ export async function updateProject(
     description?: string;
     context?: string;
     backlog?: string;
+    injectSummary?: boolean;
+    injectBacklog?: boolean;
   },
 ): Promise<Project> {
   const projects = await listProjects();
@@ -210,6 +212,12 @@ export async function updateProject(
   }
   if (patch.backlog !== undefined) {
     project.backlog = patch.backlog.trim() || undefined;
+  }
+  if (patch.injectSummary !== undefined) {
+    project.injectSummary = patch.injectSummary || undefined;
+  }
+  if (patch.injectBacklog !== undefined) {
+    project.injectBacklog = patch.injectBacklog || undefined;
   }
   project.updatedAt = Date.now();
   await putProject(project);

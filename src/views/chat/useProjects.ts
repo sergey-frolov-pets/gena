@@ -57,6 +57,8 @@ export type ProjectDraft = {
   description: string;
   context: string;
   backlog: string;
+  injectSummary: boolean;
+  injectBacklog: boolean;
 };
 
 export function useProjects(deps: ProjectDeps) {

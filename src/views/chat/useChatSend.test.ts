@@ -14,9 +14,15 @@ import type { ChatSendDeps, SendQueueItem } from "./useChatSend";
 vi.mock("@/lib/tokens/outgoing", () => ({ forAgent: (text: string) => text }));
 vi.mock("@/lib/documents", () => ({ documentsToMessage: (text: string) => text }));
 vi.mock("@/lib/context-resolve", () => ({
-  withContext: (text: string) => text,
+  withContext: (text: string, parts: unknown[]) =>
+    parts && (parts as unknown[]).length > 0 ? `CTX(${(parts as unknown[]).length}):${text}` : text,
   resolveContext: vi.fn(async () => ({ parts: [], errors: [] })),
 }));
+
+vi.mock("@/lib/project-preamble", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/project-preamble")>("@/lib/project-preamble");
+  return actual;
+});
 
 const { useChatSend } = await import("./useChatSend");
 const { resolveContext } = await import("@/lib/context-resolve");
@@ -71,6 +77,7 @@ function setup(over: Partial<ChatSendDeps> = {}) {
     loadMessages: vi.fn(async () => undefined),
     getAgentKey: vi.fn(async () => "key"),
     showNotice: vi.fn(),
+    projectPreamble: vi.fn(async () => []),
     appendMessage: vi.fn(async (sessionId: string, _role, content: string) =>
       message("m1", sessionId, content),
     ),
@@ -162,6 +169,45 @@ describe("useChatSend.dispatch", () => {
     expect(s.claimPendingTokens).toHaveBeenCalledWith("s-new");
     expect(s.applyPendingTokenMode).toHaveBeenCalledWith("s-new", expect.anything());
     expect(s.loadMessages).toHaveBeenCalledWith("s-new");
+  });
+
+  it("первый ход в проекте подмешивает преамбулу в текст агенту", async () => {
+    const projectPreamble = vi.fn(async () => [
+      { kind: "project" as const, mode: "full" as const, title: "Gena · контекст", body: "термины" },
+    ]);
+    const createSession = vi.fn(async (agentId: string) =>
+      session("s-new", { agentId, projectId: "p1", messageCount: 0 }),
+    );
+    const s = setup({
+      activeSession: ref(undefined),
+      activeSessionId: ref(null),
+      createSession,
+      projectPreamble,
+    });
+
+    await expect(s.api.dispatch(payload, true)).resolves.toBe(true);
+    expect(projectPreamble).toHaveBeenCalledWith("p1");
+    expect(s.exchange).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "s-new" }),
+      expect.anything(),
+      "CTX(1):привет",
+      [],
+      expect.anything(),
+    );
+  });
+
+  it("повторный ход в том же диалоге преамбулу не зовёт", async () => {
+    const projectPreamble = vi.fn(async () => [
+      { kind: "project" as const, mode: "full" as const, title: "Gena · контекст", body: "термины" },
+    ]);
+    const s = setup({
+      activeSession: ref(session("s1", { projectId: "p1", messageCount: 4 })),
+      sessions: ref([session("s1", { projectId: "p1", messageCount: 4 })]),
+      projectPreamble,
+    });
+
+    await expect(s.api.dispatch(payload, true)).resolves.toBe(true);
+    expect(projectPreamble).not.toHaveBeenCalled();
   });
 
   it("подтверждение с экрана нового диалога переносится и сбрасывается", async () => {

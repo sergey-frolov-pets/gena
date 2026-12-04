@@ -194,7 +194,15 @@ describe("useProjects", () => {
     api.openProjectCreate();
     expect(api.projectModalOpen.value).toBe(true);
 
-    await api.saveProject({ name: "Новый", color: "#000", description: "", context: "", backlog: "" });
+    await api.saveProject({
+      name: "Новый",
+      color: "#000",
+      description: "",
+      context: "",
+      backlog: "",
+      injectSummary: false,
+      injectBacklog: false,
+    });
 
     expect(createProject).toHaveBeenCalledWith("Новый");
     expect(updateProject).toHaveBeenCalled();
@@ -210,7 +218,15 @@ describe("useProjects", () => {
     api.openProjectEditById("p2");
     expect(api.projectEditing.value?.id).toBe("p2");
 
-    await api.saveProject({ name: "Озадчник", color: "#222", description: "", context: "", backlog: "" });
+    await api.saveProject({
+      name: "Озадчник",
+      color: "#222",
+      description: "",
+      context: "",
+      backlog: "",
+      injectSummary: true,
+      injectBacklog: false,
+    });
 
     expect(createProject).not.toHaveBeenCalled();
     expect(updateProject).toHaveBeenCalledWith("p2", expect.anything());
