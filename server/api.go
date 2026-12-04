@@ -89,6 +89,9 @@ func (a *API) fail(w http.ResponseWriter, err error, action string) {
 	case errors.Is(err, ErrTooManyCodes):
 		writeError(w, http.StatusConflict,
 			fmt.Sprintf("достигнут предел %d кодов доступа", maxAccessCodes))
+	case errors.Is(err, ErrBacklogTooLarge):
+		writeError(w, http.StatusBadRequest,
+			fmt.Sprintf("беклог больше %d КБ — сократите текст", maxBacklogRunes<<1>>10))
 	case errors.Is(err, ErrPushBadRequest):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrTooManyPushes):

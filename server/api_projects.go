@@ -83,13 +83,20 @@ func (a *API) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name     *string   `json:"name"`
-		Sessions *[]string `json:"sessionIds"`
+		Name      *string   `json:"name"`
+		Sessions  *[]string `json:"sessionIds"`
+		Backlog   *string   `json:"backlog"`
+		BacklogAt *int64    `json:"backlogAt"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	project, err := a.store.PatchProject(r.PathValue("id"), body.Name, body.Sessions)
+	project, err := a.store.PatchProject(r.PathValue("id"), ProjectPatch{
+		Name:      body.Name,
+		Sessions:  body.Sessions,
+		Backlog:   body.Backlog,
+		BacklogAt: body.BacklogAt,
+	})
 	if err != nil {
 		a.fail(w, err, "не обновил проект")
 		return
