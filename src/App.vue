@@ -482,6 +482,7 @@ onBeforeUnmount(() => {
   flex: 1 0 100%;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   min-width: 0;
   min-height: var(--icon-btn-size);
@@ -492,10 +493,10 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-/* Полоска из ChatToolbar: без нижней рамки панели, на всю ширину шапки. */
+/* Полоска из ChatToolbar: без нижней рамки панели, блок кнопок справа. */
 .topbar-tools .chat-tools {
-  flex: 1 1 auto;
-  width: 100%;
+  flex: 0 1 auto;
+  margin-inline-start: auto;
   padding: 0;
   border-bottom: 0;
   background: transparent;
