@@ -60,13 +60,18 @@ const VERSION = "0.2.237";
 
 <style scoped>
 .app-footer {
+  /* Как .chat-panel__footer: не сжиматься во flex-колонке .app —
+     иначе на длинных вкладках текст подвала обрезается по низу.
+     Вертикальный padding как в чате (0 / 2px); рамка сверху — разделитель
+     вне чата, в чате её снимает .chat-panel__footer. */
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: nowrap;
   min-height: 0;
-  padding: 2px 10px;
+  padding: 0 10px 2px;
   border-top: 1px solid var(--border);
   background: var(--panel);
   line-height: 1;
