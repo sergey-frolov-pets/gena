@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import {
@@ -133,5 +134,26 @@ describe("useFeedSelection", () => {
     expect(bindEntryToSession).toHaveBeenCalledWith("банк");
     const input = feed.saveToken.mock.calls[0][0] as FeedEntry;
     expect(input.variants).toContain("ВТБ 21%");
+  });
+
+  it("suppressFeedSelect гасит панель и не читает выделение до таймаута", () => {
+    vi.useFakeTimers();
+    const openChatMark = vi.fn(() => true);
+    const feed = setup({ openChatMark });
+    feed.feedSelection.value = { messageId: "m1", text: "ВТБ" };
+    feed.suppressFeedSelect(250);
+    expect(feed.feedSelection.value).toBe(null);
+
+    feed.onFeedSelectSoon();
+    feed.onFeedSelect();
+    expect(openChatMark).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(250);
+    // После окна подавления чтение снова разрешено — но без выделения в DOM
+    // панель не откроется (getSelection пуст в jsdom).
+    feed.onFeedSelectSoon();
+    vi.advanceTimersByTime(120);
+    expect(openChatMark).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

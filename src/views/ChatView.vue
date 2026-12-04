@@ -2264,6 +2264,7 @@ const {
   feedAlreadyToken,
   feedPanel,
   clearFeedSelection,
+  suppressFeedSelect,
   onFeedSelectSoon,
   pickTokenAt,
   disposeFeedSelection,
@@ -2671,9 +2672,16 @@ watch(draft, () => {
 }, { flush: "pre" });
 
 // Переключили «значения ⇄ токены» — поле показывает то же, что и лента.
+// Облачка гасим сразу: подсветка перерисовывается, а selectionchange после
+// замены HTML снова цеплял облачко к «последнему» токену без курсора на нём.
 watch(displayValues, () => {
   syncComposerField();
   void autoGrow();
+  hideTokenPicks();
+  suppressFeedSelect();
+  const sel = window.getSelection?.();
+  const anchor = sel?.anchorNode ?? null;
+  if (sel && anchor && !composerEl.value?.contains(anchor)) sel.removeAllRanges();
 });
 
 /** Облачко тапа стоит над словом: пересчитываем, когда поле или фрагмент меняются. */
@@ -2681,7 +2689,7 @@ watch(fieldPick, () => void placeFieldPick(), { flush: "post" });
 
 /** Облачко ленты переезжает вместе с подсветкой и гаснет, если её больше нет. */
 watch(chatPick, () => void placeChatPick(), { flush: "post" });
-watch([displayValues, composerTall, composerCollapsed], () => {
+watch([composerTall, composerCollapsed], () => {
   if (fieldPick.value) void placeFieldPick();
 }, { flush: "post" });
 
