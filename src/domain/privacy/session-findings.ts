@@ -378,32 +378,83 @@ export interface PanelChipsInput {
 }
 
 /**
+ * Подсказки имён только для живых хитов.
+ *
+ * После слёта черновика хиты обнуляют, а `suggestedByHit` раньше жил дальше —
+ * `почта1` залипал в taken, чипы давали `почта2`, а выбрать `почта1` было нельзя.
+ */
+export function liveSuggestedNames(
+  hits: readonly { id: string }[],
+  suggested: ReadonlyMap<string, string>,
+): string[] {
+  const live = new Set(hits.map((hit) => hit.id));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const [id, name] of suggested) {
+    if (!live.has(id)) continue;
+    const trimmed = String(name ?? "").trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
  * Две строки чипов панели имени.
  *
- * `row1` — suggested, затем основы справочника по алфавиту (уже с номером
- * снаружи, через `suggestBaseNames`);
- * `row2` — токены диалога в переданном порядке (снаружи: молодые слева),
- * без тех, что уже в первой строке.
+ * `row1` — suggested, затем **новые** основы справочника по алфавиту
+ * (уже с номером снаружи, через `suggestBaseNames`);
+ * `row2` — уже занятые / токены диалога в переданном порядке (молодые слева).
+ *
+ * Имя из диалога не прячем из row2 только потому, что оно совпало с основой
+ * в row1: иначе «сумма1»/«почта1», уже занятые, пропадали из пунктирного ряда.
+ * Дубль только с suggested: он уже в первой строке как главное действие.
  */
 export function panelChips(input: PanelChipsInput): { row1: string[]; row2: string[] } {
-  const row1: string[] = [];
-  const seen = new Set<string>();
-  const pushUnique = (target: string[], raw: string | undefined): void => {
+  const suggested = String(input.suggestedName ?? "").trim();
+  const suggestedKey = suggested.toLocaleLowerCase();
+
+  const dialogNames: string[] = [];
+  const dialogKeys = new Set<string>();
+  for (const raw of input.dialogTokenNames ?? []) {
     const name = String(raw ?? "").trim();
-    if (!name || seen.has(name)) return;
-    seen.add(name);
-    target.push(name);
+    if (!name) continue;
+    const key = name.toLocaleLowerCase();
+    if (dialogKeys.has(key)) continue;
+    dialogKeys.add(key);
+    dialogNames.push(name);
+  }
+
+  const row1: string[] = [];
+  const row1Keys = new Set<string>();
+  const pushRow1 = (raw: string | undefined): void => {
+    const name = String(raw ?? "").trim();
+    if (!name) return;
+    const key = name.toLocaleLowerCase();
+    if (row1Keys.has(key)) return;
+    row1Keys.add(key);
+    row1.push(name);
   };
 
-  pushUnique(row1, input.suggestedName);
+  pushRow1(suggested);
   const bases = [...(input.nameBases ?? [])]
     .map((item) => String(item ?? "").trim())
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-  for (const base of bases) pushUnique(row1, base);
+  for (const base of bases) {
+    // Занятое имя диалога — во второй строке (пунктир), не среди «новых» основ.
+    if (dialogKeys.has(base.toLocaleLowerCase())) continue;
+    pushRow1(base);
+  }
 
   const row2: string[] = [];
-  for (const name of input.dialogTokenNames ?? []) pushUnique(row2, name);
+  for (const name of dialogNames) {
+    if (suggestedKey && name.toLocaleLowerCase() === suggestedKey) continue;
+    row2.push(name);
+  }
 
   return { row1, row2 };
 }

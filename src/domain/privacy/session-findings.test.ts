@@ -11,6 +11,7 @@ import {
   openHits,
   composerHitAtCaret,
   nameSuggestions,
+  liveSuggestedNames,
   panelChips,
   prevOpenIndex,
   remapComposerHits,
@@ -258,26 +259,54 @@ describe("session-findings", () => {
     });
   });
 
+  describe("liveSuggestedNames", () => {
+    it("отбрасывает подсказки хитов, которых уже нет", () => {
+      const suggested = new Map([
+        ["composer::0:5", "почта1"],
+        ["composer::10:20", "сумма1"],
+        ["gone::0:3", "имя9"],
+      ]);
+      expect(
+        liveSuggestedNames([{ id: "composer::0:5" }, { id: "composer::10:20" }], suggested),
+      ).toEqual(["почта1", "сумма1"]);
+    });
+
+    it("пустые хиты — пустой список (stale taken не проходит)", () => {
+      const suggested = new Map([["composer::0:5", "почта1"]]);
+      expect(liveSuggestedNames([], suggested)).toEqual([]);
+    });
+  });
+
   describe("panelChips", () => {
-    it("строит две строки: suggested + основы по алфавиту, диалог без дублей", () => {
+    it("строит две строки: suggested + новые основы; занятые диалога — в row2", () => {
       // Основы приходят уже пронумерованными (suggestBaseNames снаружи).
       const chips = panelChips({
-        suggestedName: "сумма1",
+        suggestedName: "сумма2",
         nameBases: ["сумма2", "имя1", "сумма1", "", "компания1"],
-        dialogTokenNames: ["сумма1", "телефон1", "имя1", "дата1", "телефон1"],
+        dialogTokenNames: ["сумма1", "телефон1", "имя1", "дата1", "телефон1", "почта1"],
       });
-      // suggested первым, основы — А→Я (и < к < с).
-      expect(chips.row1).toEqual(["сумма1", "имя1", "компания1", "сумма2"]);
-      expect(chips.row2).toEqual(["телефон1", "дата1"]);
+      // suggested первым; основы без имён, уже занятых в диалоге.
+      expect(chips.row1).toEqual(["сумма2", "компания1"]);
+      expect(chips.row2).toEqual(["сумма1", "телефон1", "имя1", "дата1", "почта1"]);
+    });
+
+    it("suggested из диалога не дублируется во второй строке", () => {
+      const chips = panelChips({
+        suggestedName: "почта1",
+        nameBases: ["почта2", "сумма1"],
+        dialogTokenNames: ["почта1", "сумма1"],
+      });
+      expect(chips.row1).toEqual(["почта1", "почта2"]);
+      expect(chips.row2).toEqual(["сумма1"]);
     });
 
     it("без suggested берёт только основы и токены", () => {
       const chips = panelChips({
-        nameBases: ["имя1"],
+        nameBases: ["имя2"],
         dialogTokenNames: ["имя1", "счёт1"],
       });
-      expect(chips.row1).toEqual(["имя1"]);
-      expect(chips.row2).toEqual(["счёт1"]);
+      expect(chips.row1).toEqual(["имя2"]);
+      expect(chips.row2).toEqual(["имя1", "счёт1"]);
     });
 
     it("пустой ввод даёт пустые строки", () => {
