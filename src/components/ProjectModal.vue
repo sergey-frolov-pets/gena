@@ -542,11 +542,23 @@ function remove(): void {
   align-items: flex-start;
   gap: 8px;
   font-size: 0.88rem;
+  color: var(--text);
   cursor: pointer;
 }
 
+/* Глобальный `input { width: 100%; padding: … }` растягивал чекбокс
+   на всю строку и уводил подпись вправо — как в ConnectionsView. */
 .pmodal__check input {
-  margin-top: 3px;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 3px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .pmodal__muted {
