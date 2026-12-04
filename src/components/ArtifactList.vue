@@ -572,6 +572,7 @@ function icon(kind: string): string {
 .art__item {
   display: flex;
   align-items: flex-start;
+  min-width: max-content;
   gap: 8px;
   padding: 6px 8px;
   border: 1px solid transparent;
@@ -604,8 +605,10 @@ function icon(kind: string): string {
 }
 
 .art__open {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  /* Не сжимать ниже содержимого: имя всегда в одну строку целиком,
+     при нехватке места появляется горизонтальная прокрутка списка. */
+  min-width: max-content;
   display: grid;
   grid-template-columns: auto 1fr auto;
   grid-template-areas:
@@ -627,10 +630,8 @@ function icon(kind: string): string {
 
 .art__name {
   grid-area: name;
-  /* Имя показываем полностью: переносим по словам, длинные токены рвём. */
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  /* Имя целиком в одной строке, без обрезки и переносов. */
+  white-space: nowrap;
   font-size: 0.88rem;
   line-height: 1.25;
 }
