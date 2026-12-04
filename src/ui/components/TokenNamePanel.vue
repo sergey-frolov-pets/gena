@@ -171,18 +171,20 @@ function pickChip(chip: string): void {
         </button>
       </template>
       <template v-else-if="!props.active">
+        <!-- Один ряд: находка(=ручной выбор), игнор, токен(красн), общий(зел). -->
         <span class="token-name-panel__swatch is-candidate">{{ t("chat.privacy.legendCandidate") }}</span>
-        <span class="token-name-panel__swatch is-manual">{{ t("chat.privacy.legendManual") }}</span>
+        <span class="token-name-panel__swatch is-ignored">{{ t("chat.privacy.legendIgnored") }}</span>
+        <span class="token-name-panel__swatch is-token">{{ t("chat.privacy.legendToken") }}</span>
+        <span class="token-name-panel__swatch is-shared">{{ t("chat.privacy.legendShared") }}</span>
       </template>
     </div>
 
     <div
       class="token-name-panel__strip"
       :class="{
-        'is-empty': props.active ? props.tokenized || props.row2.length === 0 : false,
-        'is-legend': !props.active,
+        'is-empty': !props.active || props.tokenized || props.row2.length === 0,
       }"
-      :aria-hidden="props.active && (props.tokenized || props.row2.length === 0)"
+      :aria-hidden="!props.active || props.tokenized || props.row2.length === 0"
     >
       <template v-if="props.active && !props.tokenized">
         <button
@@ -195,10 +197,6 @@ function pickChip(chip: string): void {
         >
           {{ chip }}
         </button>
-      </template>
-      <template v-else-if="!props.active">
-        <span class="token-name-panel__swatch is-ignored">{{ t("chat.privacy.legendIgnored") }}</span>
-        <span class="token-name-panel__swatch is-token">{{ t("chat.privacy.legendToken") }}</span>
       </template>
     </div>
   </div>
@@ -377,20 +375,20 @@ function pickChip(chip: string): void {
 }
 
 .token-name-panel__swatch {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 48%;
   box-sizing: border-box;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 8px;
   overflow: hidden;
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: 6px;
   font-size: 11px;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 26px;
   white-space: nowrap;
   text-overflow: ellipsis;
+  text-align: center;
   color: var(--text);
 }
 
@@ -398,16 +396,17 @@ function pickChip(chip: string): void {
   background: var(--token-candidate);
 }
 
-.token-name-panel__swatch.is-manual {
-  background: var(--token-manual);
-}
-
 .token-name-panel__swatch.is-ignored {
   background: var(--token-ignored);
 }
 
 .token-name-panel__swatch.is-token {
-  background: var(--token-auto);
+  /* Как диалоговый ⟦токен⟧ в поле — красный, не синий авто. */
+  background: var(--token-mark);
+}
+
+.token-name-panel__swatch.is-shared {
+  background: var(--token-shared);
 }
 
 .token-name-panel__chip {

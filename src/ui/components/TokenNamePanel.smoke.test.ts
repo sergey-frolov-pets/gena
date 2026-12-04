@@ -37,6 +37,11 @@ describe("TokenNamePanel shell", () => {
     expect(empty.text()).toContain("Highlight colors");
     expect(empty.text()).toContain("Finding");
     expect(empty.text()).toContain("Token");
+    expect(empty.text()).toContain("Shared");
+    expect(empty.text()).not.toContain("Manual");
+    // Легенда — один ряд из четырёх чипов.
+    expect(empty.findAll(".token-name-panel__swatch")).toHaveLength(4);
+    expect(empty.findAll(".token-name-panel__strip.is-legend")).toHaveLength(1);
     empty.unmount();
     full.unmount();
   });
