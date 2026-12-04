@@ -45,6 +45,8 @@ const emit = defineEmits<{
   (e: "open-tokens"): void;
   /** Новая запись без диалога: чат привяжет её к «Новому диалогу». */
   (e: "created", entry: TokenEntry): void;
+  /** Удалены из справочника — чат снимает `⟦имя⟧` и подсветку. */
+  (e: "removed", entries: TokenEntry[]): void;
 }>();
 
 const { t } = useLocale();
@@ -278,12 +280,14 @@ async function confirmRemove(): Promise<void> {
   const ids = pendingRemoveIds.value;
   pendingRemoveIds.value = [];
   if (ids.length === 0) return;
+  const removed = tokenEntries.value.filter((entry) => ids.includes(entry.id));
   try {
     await removeTokens(ids);
     if (editingId.value && ids.includes(editingId.value)) cancelEdit();
     for (const id of ids) toggleRevealOff(id);
     selectedIds.value = setSelectedIds(selectedIds.value, ids, false);
     notice.value = t("tokens.deleted");
+    if (removed.length) emit("removed", removed);
   } catch {
     error.value = t("tokens.error.save_failed");
   }
@@ -714,8 +718,9 @@ onBeforeUnmount(() => {
 .token-sheet {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
+  /* grid: шапка auto, список — единственная прокрутка (flex + max-height ломался). */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   width: min(92vw, 420px);
   height: 100%;
   border-inline-start: 1px solid var(--border);
@@ -727,24 +732,27 @@ onBeforeUnmount(() => {
 }
 
 .token-sheet__top {
-  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px 12px 0;
   background: var(--panel);
   border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .token-sheet__scroll {
-  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
   padding: 8px 12px 12px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Ручка нужна только нижней шторке на телефоне. */

@@ -165,10 +165,13 @@ import {
   TokenError,
   type TokenEntry,
 } from "@/lib/tokens/registry";
-import { formatToken, normalizeTokenForms, parseTokens } from "@/domain/token/format";
+import { formatToken, normalizeTokenForms, parseTokens, tokenNameKey } from "@/domain/token/format";
 import { findSelectionEntry } from "@/domain/token/selection";
+import { restoreRemovedTokenNames } from "@/domain/privacy/restore-removed";
 import {
   assignForms,
+  forgetForms,
+  formAt,
   formLookup,
   formsOf,
   lookupForm,
@@ -357,6 +360,56 @@ function openDictionary(): void {
 /** Полный справочник — перенос файлом и морфологический словарь (дополнение). */
 function openTokensTab(): void {
   emit("open-tokens");
+}
+
+/**
+ * Удалили соответствия в таблице: вернуть значения вместо `⟦имя⟧`
+ * в черновике и ленте, снять подсветку этих токенов.
+ */
+async function onTokensRemovedFromSheet(removed: TokenEntry[]): Promise<void> {
+  if (!removed.length) return;
+  const byKey = new Map(
+    removed.map((entry) => [tokenNameKey(entry.name), entry] as const).filter(([key]) => Boolean(key)),
+  );
+  if (byKey.size === 0) return;
+
+  const nextDraft = restoreRemovedTokenNames(draft.value, removed, (name, index) =>
+    formAt(tokenForms, name, index),
+  );
+  if (nextDraft !== draft.value) {
+    draft.value = nextDraft;
+    for (const entry of removed) forgetForms(tokenForms, entry.name);
+    touchForms();
+    syncComposerField();
+  } else {
+    for (const entry of removed) forgetForms(tokenForms, entry.name);
+    touchForms();
+  }
+
+  forgetRemovedNames(removed.map((entry) => entry.name));
+
+  for (const message of messages.value) {
+    const bag = messageForms.value[message.id];
+    const next = restoreRemovedTokenNames(message.content ?? "", removed, (name, index) => {
+      const form = bag?.[`${name.toLocaleLowerCase()}#${index}`];
+      return form && form.trim() ? form : null;
+    });
+    if (next !== (message.content ?? "")) {
+      await editMessage(message.id, next);
+      if (bag) {
+        const cleaned = { ...bag };
+        for (const entry of removed) {
+          const prefix = `${entry.name.toLocaleLowerCase()}#`;
+          for (const key of Object.keys(cleaned)) {
+            if (key.startsWith(prefix) || key.startsWith(`${tokenNameKey(entry.name)}#`)) {
+              delete cleaned[key];
+            }
+          }
+        }
+        messageForms.value = { ...messageForms.value, [message.id]: cleaned };
+      }
+    }
+  }
 }
 
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
@@ -1202,6 +1255,7 @@ const {
   goPrev,
   pickManual,
   untokenizeActive,
+  forgetRemovedNames,
   selectHit,
   prepareSendCheck,
   resetCheck: resetPrivacyCheck,
@@ -3961,6 +4015,7 @@ function filesOf(message: Message): MessageAttachment[] {
         @insert="insertTokenName"
         @open-tokens="openTokensTab"
         @created="noteSessionToken"
+        @removed="onTokensRemovedFromSheet"
       />
       <ContextPicker
         :open="contextPickerOpen"

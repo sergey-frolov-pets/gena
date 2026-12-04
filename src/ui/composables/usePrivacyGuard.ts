@@ -630,6 +630,28 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     return true;
   }
 
+  /**
+   * Записи удалили из «Соответствий»: убрать токенизированные хиты этих имён
+   * и сбросить панель, если она держала одно из них.
+   */
+  function forgetRemovedNames(names: readonly string[]): void {
+    const keys = new Set(names.map((name) => tokenNameKey(name)).filter(Boolean));
+    if (keys.size === 0) return;
+    hits.value = hits.value.filter((item) => {
+      if (item.status !== "tokenized") return true;
+      const name = soleTokenName(item.value);
+      if (!name) return true;
+      return !keys.has(tokenNameKey(name));
+    });
+    if (panelTokenized.value && keys.has(tokenNameKey(panelName.value))) {
+      activeHitId.value = null;
+      panelTokenized.value = false;
+      panelName.value = "";
+      panelValue.value = "";
+    }
+    foundText.value = deps.draft.value;
+  }
+
   async function ignoreActive(): Promise<void> {
     const hit = activeHit.value;
     if (!hit) return;
@@ -939,6 +961,7 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     pickManual,
     pickTokenized,
     untokenizeActive,
+    forgetRemovedNames,
     ignoreActive,
     restoreActive,
     confirmActive,
