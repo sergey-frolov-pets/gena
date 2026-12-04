@@ -36,8 +36,36 @@ type Project struct {
 	UpdatedAt int64    `json:"updatedAt"`
 	Sessions  []string `json:"sessionIds,omitempty"`
 	Summary   *Summary `json:"summary,omitempty"`
+	// Backlog — markdown «сделано / в работе / предстоит». Канон живёт в
+	// рабочем пространстве агента (`projects/<slug>/BACKLOG.md`), сервер и
+	// устройство — две реплики, которые синхронизируются по BacklogAt.
+	Backlog string `json:"backlog,omitempty"`
+	// BacklogAt — когда беклог правили последний раз. По нему решается,
+	// чью реплику считать свежей при рассинхроне.
+	BacklogAt int64 `json:"backlogAt,omitempty"`
 	// MessageCount — сумма сообщений по существующим сессиям, считается при отдаче.
 	MessageCount int `json:"messageCount"`
+}
+
+// maxBacklogRunes — предел текста беклога. Двести тысяч символов — это
+// тысячи пунктов; больше похоже на ошибку клиента, чем на беклог.
+const maxBacklogRunes = 200_000
+
+// ErrBacklogTooLarge — беклог не влез в предел; клиент должен показать
+// ошибку, а не получить 500 и потерять правку.
+var ErrBacklogTooLarge = errors.New("беклог длиннее предела")
+
+// ErrBacklogStale — правка старше серверной. Клиенту нужно забрать серверную
+// версию и сравнить тексты, а не перезаписывать её вслепую.
+var ErrBacklogStale = errors.New("беклог изменён на сервере")
+
+// ProjectPatch — частичная правка проекта. nil-поля не трогаются: так PATCH
+// с одним полем не затирает остальные.
+type ProjectPatch struct {
+	Name      *string
+	Sessions  *[]string
+	Backlog   *string
+	BacklogAt *int64
 }
 
 func (s *Store) dirProjects() string { return filepath.Join(s.dir, "projects") }
@@ -160,8 +188,8 @@ func (s *Store) CreateProject(name string, sessionIDs []string) (Project, error)
 	return s.buildProjectLocked(&project), nil
 }
 
-// PatchProject меняет имя и состав. nil-поля не трогаются.
-func (s *Store) PatchProject(id string, name *string, sessionIDs *[]string) (Project, error) {
+// PatchProject меняет имя, состав и беклог. nil-поля не трогаются.
+func (s *Store) PatchProject(id string, patch ProjectPatch) (Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	project, ok := s.projects[id]
@@ -169,15 +197,38 @@ func (s *Store) PatchProject(id string, name *string, sessionIDs *[]string) (Pro
 		return Project{}, ErrNotFound
 	}
 	previous := append([]string(nil), project.Sessions...)
-	if name != nil {
-		project.Name = cleanProjectName(*name)
+	previousBacklog, previousAt := project.Backlog, project.BacklogAt
+	if patch.Name != nil {
+		project.Name = cleanProjectName(*patch.Name)
 	}
-	if sessionIDs != nil {
-		project.Sessions = s.cleanSessionIDsLocked(*sessionIDs)
+	if patch.Sessions != nil {
+		project.Sessions = s.cleanSessionIDsLocked(*patch.Sessions)
+	}
+	if patch.Backlog != nil {
+		text := strings.TrimSpace(*patch.Backlog)
+		if len([]rune(text)) > maxBacklogRunes {
+			return Project{}, ErrBacklogTooLarge
+		}
+		// Время правки присылает клиент: у него мог быть офлайн-черновик,
+		// и «сейчас сервера» сделало бы старую правку самой свежей.
+		at := time.Now().UnixMilli()
+		if patch.BacklogAt != nil && *patch.BacklogAt > 0 {
+			at = *patch.BacklogAt
+		}
+		// Старая копия не затирает свежую: клиент получит 409, заберёт
+		// серверный текст и покажет разницу, а не потеряет правку молча.
+		if text != previousBacklog && at < project.BacklogAt {
+			return Project{}, ErrBacklogStale
+		}
+		project.Backlog = text
+		if text != previousBacklog {
+			project.BacklogAt = at
+		}
 	}
 	project.UpdatedAt = time.Now().UnixMilli()
 	if err := s.saveProject(id); err != nil {
 		project.Sessions = previous
+		project.Backlog, project.BacklogAt = previousBacklog, previousAt
 		return Project{}, err
 	}
 	return s.buildProjectLocked(project), nil

@@ -184,3 +184,71 @@ func TestImportKeepsSummary(t *testing.T) {
 		t.Fatalf("при импорте ревизия должна совпасть: %+v", session.Summary)
 	}
 }
+
+// Беклог проекта: PATCH меняет только присланное, время правки приходит от
+// клиента, пустой PATCH беклог не затирает, длинный текст отвергается.
+func TestProjectBacklog(t *testing.T) {
+	srv := newTestServer(t)
+
+	_, raw := do(t, srv, "POST", "/api/projects", map[string]any{"name": "Гена"}, "secret")
+	project := decode[Project](t, raw)
+
+	code, raw := do(t, srv, "PATCH", "/api/projects/"+project.ID, map[string]any{
+		"backlog":   "## Сделано\n- [x] вкладка\n",
+		"backlogAt": 1700000000000,
+	}, "secret")
+	if code != 200 {
+		t.Fatalf("backlog: код %d, %s", code, raw)
+	}
+	got := decode[Project](t, raw)
+	if got.Backlog != "## Сделано\n- [x] вкладка" || got.BacklogAt != 1700000000000 {
+		t.Fatalf("беклог не сохранился: %+v", got)
+	}
+
+	// PATCH имени не трогает беклог.
+	code, raw = do(t, srv, "PATCH", "/api/projects/"+project.ID,
+		map[string]any{"name": "Гена 2"}, "secret")
+	if code != 200 {
+		t.Fatalf("имя: код %d, %s", code, raw)
+	}
+	got = decode[Project](t, raw)
+	if got.Name != "Гена 2" || got.Backlog == "" || got.BacklogAt != 1700000000000 {
+		t.Fatalf("имя затёрло беклог: %+v", got)
+	}
+
+	// Слишком длинный беклог — 400, старое содержимое на месте.
+	long := make([]rune, maxBacklogRunes+1)
+	for i := range long {
+		long[i] = 'я'
+	}
+	code, _ = do(t, srv, "PATCH", "/api/projects/"+project.ID,
+		map[string]any{"backlog": string(long)}, "secret")
+	if code != 400 {
+		t.Fatalf("ожидал 400 на длинный беклог, получил %d", code)
+	}
+	_, raw = do(t, srv, "GET", "/api/projects/"+project.ID, nil, "secret")
+	if got = decode[Project](t, raw); got.Backlog == "" {
+		t.Fatalf("беклог потерялся после отказа: %+v", got)
+	}
+}
+
+// Устаревшая правка беклога не затирает свежую: 409 и текст на месте.
+func TestProjectBacklogStale(t *testing.T) {
+	srv := newTestServer(t)
+	_, raw := do(t, srv, "POST", "/api/projects", map[string]any{"name": "Гена"}, "secret")
+	project := decode[Project](t, raw)
+
+	do(t, srv, "PATCH", "/api/projects/"+project.ID, map[string]any{
+		"backlog": "свежий текст", "backlogAt": 2000,
+	}, "secret")
+	code, _ := do(t, srv, "PATCH", "/api/projects/"+project.ID, map[string]any{
+		"backlog": "старый текст", "backlogAt": 1000,
+	}, "secret")
+	if code != 409 {
+		t.Fatalf("ожидал 409 на устаревшую правку, получил %d", code)
+	}
+	_, raw = do(t, srv, "GET", "/api/projects/"+project.ID, nil, "secret")
+	if got := decode[Project](t, raw); got.Backlog != "свежий текст" || got.BacklogAt != 2000 {
+		t.Fatalf("свежий беклог затёрт: %+v", got)
+	}
+}

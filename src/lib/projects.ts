@@ -8,7 +8,7 @@
  */
 
 import { newId } from "@/lib/id";
-import { clientFor, type ServerProject } from "@/lib/gena-server";
+import { clientFor, GenaServerError, type ServerProject } from "@/lib/gena-server";
 import {
   deleteArtifactsByProject,
   deleteProject as dbDeleteProject,
@@ -295,6 +295,8 @@ export async function updateProject(
     description?: string;
     context?: string;
     backlog?: string;
+    /** Когда правка сделана (мс). По умолчанию — сейчас. */
+    backlogAt?: number;
     injectSummary?: boolean;
     injectBacklog?: boolean;
   },
@@ -311,7 +313,9 @@ export async function updateProject(
     project.context = patch.context.trim().slice(0, 4000) || undefined;
   }
   if (patch.backlog !== undefined) {
-    project.backlog = patch.backlog.trim() || undefined;
+    const text = patch.backlog.trim();
+    if (text !== (project.backlog ?? "")) project.backlogAt = patch.backlogAt ?? Date.now();
+    project.backlog = text || undefined;
   }
   if (patch.injectSummary !== undefined) {
     project.injectSummary = patch.injectSummary || undefined;
@@ -468,6 +472,19 @@ export async function syncProjectToServer(id: string): Promise<boolean> {
       const created = await client.createProject(project.name, remoteIds);
       remoteId = created.id;
       project.remoteId = created.id;
+    }
+    // Беклог — отдельной правкой: расхождение с сервером (409) не должно
+    // ронять синхронизацию имени и состава. Покажет его `checkProjectBacklog`.
+    try {
+      const remote = await client.patchProject(remoteId, {
+        backlog: project.backlog ?? "",
+        backlogAt: project.backlogAt ?? 0,
+      });
+      // Текст ушёл на сервер — он и есть база для следующего диффа.
+      project.backlogBase = project.backlog?.trim() ?? "";
+      if (remote.backlogAt) project.backlogAt = remote.backlogAt;
+    } catch (error) {
+      if (!(error instanceof GenaServerError && error.status === 409)) throw error;
     }
     if (project.summary?.text) {
       await client.putProjectSummary(remoteId, project.summary.text, project.summary.model ?? "");

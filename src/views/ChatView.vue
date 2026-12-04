@@ -3772,6 +3772,8 @@ const {
   moveDialogToProject,
   askProjectDelete,
   confirmProjectRemoval,
+  backlogConflicts,
+  resolveBacklog,
 } = useProjects({
   activeSession: () => activeSession.value,
   newSession,
@@ -5119,7 +5121,9 @@ function filesOf(message: Message): MessageAttachment[] {
         )
       "
       :summary-busy="summaryModalBusy && summaryModalTitle === t('project.summary')"
+      :backlog-conflict="projectEditing ? backlogConflicts[projectEditing.id] ?? null : null"
       @save="saveProject"
+      @backlog-resolve="resolveBacklog"
       @cancel="projectModalOpen = false"
       @remove="askProjectDelete"
       @open-source="openArtifactSource"

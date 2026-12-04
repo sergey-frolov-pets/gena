@@ -31,6 +31,12 @@ import {
 import { emptyContextLabel } from "@/lib/empty-project";
 import { shouldStartDraft } from "@/lib/draft-session";
 import { deleteServerSessionsRemote } from "@/lib/server-sessions";
+import {
+  backlogConflicts,
+  checkProjectBacklog,
+  pushProjectBacklog,
+  resolveBacklogConflict,
+} from "@/lib/backlog-sync";
 import { describeError } from "@/lib/errors";
 import { projectScope } from "@/lib/project-scope";
 import type { TranslateFn } from "@/i18n/types";
@@ -128,6 +134,11 @@ export function useProjects(deps: ProjectDeps) {
       await refreshHeaderProjects();
       const id = activeProjectId.value;
       if (id && !headerProjects.value.some((project) => project.id === id)) setActiveProject(null);
+      // Серверные проекты сверяем по одному: сеть может быть медленной,
+      // а чат должен открываться сразу.
+      for (const project of headerProjects.value) {
+        if (project.remoteId) void syncBacklog(project.id);
+      }
     } catch {
       // Проекты недоступны — чат работает без них, история покажет свою ошибку.
     }
@@ -158,6 +169,7 @@ export function useProjects(deps: ProjectDeps) {
     projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? null;
     projectModalOpen.value = true;
     void refreshProjectScope();
+    void syncBacklog(id);
   }
 
   function openProjectEdit(): void {
@@ -192,9 +204,18 @@ export function useProjects(deps: ProjectDeps) {
         setActiveProject(created.id);
         deps.newSession();
       }
+      const savedId = projectEditing.value?.id;
       projectModalOpen.value = false;
       projectEditing.value = null;
       await refreshHeaderProjects();
+      // Изменение беклога сразу уезжает на сервер, если он доступен.
+      if (savedId) {
+        try {
+          await pushProjectBacklog(savedId);
+        } catch {
+          // Сервер молчит — текст остался на устройстве, отправим при сверке.
+        }
+      }
     } catch (error) {
       deps.notice(describeError(error));
     }
@@ -320,6 +341,36 @@ export function useProjects(deps: ProjectDeps) {
     void prepareProjects();
   });
 
+  /**
+   * Сверка беклога с сервером: при открытии проекта и после сохранения.
+   * Ошибки сети не мешают — беклог локальный, синхронизация догонит.
+   */
+  async function syncBacklog(id: string | null | undefined): Promise<void> {
+    if (!id) return;
+    try {
+      await checkProjectBacklog(id);
+    } catch {
+      // Сервер недоступен — работаем с устройством, повторим позже.
+    }
+    await refreshHeaderProjects();
+    if (projectEditing.value?.id === id) {
+      projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? projectEditing.value;
+    }
+  }
+
+  /** Решение Сергея по расхождению беклога в модалке. */
+  async function resolveBacklog(choice: "local" | "server"): Promise<void> {
+    const id = projectEditing.value?.id;
+    if (!id) return;
+    try {
+      await resolveBacklogConflict(id, choice);
+      await refreshHeaderProjects();
+      projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? projectEditing.value;
+    } catch (error) {
+      deps.notice(describeError(error));
+    }
+  }
+
   return {
     headerProjects,
     headerCounts,
@@ -342,6 +393,8 @@ export function useProjects(deps: ProjectDeps) {
     moveDialogToProject,
     askProjectDelete,
     confirmProjectRemoval,
+    backlogConflicts,
+    resolveBacklog,
   };
 }
 
