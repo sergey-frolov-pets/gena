@@ -571,7 +571,7 @@ function icon(kind: string): string {
 
 .art__item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 6px 8px;
   border: 1px solid transparent;
@@ -585,6 +585,7 @@ function icon(kind: string): string {
 
 .art__pick {
   flex: none;
+  margin-top: 3px;
   /* Общий style.css растягивает все input на width: 100%:
      сбрасываем, иначе чекбокс съедает строку и текст уезжает. */
   width: auto;
@@ -626,10 +627,12 @@ function icon(kind: string): string {
 
 .art__name {
   grid-area: name;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Имя показываем полностью: переносим по словам, длинные токены рвём. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   font-size: 0.88rem;
+  line-height: 1.25;
 }
 
 .art__version {
