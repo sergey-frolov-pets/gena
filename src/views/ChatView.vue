@@ -466,7 +466,8 @@ const {
   measuring: () => composerMeasuring.value,
   onSelect: () => onComposerSelect(),
   onFeedSelect: () => onFeedSelectSoon(),
-  closeFieldPick: () => closeFieldPick(),
+  // Кликом мимо только прячем UI — closeFieldPick снимал бы токен обратно.
+  closeFieldPick: () => dismissFieldPick(),
   closeChatPick: () => clearChatPick(),
   clearSelection: () => clearSelection(),
   clearFeedSelection: () => clearFeedSelection(),
@@ -637,8 +638,13 @@ function onComposerSelect(): void {
   })();
 
   // Выделен сам токен (в т.ч. в режиме значений) → снять токенизацию в панели.
+  // В режиме «токены» visibleSelected = ⟦имя⟧ — в displayValue не годится.
   if (!other && known && text.trim() === formatToken(known.name)) {
-    pickManual({ start, end, text, displayValue: visibleSelected || known.value });
+    const shownValue =
+      displayValues.value && visibleSelected && visibleSelected !== text
+        ? visibleSelected
+        : known.value;
+    pickManual({ start, end, text, displayValue: shownValue });
     clearSelection();
     finishOccurrences();
     return;
@@ -982,6 +988,7 @@ const {
   placeFieldPick,
   applyFieldPick,
   applyFieldSpelling,
+  dismissFieldPick,
   closeFieldPick,
   otherFieldPick,
 } = useFieldPick({
@@ -1567,7 +1574,7 @@ function onQuickOutside(event: Event): void {
   // ⟨ › ⟩, чипы и selection-nav живут внутри формы: иначе перемотка
   // обнуляла activeHitId (capture pointerdown) и «схлопывала» панель.
   if (
-    activeHitId.value &&
+    (activeHitId.value || panelTokenized.value) &&
     !target.closest(".chat-panel__composer") &&
     !target.closest(".privacy-composer-chrome") &&
     !target.closest(".token-name-panel") &&
@@ -1576,6 +1583,9 @@ function onQuickOutside(event: Event): void {
     !target.closest(".chat-panel__selection")
   ) {
     activeHitId.value = null;
+    panelTokenized.value = false;
+    panelName.value = "";
+    panelValue.value = "";
   }
 }
 
@@ -4481,7 +4491,11 @@ function filesOf(message: Message): MessageAttachment[] {
         <PrivacyComposerChrome
           v-if="tokenSessionNow"
           :panel-active="!!activeHit || panelTokenized"
-          :panel-value="panelValue || activeHit?.value || ''"
+          :panel-value="
+            panelTokenized
+              ? panelValue
+              : panelValue || activeHit?.value || ''
+          "
           :panel-name="panelName"
           :row1="privacyChips.row1"
           :row2="privacyChips.row2"
@@ -4606,7 +4620,19 @@ function filesOf(message: Message): MessageAttachment[] {
                   </button>
                   <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
                   <button
-                    v-if="fieldPick.tokenized"
+                    v-if="!fieldPick.tokenized"
+                    type="button"
+                    class="chat-panel__pick-close"
+                    v-tip="t('chat.privacy.ignore')"
+                    :aria-label="t('chat.privacy.ignore')"
+                    @click="guardBlur(); closeFieldPick()"
+                  >
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                  <button
+                    v-else
                     type="button"
                     class="chat-panel__pick-close"
                     v-tip="t('chat.tokens.untokenize')"

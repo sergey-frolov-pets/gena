@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSuggestName, soleTokenName } from "./panel-name";
+import { cleanSuggestName, soleTokenName, valueForUntokenize } from "./panel-name";
 
 describe("soleTokenName", () => {
   it("достаёт имя из единственного токена", () => {
@@ -23,5 +23,33 @@ describe("cleanSuggestName", () => {
 
   it("короткое слово без цифры в начале оставляет", () => {
     expect(cleanSuggestName("Сергей", "имя1")).toBe("Сергей");
+  });
+});
+
+describe("valueForUntokenize", () => {
+  it("предпочитает форму вхождения", () => {
+    expect(
+      valueForUntokenize({
+        form: "Сергея",
+        visible: "⟦имя1⟧",
+        entryValue: "Сергей",
+        name: "имя1",
+      }),
+    ).toBe("Сергея");
+  });
+
+  it("не возвращает скобки токена из visible", () => {
+    expect(
+      valueForUntokenize({
+        form: null,
+        visible: "⟦имя1⟧",
+        entryValue: "Сергей",
+        name: "имя1",
+      }),
+    ).toBe("Сергей");
+  });
+
+  it("без записи оставляет имя", () => {
+    expect(valueForUntokenize({ visible: "⟦гость⟧", name: "гость" })).toBe("гость");
   });
 });

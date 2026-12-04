@@ -44,7 +44,8 @@ import { formatToken, normalizeTokenName, parseTokens, tokenNameKey } from "@/do
 import { isPrivacyModelReady, privacyModel } from "@/lib/privacy/model-settings";
 import { scanPrivacy } from "@/lib/privacy/scan";
 import { MASK_LABEL } from "@/domain/privacy/mask";
-import { cleanSuggestName, soleTokenName } from "@/domain/privacy/panel-name";
+import { cleanSuggestName, soleTokenName, valueForUntokenize } from "@/domain/privacy/panel-name";
+import { lookupForm } from "@/lib/tokens/forms";
 import {
   buildPrivacyScanCorpus,
   withoutTokenLiteralHits,
@@ -550,34 +551,77 @@ export function usePrivacyGuard(deps: PrivacyGuardDeps) {
     activeHitId.value = hit?.id ?? null;
     panelTokenized.value = true;
     panelName.value = name;
-    panelValue.value = range.displayValue?.trim() || name;
+    const entry = deps.tokenEntries.value.find(
+      (item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+    );
+    const form = lookupForm(deps.tokenForms, deps.draft.value, name, range.start);
+    // Подпись — значение, не ⟦имя⟧ (в режиме «токены» displayValue часто скобки).
+    panelValue.value = valueForUntokenize({
+      form,
+      visible: range.displayValue,
+      entryValue: entry?.value,
+      name,
+    });
   }
 
-  /** Вернуть значение вместо `⟦имя⟧` в композере. */
+  /**
+   * Вернуть значение вместо `⟦имя⟧` в композере.
+   *
+   * Работает и без activeHit: после клика мимо id могли обнулить, а
+   * `panelTokenized` + имя ещё держат кнопку «Отменить токенизацию».
+   * Ищем токен по диапазону хита или по тексту — регистр имени в черновике
+   * может отличаться от normalizeTokenName.
+   */
   function untokenizeActive(): boolean {
-    const hit = activeHit.value;
-    if (!hit || hit.source !== "composer") return false;
-    const name = soleTokenName(hit.value) || normalizeTokenName(panelName.value);
+    if (!panelTokenized.value && !activeHit.value) return false;
+    const hit = activeHit.value?.source === "composer" ? activeHit.value : null;
+    const name =
+      (hit ? soleTokenName(hit.value) : null) || normalizeTokenName(panelName.value);
     if (!name) return false;
     const text = deps.draft.value;
-    const token = formatToken(name);
-    if (hit.end <= hit.start || text.slice(hit.start, hit.end) !== token) {
-      // Диапазон устарел — ищем первое вхождение.
-      const at = text.indexOf(token);
-      if (at < 0) return false;
-      const entry = deps.tokenEntries.value.find(
-        (item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
-      );
-      const restored = panelValue.value.trim() || entry?.value || name;
-      applyHiddenText(text.slice(0, at) + restored + text.slice(at + token.length));
-    } else {
-      const entry = deps.tokenEntries.value.find(
-        (item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
-      );
-      const restored = panelValue.value.trim() || entry?.value || name;
-      applyHiddenText(text.slice(0, hit.start) + restored + text.slice(hit.end));
+    const key = name.toLocaleLowerCase();
+    const entry = deps.tokenEntries.value.find(
+      (item) => item.name.toLocaleLowerCase() === key,
+    );
+
+    let at = -1;
+    let tokenLen = 0;
+    if (hit && hit.end > hit.start) {
+      const slice = text.slice(hit.start, hit.end);
+      if (soleTokenName(slice)?.toLocaleLowerCase() === key) {
+        at = hit.start;
+        tokenLen = hit.end - hit.start;
+      }
     }
-    if (hit.id) hits.value = hits.value.filter((item) => item.id !== hit.id);
+    if (at < 0) {
+      for (const parsed of parseTokens(text)) {
+        if (parsed.name.toLocaleLowerCase() !== key) continue;
+        at = parsed.start;
+        tokenLen = parsed.end - parsed.start;
+        break;
+      }
+    }
+    if (at < 0 || tokenLen <= 0) return false;
+
+    const form = lookupForm(deps.tokenForms, text, name, at);
+    const restored = valueForUntokenize({
+      form,
+      visible: panelValue.value,
+      entryValue: entry?.value,
+      name,
+    });
+    applyHiddenText(text.slice(0, at) + restored + text.slice(at + tokenLen));
+    if (hit?.id) hits.value = hits.value.filter((item) => item.id !== hit.id);
+    else {
+      hits.value = hits.value.filter(
+        (item) =>
+          !(
+            item.source === "composer" &&
+            item.status === "tokenized" &&
+            soleTokenName(item.value)?.toLocaleLowerCase() === key
+          ),
+      );
+    }
     activeHitId.value = null;
     panelTokenized.value = false;
     panelName.value = "";

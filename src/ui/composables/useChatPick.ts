@@ -1,6 +1,7 @@
 import { computed, nextTick, ref, type Ref } from "vue";
 import { placeBubble } from "@/domain/token/caret-point";
 import { formatToken } from "@/domain/token/format";
+import { valueForUntokenize } from "@/domain/privacy/panel-name";
 import { tokenIndexAt } from "@/lib/tokens/forms";
 import type { Message } from "@/storage/types";
 
@@ -194,8 +195,12 @@ export function useChatPick(deps: ChatPickDeps) {
     if (message && slice.startsWith("⟦")) {
       const index = tokenIndexAt(message.content, current.name, current.start);
       const form = deps.messageForms.value[current.messageId]?.[formKey(current.name, index)];
-      // Своя форма важнее канона: человек правил именно её.
-      const value = form && form.trim() ? form : deps.tokenEntryByName(current.name)?.value ?? slice;
+      // Значение, не скобки: иначе «отмена» оставляла ⟦имя⟧ в тексте.
+      const value = valueForUntokenize({
+        form,
+        entryValue: deps.tokenEntryByName(current.name)?.value,
+        name: current.name,
+      });
       const next = message.content.slice(0, current.start) + value + message.content.slice(current.end);
       void deps.editMessage(current.messageId, next);
     }

@@ -140,10 +140,17 @@ describe("replaceFieldPick", () => {
     expect(result.text).toBe("перевёл банка ВТБ дальше");
   });
 
-  it("пустое значение не пишем", () => {
+  it("пустое значение записи — fallback на имя, не на скобки", () => {
     const pick = { tokenized: true, name: "банк", value: "  ", start: 0, end: 7, text: "⟦банк⟧" };
     const result = replaceFieldPick("⟦банк⟧", pick, "value");
-    expect(result.changed).toBe(false);
-    expect(result.text).toBe("⟦банк⟧");
+    expect(result.changed).toBe(true);
+    expect(result.text).toBe("банк");
+  });
+
+  it("форма-скобки игнорируются, берём канон записи", () => {
+    const text = "⟦банк⟧";
+    const pick = describeFieldPick(text, 2, entries)!;
+    const result = replaceFieldPick(text, pick, "value", "⟦банк⟧");
+    expect(result.text).toBe("ВТБ");
   });
 });

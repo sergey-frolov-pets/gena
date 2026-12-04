@@ -27,3 +27,26 @@ export function cleanSuggestName(raw: string, fallback: string): string {
   if (!normalized || /\s/.test(normalized) || /^\d/.test(normalized)) return fallback;
   return normalized;
 }
+
+/**
+ * Что поставить вместо `⟦имя⟧` при снятии токена.
+ *
+ * Порядок: форма вхождения → видимая подпись → канон записи → само имя.
+ * Никогда не возвращаем `⟦…⟧`: в режиме «токены» видимая подпись часто
+ * совпадает со скобками, и иначе токен «снимался» сам в себя.
+ */
+export function valueForUntokenize(options: {
+  form?: string | null;
+  visible?: string | null;
+  entryValue?: string | null;
+  name: string;
+}): string {
+  for (const raw of [options.form, options.visible, options.entryValue]) {
+    const text = String(raw ?? "").trim();
+    if (!text) continue;
+    if (soleTokenName(text)) continue;
+    return text;
+  }
+  const name = normalizeTokenName(options.name);
+  return name || String(options.name ?? "").trim();
+}

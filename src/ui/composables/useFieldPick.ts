@@ -176,12 +176,24 @@ export function useFieldPick(deps: FieldPickDeps) {
   }
 
   /**
-   * Крестик: у токена — отмена токенизации (возвращаем значение),
-   * у значения — закрыть облачко и больше не предлагать эту форму.
+   * Спрятать облачко, не меняя текст.
+   *
+   * Esc и клик мимо зовут это: иначе после выбора ⟦имени⟧ отложенный select
+   * снова открывал облачко на токене, а клик мимо через крестик откатывал
+   * токенизацию — жёлтая подсветка возвращалась.
+   */
+  function dismiss(): void {
+    drop();
+  }
+
+  /**
+   * Крестик: у токена — отмена токенизации (всегда значение, не скобки),
+   * у значения — игнор формы (жёлтая подсветка больше не предлагается).
    */
   function close(): void {
     const current = pick.value;
-    if (current && current.tokenized && original.value.trim()) {
+    if (current?.tokenized) {
+      // Даже без запомненной формы: в draft уходит pick.value (канон записи).
       apply("value");
       return;
     }
@@ -215,6 +227,9 @@ export function useFieldPick(deps: FieldPickDeps) {
     placeFieldPick: place,
     applyFieldPick: apply,
     applyFieldSpelling: applySpelling,
+    /** Только закрыть UI — для Esc / клика мимо. */
+    dismissFieldPick: dismiss,
+    /** Крестик: снять токен или игнорировать жёлтую форму. */
     closeFieldPick: close,
     otherFieldPick,
   };
