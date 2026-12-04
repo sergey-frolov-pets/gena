@@ -585,6 +585,21 @@ function icon(kind: string): string {
 
 .art__pick {
   flex: none;
+  /* Общий style.css растягивает все input на width: 100%:
+     сбрасываем, иначе чекбокс съедает строку и текст уезжает. */
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.art__check input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
 }
 
 .art__open {
