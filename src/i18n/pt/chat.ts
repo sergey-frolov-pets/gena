@@ -156,7 +156,7 @@ export const chatMessages = {
   "chat.error.noPrompt": "Nada para gerar novamente: o diálogo não tem mensagem do usuário",
   "chat.editMessage": "Editar mensagem",
   "chat.liftMessage": "Levar para o campo de texto",
-  "chat.lifted": "Mensagem no campo: enviar cria uma mensagem nova.",
+  "chat.lifted": "No campo — enviará como nova.",
   "chat.edited": "editada · versões anteriores",
   "chat.queue.title": "Na fila: {count}",
   "chat.queue.attachment": "anexo",

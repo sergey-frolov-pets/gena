@@ -9,7 +9,7 @@ import TokenNamePanel from "./TokenNamePanel.vue";
 import { TOKEN_NAME_PANEL_HEIGHT_PX } from "./token-name-panel";
 
 describe("TokenNamePanel shell", () => {
-  it("пустая и активная оболочки одной высоты", () => {
+  it("пустая и активная оболочки одной высоты; значение над полем имени", () => {
     const empty = mount(TokenNamePanel, {
       props: {
         active: false,
@@ -22,10 +22,10 @@ describe("TokenNamePanel shell", () => {
     const full = mount(TokenNamePanel, {
       props: {
         active: true,
-        value: "Сергей",
-        name: "имя1",
-        row1: ["имя1", "имя2", "компания1"],
-        row2: ["вклад", "телефон"],
+        value: "sergey@ya.ru",
+        name: "почта6",
+        row1: ["почта6", "имя2", "компания1"],
+        row2: ["имя1", "телефон"],
       },
     });
     const emptyHeight = (empty.element as HTMLElement).style.height;
@@ -39,9 +39,24 @@ describe("TokenNamePanel shell", () => {
     expect(empty.text()).toContain("Token");
     expect(empty.text()).toContain("Shared");
     expect(empty.text()).not.toContain("Manual");
-    // Легенда — один ряд из четырёх чипов.
+    // Легенда — один ряд из четырёх чипов (ряд действий).
     expect(empty.findAll(".token-name-panel__swatch")).toHaveLength(4);
-    expect(empty.findAll(".token-name-panel__strip.is-legend")).toHaveLength(1);
+    expect(empty.find(".token-name-panel__row.is-legend").exists()).toBe(true);
+
+    const valueEl = full.find(".token-name-panel__value");
+    const inputEl = full.find(".token-name-panel__input");
+    expect(valueEl.exists()).toBe(true);
+    expect(inputEl.exists()).toBe(true);
+    expect(valueEl.text()).toBe("sergey@ya.ru");
+    // Значение в первом ряду, поле имени — во втором (не в одной строке).
+    const valueRow = valueEl.element.closest(".token-name-panel__row");
+    const actionsRow = inputEl.element.closest(".token-name-panel__row");
+    expect(valueRow).not.toBeNull();
+    expect(actionsRow).not.toBeNull();
+    expect(valueRow).not.toBe(actionsRow);
+    expect(valueRow?.classList.contains("is-value")).toBe(true);
+    expect(actionsRow?.classList.contains("is-actions")).toBe(true);
+
     empty.unmount();
     full.unmount();
   });
