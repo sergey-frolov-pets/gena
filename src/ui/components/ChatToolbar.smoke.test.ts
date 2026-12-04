@@ -4,6 +4,7 @@
  * кнопки на месте и отправляют свои события. Нужен, чтобы перенос из ChatView
  * не разошёлся с шаблоном — юнит-тестов логики для этого мало.
  */
+import { readFile } from "node:fs/promises";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import ChatToolbar from "./ChatToolbar.vue";
@@ -122,6 +123,20 @@ describe("ChatToolbar (smoke)", () => {
     const wrapper = mountToolbar({ privacyModelOn: true, tokenMode: true });
     expect(wrapper.find(".chat-panel__shield-badge").exists()).toBe(true);
     expect(wrapper.get(".chat-panel__shield-badge").classes()).not.toContain("is-down");
+  });
+
+  it("S-бейдж в углу кнопки (1px), а не на контуре щита (5px)", async () => {
+    // Регресс: вынос стилей из ChatView вернул right/bottom: 5px — буква
+    // садилась на обводку щита. Фикс 75e17e4: 1px.
+    // Путь от cwd (корень репо): в jsdom import.meta.url не file://.
+    const css = new TextDecoder().decode(
+      await readFile("src/ui/styles/chat/controls.css"),
+    );
+    const block = css.match(/\.chat-panel__shield-badge\s*\{[^}]+\}/)?.[0] ?? "";
+    expect(block).toMatch(/right:\s*1px/);
+    expect(block).toMatch(/bottom:\s*1px/);
+    expect(block).not.toMatch(/right:\s*5px/);
+    expect(block).not.toMatch(/bottom:\s*5px/);
   });
 
   it("щит в токеновом режиме нажат, бейдж упавшей модели помечен", () => {
