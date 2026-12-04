@@ -63,8 +63,9 @@
   background: var(--token-candidate);
 }
 
+/* Ручной выбор и находка щита — один цвет (как в композере). */
 :deep(.md-candidate.is-manual) {
-  background: var(--token-manual);
+  background: var(--token-candidate);
 }
 
 :deep(.md-candidate.is-ignored) {

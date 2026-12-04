@@ -204,6 +204,7 @@ export const chatMessages = {
   "chat.privacy.legendManual": "Вручную",
   "chat.privacy.legendIgnored": "Игнор",
   "chat.privacy.legendToken": "Токен",
+  "chat.privacy.legendShared": "Общий",
   "chat.editTitle": "Изменить название",
   "chat.serverSession": "Серверная сессия",
   "chat.serverSessionPick": "Сервер",

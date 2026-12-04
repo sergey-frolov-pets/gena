@@ -183,10 +183,10 @@ function onInput(event: Event): void {
   -webkit-box-decoration-break: clone;
 }
 
-/* Ручная пометка фрагмента (выделение в поле). */
+/* Ручная пометка = та же заливка, что у находки щита (один «открытый» цвет). */
 .chat-panel__marks .is-manual {
   border-radius: 3px;
-  background: var(--token-manual);
+  background: var(--token-candidate);
 }
 
 /* Игнор сессии: третий цвет, отправку не блокирует. */

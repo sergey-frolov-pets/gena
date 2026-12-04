@@ -204,6 +204,7 @@ export const chatMessages = {
   "chat.privacy.legendManual": "मैन्युअल",
   "chat.privacy.legendIgnored": "नज़रअंदाज़",
   "chat.privacy.legendToken": "टोकन",
+  "chat.privacy.legendShared": "साझा",
   "chat.editTitle": "Edit title",
   "chat.serverSession": "Server session",
   "chat.serverSessionPick": "Server",

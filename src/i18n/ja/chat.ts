@@ -204,6 +204,7 @@ export const chatMessages = {
   "chat.privacy.legendManual": "手動",
   "chat.privacy.legendIgnored": "無視",
   "chat.privacy.legendToken": "トークン",
+  "chat.privacy.legendShared": "共有",
   "chat.editTitle": "Edit title",
   "chat.serverSession": "Server session",
   "chat.serverSessionPick": "Server",
