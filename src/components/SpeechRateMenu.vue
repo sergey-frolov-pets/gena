@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + 6px);
   inset-inline-end: 0;
-  z-index: 40;
+  z-index: 60;
   min-width: 190px;
   padding: 6px;
   border: 1px solid var(--border);

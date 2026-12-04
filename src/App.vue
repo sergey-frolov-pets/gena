@@ -462,7 +462,8 @@ onBeforeUnmount(() => {
      кнопки второй строки вылезают за border-bottom, а панель чата их перекрывает. */
   flex: 0 0 auto;
   position: relative;
-  z-index: 5;
+  /* Выше панели чата: иначе меню скорости/md/проекта рисуются под лентой. */
+  z-index: 40;
   display: flex;
   align-items: center;
   /* row-gap / column-gap: между строками шапки почти без воздуха. */
@@ -475,7 +476,9 @@ onBeforeUnmount(() => {
      Без действий ряд схлопывается, и хедер снова одной строкой. */
   flex-wrap: wrap;
   min-width: 0;
-  overflow: hidden;
+  /* visible: absolute-меню (скорость, md, проект) не обрезать.
+     Сжатие шапки держит flex: 0 0 auto, overflow:hidden не нужен. */
+  overflow: visible;
 }
 
 /* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
