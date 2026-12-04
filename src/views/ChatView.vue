@@ -3758,6 +3758,7 @@ const {
   emptyContext,
   projectModalOpen,
   projectEditing,
+  projectCanManageRemote,
   confirmProjectDelete,
   projectDeleteChats,
   projectDeleteServerChats,
@@ -5107,6 +5108,8 @@ function filesOf(message: Message): MessageAttachment[] {
     <ProjectModal
       :open="projectModalOpen"
       :project="projectEditing"
+      :servers="servers.map((server) => ({ id: server.id, name: server.name || server.url }))"
+      :can-manage-remote="projectCanManageRemote"
       :summary-fresh="
         summaryIsFresh(
           projectEditing?.summary,

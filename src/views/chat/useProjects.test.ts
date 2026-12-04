@@ -21,8 +21,18 @@ const listProjects = vi.fn(async () => projects);
 const listSessions = vi.fn(async () => allSessions);
 const migrateProjectLinks = vi.fn(async () => undefined);
 const createProject = vi.fn(async () => ({ id: "new", name: "Новый" }));
+const createServerProject = vi.fn(async () => ({
+  id: "srv-new",
+  name: "Серверный",
+  serverId: "srv1",
+  remoteId: "p_1",
+}));
 const updateProject = vi.fn(async () => undefined);
 const removeProject = vi.fn(async () => undefined);
+const deleteRemoteProject = vi.fn(async () => true);
+const pullServerProjects = vi.fn(async () => 0);
+const syncProjectToServer = vi.fn(async () => true);
+const projectScope = vi.fn(async () => ({ manage: true }));
 const addSessionToProject = vi.fn(async () => undefined);
 const removeSessionFromProject = vi.fn(async () => undefined);
 const loadSessions = vi.fn(async () => undefined);
@@ -54,10 +64,17 @@ vi.mock("@/lib/projects", () => ({
   addSessionToProject: (...args: unknown[]) => addSessionToProject(...(args as [])),
   countByProject: () => ({ counts: { p1: 2 }, loose: 1 }),
   createProject: (...args: unknown[]) => createProject(...(args as [])),
+  createServerProject: (...args: unknown[]) => createServerProject(...(args as [])),
+  deleteRemoteProject: (...args: unknown[]) => deleteRemoteProject(...(args as [])),
   migrateProjectLinks: (...args: unknown[]) => migrateProjectLinks(...(args as [])),
+  pullServerProjects: (...args: unknown[]) => pullServerProjects(...(args as [])),
   removeProject: (...args: unknown[]) => removeProject(...(args as [])),
   removeSessionFromProject: (...args: unknown[]) => removeSessionFromProject(...(args as [])),
+  syncProjectToServer: (...args: unknown[]) => syncProjectToServer(...(args as [])),
   updateProject: (...args: unknown[]) => updateProject(...(args as [])),
+}));
+vi.mock("@/lib/project-scope", () => ({
+  projectScope: (...args: unknown[]) => projectScope(...(args as [])),
 }));
 vi.mock("@/lib/empty-project", () => ({
   emptyProjectLabel: (_projects: unknown, session: { projectId?: string | null } | undefined) =>
@@ -108,14 +125,31 @@ beforeEach(() => {
     listSessions,
     migrateProjectLinks,
     createProject,
+    createServerProject,
     updateProject,
     removeProject,
+    deleteRemoteProject,
+    pullServerProjects,
+    syncProjectToServer,
+    projectScope,
     addSessionToProject,
     removeSessionFromProject,
     loadSessions,
   ]) {
     fn.mockClear();
   }
+  listProjects.mockImplementation(async () => projects);
+  listSessions.mockImplementation(async () => allSessions);
+  projectScope.mockResolvedValue({ manage: true });
+  createServerProject.mockResolvedValue({
+    id: "srv-new",
+    name: "Серверный",
+    serverId: "srv1",
+    remoteId: "p_1",
+  });
+  deleteRemoteProject.mockResolvedValue(true);
+  syncProjectToServer.mockResolvedValue(true);
+  pullServerProjects.mockResolvedValue(0);
   store.activeProjectId.value = null;
   store.sessions.value = [];
 });
@@ -205,11 +239,34 @@ describe("useProjects", () => {
     });
 
     expect(createProject).toHaveBeenCalledWith("Новый");
+    expect(createServerProject).not.toHaveBeenCalled();
     expect(updateProject).toHaveBeenCalled();
     expect(store.activeProjectId.value).toBe("new");
     expect(newSession).toHaveBeenCalled();
     expect(api.projectModalOpen.value).toBe(false);
     expect(api.projectEditing.value).toBeNull();
+  });
+
+  it("новый проект на сервере создаётся через createServerProject", async () => {
+    const { api, newSession } = setup();
+    await flushPromises();
+    api.openProjectCreate();
+
+    await api.saveProject({
+      name: "Серверный",
+      color: "#000",
+      description: "",
+      context: "",
+      backlog: "",
+      injectSummary: false,
+      injectBacklog: false,
+      serverId: "srv1",
+    });
+
+    expect(createServerProject).toHaveBeenCalledWith("srv1", "Серверный");
+    expect(createProject).not.toHaveBeenCalled();
+    expect(store.activeProjectId.value).toBe("srv-new");
+    expect(newSession).toHaveBeenCalled();
   });
 
   it("правка существующего проекта не меняет активный", async () => {
@@ -230,8 +287,38 @@ describe("useProjects", () => {
 
     expect(createProject).not.toHaveBeenCalled();
     expect(updateProject).toHaveBeenCalledWith("p2", expect.anything());
+    expect(syncProjectToServer).not.toHaveBeenCalled();
     expect(store.activeProjectId.value).toBeNull();
     expect(newSession).not.toHaveBeenCalled();
+  });
+
+  it("правка серверного проекта зеркалит имя на сервер", async () => {
+    const remote = {
+      id: "p-remote",
+      name: "Облако",
+      serverId: "srv1",
+      remoteId: "pr_1",
+      color: "",
+      description: "",
+      context: "",
+    };
+    listProjects.mockResolvedValueOnce([...projects, remote]);
+    const { api } = setup();
+    await flushPromises();
+    api.openProjectEditById("p-remote");
+
+    await api.saveProject({
+      name: "Облако 2",
+      color: "",
+      description: "",
+      context: "",
+      backlog: "",
+      injectSummary: false,
+      injectBacklog: false,
+    });
+
+    expect(updateProject).toHaveBeenCalledWith("p-remote", expect.anything());
+    expect(syncProjectToServer).toHaveBeenCalledWith("p-remote");
   });
 
   it("правка без активного проекта открывает создание", () => {
@@ -253,10 +340,35 @@ describe("useProjects", () => {
 
     await api.confirmProjectRemoval();
 
+    expect(deleteRemoteProject).not.toHaveBeenCalled();
     expect(removeProject).toHaveBeenCalledWith("p1", { withSessions: false });
     expect(store.activeProjectId.value).toBeNull();
     expect(newSession).toHaveBeenCalled();
     expect(api.confirmProjectDelete.value).toBeNull();
+  });
+
+  it("удаление серверного проекта сначала убирает его на сервере", async () => {
+    const remote = {
+      id: "p-remote",
+      name: "Облако",
+      color: "",
+      description: "",
+      context: "",
+      serverId: "srv1",
+      remoteId: "pr_1",
+    };
+    listProjects.mockResolvedValue([...projects, remote]);
+    const { api } = setup();
+    await flushPromises();
+
+    api.askProjectDelete("p-remote");
+    await api.confirmProjectRemoval();
+
+    expect(deleteRemoteProject).toHaveBeenCalledWith(expect.objectContaining({ id: "p-remote" }));
+    expect(removeProject).toHaveBeenCalledWith("p-remote", { withSessions: false });
+    expect(deleteRemoteProject.mock.invocationCallOrder[0]).toBeLessThan(
+      removeProject.mock.invocationCallOrder[0],
+    );
   });
 
   it("перенос диалога: сначала привязка, потом снятие прежней", async () => {

@@ -19,15 +19,20 @@ import {
   addSessionToProject,
   countByProject,
   createProject,
+  createServerProject,
+  deleteRemoteProject,
   migrateProjectLinks,
+  pullServerProjects,
   removeProject,
   removeSessionFromProject,
+  syncProjectToServer,
   updateProject,
 } from "@/lib/projects";
 import { emptyContextLabel } from "@/lib/empty-project";
 import { shouldStartDraft } from "@/lib/draft-session";
 import { deleteServerSessionsRemote } from "@/lib/server-sessions";
 import { describeError } from "@/lib/errors";
+import { projectScope } from "@/lib/project-scope";
 import type { TranslateFn } from "@/i18n/types";
 import type { GenaServer, Project, Session } from "@/storage/types";
 
@@ -59,6 +64,8 @@ export type ProjectDraft = {
   backlog: string;
   injectSummary: boolean;
   injectBacklog: boolean;
+  /** Куда создать: пусто — локально, иначе id подключения Gena. */
+  serverId?: string | null;
 };
 
 export function useProjects(deps: ProjectDeps) {
@@ -83,8 +90,26 @@ export function useProjects(deps: ProjectDeps) {
   const projectEditing = ref<Project | null>(null);
   /** Проект, удаление которого ждёт подтверждения. */
   const confirmProjectDelete = ref<Project | null>(null);
+  /**
+   * Владелец / гость с полным доступом: в модалке можно создать проект на
+   * сервере и удалить серверный. Ограниченный гость — только локальные поля.
+   */
+  const projectCanManageRemote = ref(true);
+
+  async function refreshProjectScope(): Promise<void> {
+    try {
+      projectCanManageRemote.value = (await projectScope()).manage;
+    } catch {
+      projectCanManageRemote.value = true;
+    }
+  }
 
   async function refreshHeaderProjects(): Promise<void> {
+    try {
+      await pullServerProjects();
+    } catch {
+      // Серверы молчат — показываем то, что уже лежит локально.
+    }
     const [projects, allSessions] = await Promise.all([listProjects(), listSessions()]);
     headerProjects.value = projects;
     const { counts, loose } = countByProject(allSessions);
@@ -99,6 +124,7 @@ export function useProjects(deps: ProjectDeps) {
   async function prepareProjects(): Promise<void> {
     try {
       await migrateProjectLinks();
+      await refreshProjectScope();
       await refreshHeaderProjects();
       const id = activeProjectId.value;
       if (id && !headerProjects.value.some((project) => project.id === id)) setActiveProject(null);
@@ -125,11 +151,13 @@ export function useProjects(deps: ProjectDeps) {
   function openProjectCreate(): void {
     projectEditing.value = null;
     projectModalOpen.value = true;
+    void refreshProjectScope();
   }
 
   function openProjectEditById(id: string): void {
     projectEditing.value = headerProjects.value.find((item) => item.id === id) ?? null;
     projectModalOpen.value = true;
+    void refreshProjectScope();
   }
 
   function openProjectEdit(): void {
@@ -140,7 +168,21 @@ export function useProjects(deps: ProjectDeps) {
   async function saveProject(draft: ProjectDraft): Promise<void> {
     try {
       if (projectEditing.value) {
-        await updateProject(projectEditing.value.id, draft);
+        const id = projectEditing.value.id;
+        await updateProject(id, draft);
+        // Имя и состав зеркалим на сервер; цвет/описание/беклог — только локально.
+        if (projectEditing.value.serverId && projectCanManageRemote.value) {
+          const ok = await syncProjectToServer(id);
+          if (!ok) deps.notice(deps.t("project.syncFailed"), 5000);
+        }
+      } else if (draft.serverId && projectCanManageRemote.value) {
+        const created = await createServerProject(draft.serverId, draft.name);
+        await updateProject(created.id, {
+          ...draft,
+          backlog: draft.backlog || undefined,
+        });
+        setActiveProject(created.id);
+        deps.newSession();
       } else {
         const created = await createProject(draft.name);
         await updateProject(created.id, {
@@ -231,6 +273,12 @@ export function useProjects(deps: ProjectDeps) {
         withChats && projectDeleteServerChats.value
           ? (await deleteServerSessionsRemote(doomed)).failed
           : 0;
+      // Сам проект на сервере — отдельно от диалогов: иначе папка останется
+      // у других устройств, даже когда локально её уже нет.
+      let projectRemoteFailed = false;
+      if (project.serverId && project.remoteId) {
+        projectRemoteFailed = !(await deleteRemoteProject(project));
+      }
       await removeProject(project.id, { withSessions: withChats });
       if (removedIds.length > 0) {
         // Диалогов больше нет: закрываем их вкладки и убираем ждавшие реплики.
@@ -248,6 +296,8 @@ export function useProjects(deps: ProjectDeps) {
       }
       if (failedRemote > 0) {
         deps.notice(deps.t("project.deleteServerPartial", { count: failedRemote }), 6000);
+      } else if (projectRemoteFailed) {
+        deps.notice(deps.t("project.deleteRemoteFailed"), 6000);
       }
       await refreshHeaderProjects();
     } catch (error) {
@@ -277,6 +327,7 @@ export function useProjects(deps: ProjectDeps) {
     emptyContext,
     projectModalOpen,
     projectEditing,
+    projectCanManageRemote,
     confirmProjectDelete,
     projectDeleteChats,
     projectDeleteServerChats,

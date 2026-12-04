@@ -24,6 +24,13 @@ const props = defineProps<{
   summaryFresh?: boolean;
   /** Идёт расчёт саммари проекта. */
   summaryBusy?: boolean;
+  /**
+   * Подключения Gena: при создании можно положить проект на сервер.
+   * Показываются только тем, у кого есть право управлять проектами.
+   */
+  servers?: { id: string; name: string }[];
+  /** Владелец / гость с полным доступом — создание на сервере и удаление. */
+  canManageRemote?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -35,6 +42,8 @@ const emit = defineEmits<{
     backlog: string;
     injectSummary: boolean;
     injectBacklog: boolean;
+    /** Куда создать: пусто — локально, иначе id подключения. */
+    serverId: string | null;
   }];
   cancel: [];
   remove: [id: string];
@@ -59,6 +68,8 @@ const injectBacklog = ref(false);
 const color = ref("");
 /** Что набрано в поле hex: может быть недописано, поэтому отдельно от `color`. */
 const hex = ref("");
+/** Куда создать новый проект: "" — устройство, иначе id сервера. */
+const placeServerId = ref("");
 const cardEl = ref<HTMLElement | null>(null);
 
 /** `#abc` → `#aabbcc`, регистр и пробелы не важны; не hex — null. */
@@ -81,6 +92,20 @@ const showTabs = computed(() => !isNew.value);
 const title = computed(() => (isNew.value ? t("project.createTitle") : t("project.editTitle")));
 const preview = computed(() => color.value || projectColor(props.project?.id ?? name.value));
 const canSave = computed(() => name.value.trim().length > 0);
+/** Выбор сервера при создании: есть право и хотя бы одно подключение. */
+const showPlace = computed(
+  () => isNew.value && props.canManageRemote !== false && (props.servers?.length ?? 0) > 0,
+);
+/** Серверный проект: имя на сервере правит только тот, у кого есть право. */
+const remoteLocked = computed(
+  () => Boolean(props.project?.serverId) && props.canManageRemote === false,
+);
+const canRemove = computed(() => !isNew.value && !remoteLocked.value);
+const serverLabel = computed(() => {
+  const id = props.project?.serverId;
+  if (!id) return "";
+  return props.servers?.find((server) => server.id === id)?.name || id;
+});
 
 const summaryHtml = computed(() => {
   const text = props.project?.summary?.text?.trim() ?? "";
@@ -113,6 +138,7 @@ watch(
     injectBacklog.value = Boolean(props.project?.injectBacklog);
     color.value = props.project?.color ?? "";
     hex.value = color.value;
+    placeServerId.value = "";
     window.addEventListener("keydown", onKeydown);
     void Promise.resolve().then(() => {
       const input = cardEl.value?.querySelector<HTMLInputElement>("input[type=text]");
@@ -181,11 +207,12 @@ function save(): void {
     backlog: backlog.value,
     injectSummary: injectSummary.value,
     injectBacklog: injectBacklog.value,
+    serverId: isNew.value && placeServerId.value ? placeServerId.value : null,
   });
 }
 
 function remove(): void {
-  if (props.project) emit("remove", props.project.id);
+  if (props.project && canRemove.value) emit("remove", props.project.id);
 }
 </script>
 
@@ -247,9 +274,25 @@ function remove(): void {
           class="pmodal__input"
           :maxlength="PROJECT_NAME_LIMIT"
           :placeholder="t('project.name')"
+          :readonly="remoteLocked"
           required
         />
       </label>
+
+      <label v-if="showPlace" class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.place") }}</span>
+        <select v-model="placeServerId" class="pmodal__input" :aria-label="t('project.place')">
+          <option value="">{{ t("project.placeLocal") }}</option>
+          <option v-for="server in servers" :key="server.id" :value="server.id">
+            {{ t("project.placeServer", { name: server.name }) }}
+          </option>
+        </select>
+        <p class="pmodal__hint">{{ t("project.placeHint") }}</p>
+      </label>
+
+      <p v-else-if="serverLabel" class="pmodal__hint pmodal__place">
+        {{ t("project.onServer", { name: serverLabel }) }}
+      </p>
 
       <label class="pmodal__field">
         <span class="pmodal__label">{{ t("project.description") }}</span>
@@ -407,7 +450,7 @@ function remove(): void {
 
       <div class="pmodal__actions">
         <button
-          v-if="!isNew && tab === 'settings'"
+          v-if="canRemove && tab === 'settings'"
           type="button"
           class="pmodal__btn pmodal__btn--danger"
           @click="remove"
@@ -535,6 +578,15 @@ function remove(): void {
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+.pmodal__place {
+  margin-top: -4px;
+}
+
+.pmodal__input[readonly] {
+  opacity: 0.75;
+  cursor: default;
 }
 
 .pmodal__check {

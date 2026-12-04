@@ -8,7 +8,7 @@
  */
 
 import { newId } from "@/lib/id";
-import { clientFor } from "@/lib/gena-server";
+import { clientFor, type ServerProject } from "@/lib/gena-server";
 import {
   deleteArtifactsByProject,
   deleteProject as dbDeleteProject,
@@ -79,6 +79,106 @@ export async function createProject(name: string, sessionIds: string[] = []): Pr
     return setProjectSessions(project.id, sessionIds);
   }
   return project;
+}
+
+/**
+ * Проект сразу на сервере: сначала создаём удалённо, потом локальную копию.
+ * Если сервер не ответил — локальной записи нет, нечего синхронизировать потом.
+ */
+export async function createServerProject(serverId: string, name: string): Promise<Project> {
+  const server = await getServer(serverId);
+  if (!server) throw new Error("сервер не найден");
+  const client = await clientFor(server);
+  const cleaned = cleanProjectName(name);
+  const remote = await client.createProject(cleaned);
+  const now = Date.now();
+  const project: Project = {
+    id: newId("proj"),
+    name: cleanProjectName(remote.name || cleaned),
+    createdAt: remote.createdAt || now,
+    updatedAt: remote.updatedAt || now,
+    sessionIds: [],
+    serverId: server.id,
+    remoteId: remote.id,
+    ...(remote.summary ? { summary: toCached(remote.summary) } : {}),
+    ...(typeof remote.messageCount === "number" ? { messageCount: remote.messageCount } : {}),
+  };
+  await putProject(project);
+  return project;
+}
+
+/**
+ * Подтянуть проекты с подключённых серверов в локальное хранилище.
+ *
+ * Уже известные (пара serverId+remoteId) обновляют имя и саммари; новые
+ * появляются в шапке. Без этого проект, созданный на другом устройстве,
+ * виден только у сессий, но не как папка.
+ */
+export async function pullServerProjects(): Promise<number> {
+  const servers = await listServers();
+  let added = 0;
+  for (const server of servers) {
+    let remote: ServerProject[];
+    try {
+      remote = await (await clientFor(server)).listProjects();
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(remote)) continue;
+    for (const item of remote) {
+      if (!item?.id) continue;
+      const existing = await projectByRemoteId(server.id, item.id);
+      if (existing) {
+        let dirty = false;
+        const nextName = cleanProjectName(item.name || existing.name);
+        if (nextName !== existing.name) {
+          existing.name = nextName;
+          dirty = true;
+        }
+        if (item.summary?.text) {
+          existing.summary = toCached(item.summary);
+          dirty = true;
+        }
+        if (typeof item.messageCount === "number" && item.messageCount !== existing.messageCount) {
+          existing.messageCount = item.messageCount;
+          dirty = true;
+        }
+        if (dirty) {
+          existing.updatedAt = Math.max(existing.updatedAt, item.updatedAt || 0);
+          await putProject(existing);
+        }
+        continue;
+      }
+      const now = Date.now();
+      await putProject({
+        id: newId("proj"),
+        name: cleanProjectName(item.name || "Проект"),
+        createdAt: item.createdAt || now,
+        updatedAt: item.updatedAt || now,
+        sessionIds: [],
+        serverId: server.id,
+        remoteId: item.id,
+        ...(item.summary ? { summary: toCached(item.summary) } : {}),
+        ...(typeof item.messageCount === "number" ? { messageCount: item.messageCount } : {}),
+      });
+      added += 1;
+    }
+  }
+  return added;
+}
+
+/** Удалить проект на сервере. Локальную копию не трогает. */
+export async function deleteRemoteProject(project: Project): Promise<boolean> {
+  if (!project.serverId || !project.remoteId) return false;
+  const server = await getServer(project.serverId);
+  if (!server) return false;
+  try {
+    const client = await clientFor(server);
+    await client.removeProject(project.remoteId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
