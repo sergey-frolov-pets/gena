@@ -7,8 +7,16 @@
  * (сервер), у локального — в этом браузере. Компонент показывает источник
  * бейджем и не смешивает правила: всё это делает `lib/artifacts`.
  */
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import DocumentViewer from "@/components/DocumentViewer.vue";
 import { useLocale } from "@/i18n";
+import { markdownLabels } from "@/lib/chat-markdown";
+import {
+  viewerHtml,
+  viewerKindOf,
+  type ViewerKind,
+  type ViewerLabels,
+} from "@/lib/text-viewer";
 import {
   canEditProjectLimits,
   deleteArtifact,
@@ -46,7 +54,15 @@ const search = ref("");
 const kindFilter = ref<"all" | ArtifactKind>("all");
 const selected = ref<string[]>([]);
 const busyId = ref("");
-const preview = ref<{ id: string; kind: "text" | "image" | "pdf"; text?: string; url?: string } | null>(null);
+/** Открытый документ: markdown, таблица или текст — в общем просмотрщике. */
+const docViewer = ref<{ item: Artifact; kind: ViewerKind; text: string; blob: Blob } | null>(null);
+const docLoading = ref(false);
+const docError = ref("");
+/** Картинка в лайтбоксе; object URL живёт до закрытия. */
+const lightbox = ref("");
+const lightboxId = ref("");
+const notice = ref("");
+let docRequest = 0;
 const fileInput = ref<HTMLInputElement | null>(null);
 const canEditLimits = ref(false);
 const limitsOpen = ref(false);
@@ -83,6 +99,28 @@ const limitsText = computed(() => {
 
 const allSelected = computed(
   () => filtered.value.length > 0 && filtered.value.every((item) => selected.value.includes(item.id)),
+);
+
+/** Подписи общего просмотрщика — те же ключи, что в ленте чата. */
+const docLabels = computed<ViewerLabels>(() => ({
+  expand: t("chat.docView.expand"),
+  collapse: t("chat.docView.collapse"),
+  source: t("chat.docView.source"),
+  rendered: t("chat.docView.rendered"),
+  download: t("artifact.download"),
+  share: t("chat.attachShare"),
+  close: t("artifact.close"),
+  loading: t("chat.docView.loading"),
+  error: t("chat.docView.error"),
+  empty: t("chat.docView.empty"),
+}));
+
+const docHtml = computed(() =>
+  docViewer.value
+    ? viewerHtml(docViewer.value.kind, docViewer.value.text, markdownLabels(t), {
+        name: docViewer.value.item.name,
+      })
+    : "",
 );
 
 async function reload(): Promise<void> {
@@ -217,7 +255,8 @@ async function remove(item: Artifact): Promise<void> {
   busyId.value = item.id;
   try {
     await deleteArtifact(props.project, item);
-    if (preview.value?.id === item.id) closePreview();
+    if (docViewer.value?.item.id === item.id) closeDocViewer();
+    if (lightboxId.value === item.id) closeLightbox();
     await reload();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -238,35 +277,117 @@ async function togglePin(item: Artifact): Promise<void> {
   }
 }
 
-function closePreview(): void {
-  if (preview.value?.url) URL.revokeObjectURL(preview.value.url);
-  preview.value = null;
+function closeDocViewer(): void {
+  // Ответ в закрытое окно не должен вернуть содержимое.
+  docRequest += 1;
+  docViewer.value = null;
+  docLoading.value = false;
+  docError.value = "";
 }
 
-async function showPreview(item: Artifact): Promise<void> {
-  if (preview.value?.id === item.id) {
-    closePreview();
+function closeLightbox(): void {
+  if (lightbox.value) URL.revokeObjectURL(lightbox.value);
+  lightbox.value = "";
+  lightboxId.value = "";
+}
+
+/** Escape закрывает лайтбокс; слушатель живёт, пока он открыт (как в чате). */
+function onLightboxKey(event: KeyboardEvent): void {
+  if (event.key === "Escape") closeLightbox();
+}
+
+watch(lightbox, (open) => {
+  if (open) window.addEventListener("keydown", onLightboxKey, { once: true });
+  else window.removeEventListener("keydown", onLightboxKey);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onLightboxKey);
+  if (lightbox.value) URL.revokeObjectURL(lightbox.value);
+});
+
+/**
+ * Открыть артефакт: текст — в общий просмотрщик (рендер markdown, таблица,
+ * «Исходник», «На весь экран»), картинка — в лайтбокс, остальное — скачиваем.
+ * Поведение то же, что у вложений в ленте чата.
+ */
+async function openArtifact(item: Artifact): Promise<void> {
+  const kind = viewerKindOf(item.name, item.mime);
+  if (!kind) {
+    if (artifactKind(item.kind, item.mime, item.name) === "image") {
+      await openLightbox(item);
+      return;
+    }
+    await download(item);
     return;
   }
+  const request = ++docRequest;
+  busyId.value = item.id;
+  docViewer.value = { item, kind, text: "", blob: new Blob() };
+  docLoading.value = true;
+  docError.value = "";
+  notice.value = "";
+  try {
+    const blob = await readArtifact(props.project, item);
+    const text = await blob.text();
+    if (request !== docRequest) return;
+    docViewer.value = { item, kind, text, blob };
+  } catch (e) {
+    if (request !== docRequest) return;
+    docError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    if (request === docRequest) {
+      docLoading.value = false;
+      busyId.value = "";
+    }
+  }
+}
+
+async function openLightbox(item: Artifact): Promise<void> {
   busyId.value = item.id;
   try {
     const blob = await readArtifact(props.project, item);
-    const kind = artifactKind(item.kind, item.mime ?? blob.type, item.name);
-    closePreview();
-    const isPdf = (item.mime ?? blob.type).toLowerCase() === "application/pdf" || /\.pdf$/i.test(item.name);
-    if (kind === "image") {
-      preview.value = { id: item.id, kind: "image", url: URL.createObjectURL(blob) };
-    } else if (isPdf) {
-      preview.value = { id: item.id, kind: "pdf", url: URL.createObjectURL(blob) };
-    } else if (kind === "text") {
-      preview.value = { id: item.id, kind: "text", text: await blob.text() };
-    } else {
-      await download(item);
-    }
+    closeLightbox();
+    lightboxId.value = item.id;
+    lightbox.value = URL.createObjectURL(blob);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
     busyId.value = "";
+  }
+}
+
+function downloadDocViewer(): void {
+  const current = docViewer.value;
+  if (current) void download(current.item);
+}
+
+/** «Поделиться» — через navigator.share, как вложение в ленте; нет API — скачиваем. */
+async function shareDocViewer(): Promise<void> {
+  const current = docViewer.value;
+  if (!current) return;
+  const nav = typeof navigator === "undefined" ? undefined : navigator;
+  if (!nav || typeof nav.share !== "function" || typeof File !== "function") {
+    notice.value = t("chat.attachShareUnsupported");
+    await download(current.item);
+    return;
+  }
+  const file = new File([current.blob], current.item.name, {
+    type: current.blob.type || current.item.mime || "application/octet-stream",
+  });
+  const payload: ShareData = { files: [file], title: current.item.name };
+  if (typeof nav.canShare === "function" && !nav.canShare(payload)) {
+    notice.value = t("chat.attachShareUnsupported");
+    await download(current.item);
+    return;
+  }
+  notice.value = "";
+  try {
+    await nav.share(payload);
+  } catch (e) {
+    if ((e as DOMException | undefined)?.name !== "AbortError") {
+      notice.value = t("chat.attachShareError");
+    }
   }
 }
 
@@ -383,7 +504,7 @@ function icon(kind: string): string {
           :aria-label="item.name"
           @change="toggleSelect(item.id)"
         />
-        <button type="button" class="art__open" :title="item.name" @click="showPreview(item)">
+        <button type="button" class="art__open" :title="item.name" @click="openArtifact(item)">
           <span class="art__icon" aria-hidden="true">{{ icon(item.kind ?? artifactKind(undefined, item.mime, item.name)) }}</span>
           <span class="art__name">
             {{ item.name }}
@@ -435,20 +556,30 @@ function icon(kind: string): string {
       </li>
     </ul>
 
-    <div v-if="preview" class="art__preview">
-      <div class="art__preview-head">
-        <span>{{ t("artifact.preview") }}</span>
-        <button type="button" class="art__icon-btn" :aria-label="t('artifact.close')" @click="closePreview">×</button>
-      </div>
-      <img v-if="preview.kind === 'image' && preview.url" :src="preview.url" alt="" class="art__image" />
-      <iframe
-        v-else-if="preview.kind === 'pdf' && preview.url"
-        :src="preview.url"
-        class="art__pdf"
-        :title="t('artifact.preview')"
-      ></iframe>
-      <pre v-else-if="preview.text !== undefined" class="art__text">{{ preview.text }}</pre>
+    <p v-if="notice" class="art__muted">{{ notice }}</p>
+
+    <div
+      v-if="lightbox"
+      class="art__lightbox"
+      role="dialog"
+      aria-modal="true"
+      @click="closeLightbox"
+    >
+      <img :src="lightbox" alt="" />
     </div>
+
+    <DocumentViewer
+      :open="Boolean(docViewer)"
+      :name="docViewer?.item.name ?? ''"
+      :html="docHtml"
+      :source="docViewer?.text ?? ''"
+      :loading="docLoading"
+      :error="docError"
+      :labels="docLabels"
+      @close="closeDocViewer"
+      @download="downloadDocViewer"
+      @share="shareDocViewer"
+    />
 
     <p v-if="stats" class="art__muted">
       {{ t("artifact.stats", { count: stats.projectCount, size: formatBytes(stats.projectBytes) }) }}
@@ -740,11 +871,22 @@ function icon(kind: string): string {
   justify-content: flex-end;
 }
 
-.art__pdf {
-  display: block;
-  width: 100%;
-  height: 40vh;
-  border: 0;
+.art__lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9985;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 78%);
+  cursor: zoom-out;
+}
+
+.art__lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 38%);
 }
 
 .art__error {
@@ -757,39 +899,5 @@ function icon(kind: string): string {
   margin: 0;
   color: var(--muted);
   font-size: 0.78rem;
-}
-
-.art__preview {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-2);
-  overflow: hidden;
-}
-
-.art__preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px;
-  font-size: 0.75rem;
-  color: var(--muted);
-  border-bottom: 1px solid var(--border);
-}
-
-.art__image {
-  display: block;
-  max-width: 100%;
-  max-height: 40vh;
-  margin: 8px auto;
-}
-
-.art__text {
-  margin: 0;
-  padding: 10px;
-  max-height: 40vh;
-  overflow: auto;
-  font-size: 0.78rem;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 </style>
