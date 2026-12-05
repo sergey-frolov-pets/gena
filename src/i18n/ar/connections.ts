@@ -77,19 +77,11 @@ export const connectionsMessages = {
   "connections.privacy.auto":
     "تلقائي مع مراجعة",
   "connections.hint.privacy.trusted":
-    "يُرسل النص الصريح فقط إلى مزوّد من قائمة الموثوقين. إن لم يكن المضيف في القائمة يبقى الاتصال في الوضع المحمي.",
+    "يُسمح بالنص الصريح: لقد اخترت المزوّد بنفسك — لا توجد قائمة مضيفين منفصلة.",
   "connections.hint.privacy.tokens":
     "تبقى جميع محادثات هذا الوكيل محمية: يرى الوكيل ⟦رموز⟧ فقط، ولا يمكن إلغاء الحماية من الدردشة.",
   "connections.hint.privacy.auto":
-    "قبل الإرسال نعرض المبالغ والأسماء والمواعيد المكتشفة، وأنت تقرر ما يُخفى. يجب أن يكون المزوّد موثوقًا.",
-  "connections.warn.untrusted":
-    "المزوّد ليس في قائمة الموثوقين: لن يُرسل النص الصريح ويبقى الاتصال في الوضع المحمي.",
-  "connections.trusted.title":
-    "المزوّدون الموثوقون",
-  "connections.trusted.field":
-    "المضيفون، واحد في كل سطر",
-  "connections.trusted.hint":
-    "api.example.com — هذا المضيف فقط؛ .example.com — هو وكل النطاقات الفرعية. قائمة فارغة تعني لا مزوّدين موثوقين.",
+    "قبل الإرسال نعرض المبالغ والأسماء والتواريخ التي وجدناها — وأنت تقرر ما يُخفى.",
   "connections.error.invalidUrl": "عنوان URL غير صالح لهذا البروتوكول.",
   "connections.error.mixedContent": "يُحظر ws:// في صفحات HTTPS — استخدم wss://.",
   "connections.editAgent": "تعديل الوكيل",

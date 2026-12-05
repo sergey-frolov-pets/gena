@@ -41,7 +41,7 @@ import {
 } from "@/lib/provider-account";
 import { connectableProviders, providerByBaseUrl } from "@/lib/providers";
 import { protocolForm } from "@/domain/protocol";
-import { isTrustedProvider, resolvePrivacyMode } from "@/domain/privacy/mode";
+import { resolvePrivacyMode } from "@/domain/privacy/mode";
 import {
   isPrivacyModelReady,
   privacyModel,
@@ -49,11 +49,6 @@ import {
 } from "@/lib/privacy/model-settings";
 import { confirmPlainSend, setConfirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { scanWithModel } from "@/lib/privacy/model-scan";
-import {
-  parseTrustedProvidersInput,
-  setTrustedProviders,
-  trustedProviders,
-} from "@/lib/privacy/trusted-providers";
 import type { PrivacyMode } from "@/storage/types";
 
 import { checkGenaServer, normalizeServerUrl } from "@/lib/gena-server";
@@ -268,8 +263,6 @@ const llmModel = ref("");
 const quickRepliesText = ref("");
 /** Режим приватности подключения: trusted / tokens / auto. */
 const privacy = ref<PrivacyMode>("trusted");
-/** Доверенные провайдеры: textarea, одна запись — одна строка. */
-const trustedText = ref(trustedProviders.value.join("\n"));
 
 // --- Поиск персональных данных моделью (отдельное подключение) ---
 // Пока адрес и модель не заданы, щит в чате работает локально и выглядит
@@ -328,13 +321,6 @@ async function testPrivacyModel(): Promise<void> {
   privacyModelStatus.value = "error";
   privacyModelStatusText.value = t("connections.privacy.checkFail", { reason: result.message });
 }
-/** Адрес введён, режим не «только токены», а провайдер не в списке доверенных. */
-const providerUntrusted = computed(
-  () =>
-    privacy.value !== "tokens" &&
-    address.value.trim().length > 0 &&
-    !isTrustedProvider(address.value, trustedProviders.value),
-);
 /** Агент, у которого берём готовый набор стандартных сообщений. */
 const importFromId = ref("");
 const protocol = ref<Protocol>("http_json");
@@ -798,8 +784,6 @@ async function submit(): Promise<void> {
     quickReplies: normalizeQuickReplies(quickRepliesText.value),
   };
 
-  setTrustedProviders(parseTrustedProvidersInput(trustedText.value));
-
   try {
     if (editingId.value) {
       await updateAgent(editingId.value, {
@@ -1185,19 +1169,6 @@ function addMixRoute(): void {
         </select>
         <p class="muted small">{{ t(`connections.hint.privacy.${privacy}`) }}</p>
       </div>
-      <p v-if="providerUntrusted" class="warn small">
-        {{ t("connections.warn.untrusted") }}
-      </p>
-
-      <details class="extras">
-        <summary>{{ t("connections.trusted.title") }}</summary>
-        <div class="field">
-          <label>{{ t("connections.trusted.field") }}</label>
-          <textarea v-model="trustedText" rows="3" spellcheck="false"></textarea>
-          <p class="muted small">{{ t("connections.trusted.hint") }}</p>
-        </div>
-      </details>
-
       <details class="extras">
         <summary>{{ t("connections.extras") }}</summary>
         <div v-if="form.providerPreset" class="field">
