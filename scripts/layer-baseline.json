@@ -6,6 +6,7 @@
     "lib->infrastructure:src/lib/agent-form.ts=>src/storage/types.ts",
     "lib->infrastructure:src/lib/agent-settings-file.ts=>src/storage/backup.ts",
     "lib->infrastructure:src/lib/artifacts.ts=>src/storage/db.ts",
+    "lib->infrastructure:src/lib/backlog-sync.ts=>src/storage/db.ts",
     "lib->infrastructure:src/lib/connection-check.ts=>src/infrastructure/transports/client-error.ts",
     "lib->infrastructure:src/lib/connection-check.ts=>src/infrastructure/transports/pico-connection.ts",
     "lib->infrastructure:src/lib/connection-check.ts=>src/infrastructure/transports/pico-ws.ts",
