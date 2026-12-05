@@ -77,19 +77,11 @@ export const connectionsMessages = {
   "connections.privacy.auto":
     "Automático com revisão",
   "connections.hint.privacy.trusted":
-    "Texto simples vai apenas para um provedor da lista de confiança. Se o host não estiver lá, a conexão fica no modo protegido.",
+    "Texto aberto é permitido: você escolheu o provedor — não existe uma lista de hosts separada.",
   "connections.hint.privacy.tokens":
     "Todos os diálogos deste agente ficam protegidos: o agente vê apenas ⟦tokens⟧ e o chat não pode desativar.",
   "connections.hint.privacy.auto":
-    "Antes de enviar mostramos os valores, nomes e prazos encontrados: você decide o que ocultar. O provedor precisa ser confiável.",
-  "connections.warn.untrusted":
-    "O provedor não está na lista de confiança: texto simples não será enviado, a conexão continua no modo protegido.",
-  "connections.trusted.title":
-    "Provedores confiáveis",
-  "connections.trusted.field":
-    "Hosts, um por linha",
-  "connections.trusted.hint":
-    "api.example.com — apenas esse host; .example.com — ele e todos os subdomínios. Lista vazia significa nenhum provedor confiável.",
+    "Antes de enviar mostramos os valores, nomes e datas encontrados — você decide o que mascarar.",
   "connections.error.invalidUrl": "URL inválida para este protocolo.",
   "connections.error.mixedContent": "ws:// é bloqueado em páginas HTTPS — use wss://.",
   "connections.editAgent": "Editar agente",

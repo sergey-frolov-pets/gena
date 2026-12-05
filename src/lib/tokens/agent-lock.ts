@@ -3,8 +3,8 @@
  *
  * У агента есть режим приватности (`privacy`):
  *   `tokens`  — диалоги всегда защищённые, снять защиту из чата нельзя;
- *   `trusted` — открытый текст только провайдеру из списка доверенных,
- *               иначе тихий откат к токенам;
+ *   `trusted` — открытый текст разрешён: доверенность задаёт сам режим,
+ *               отдельного списка хостов нет;
  *   `auto`    — открытый текст, но с автоподсказками перед отправкой (M3).
  *
  * Агенты, созданные до M2, режима не имеют: если стоял «только защищённый режим» —
@@ -12,8 +12,7 @@
  * такой агент помечен как «не настроен» и просит выбрать режим.
  */
 
-import { isLegacyPrivacy, isTrustedProvider, resolvePrivacyMode } from "@/domain/privacy/mode";
-import { trustedProviders } from "@/lib/privacy/trusted-providers";
+import { resolvePrivacyMode } from "@/domain/privacy/mode";
 import type { PrivacyMode } from "@/storage/types";
 
 export interface PrivacyAwareAgent {
@@ -23,24 +22,10 @@ export interface PrivacyAwareAgent {
 }
 
 /** Агент требует защищённый режим во всех своих диалогах. */
-export function agentRequiresTokens(
-  agent?: PrivacyAwareAgent | null,
-  trusted: readonly string[] = trustedProviders.value,
-): boolean {
+export function agentRequiresTokens(agent?: PrivacyAwareAgent | null): boolean {
   if (!agent) return false;
-  const mode = resolvePrivacyMode(agent);
-  if (mode === "tokens") return true;
-  // Старые записи жили открытым текстом — задним числом не ломаем.
-  if (isLegacyPrivacy(agent)) return false;
-  return !isTrustedProvider(agent.address, trusted);
-}
-
-/** Провайдер подключения входит в список доверенных. */
-export function isAgentProviderTrusted(
-  agent?: PrivacyAwareAgent | null,
-  trusted: readonly string[] = trustedProviders.value,
-): boolean {
-  return isTrustedProvider(agent?.address, trusted);
+  // `tokens` — всегда; `trusted`/`auto`/старые записи доверены по выбору владельца.
+  return resolvePrivacyMode(agent) === "tokens";
 }
 
 /** Почему защищённый режим нельзя выключить в этом диалоге. */

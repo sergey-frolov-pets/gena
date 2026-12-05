@@ -14,8 +14,7 @@
  * режиме. Пишутся только метаданные, содержимое не сохраняется.
  */
 
-import { isTrustedProvider, providerHost, resolvePrivacyMode } from "@/domain/privacy/mode";
-import { trustedProviders } from "@/lib/privacy/trusted-providers";
+import { providerHost, resolvePrivacyMode } from "@/domain/privacy/mode";
 import { recordAudit } from "@/storage/audit";
 import type { PrivacyMode } from "@/storage/types";
 
@@ -66,12 +65,13 @@ export function historyForAgent<T extends { content: string }>(list: readonly T[
 async function auditSend(outgoing: string, context: AgentExitContext): Promise<void> {
   try {
     const agent = context.agent;
+    const mode = resolvePrivacyMode(agent);
     await recordAudit({
       agentId: agent?.id ?? "",
       ...(context.sessionId ? { sessionId: context.sessionId } : {}),
-      mode: resolvePrivacyMode(agent),
+      mode,
       provider: providerHost(agent?.address),
-      trusted: isTrustedProvider(agent?.address, trustedProviders.value),
+      trusted: mode !== "tokens",
       tokens: (outgoing.match(TOKEN_PATTERN) ?? []).length,
       chars: outgoing.length,
     });

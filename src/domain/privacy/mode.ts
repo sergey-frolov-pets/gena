@@ -51,51 +51,14 @@ export function providerHost(address: string | undefined): string {
   }
 }
 
-/**
- * Запись списка доверенных: `api.example.com` — ровно этот хост,
- * `.example.com` или `*.example.com` — он сам и все поддомены.
+/** Что показать рядом с подключением.
+ * Доверенность задаётся режимом агента: отдельного списка хостов нет.
  */
-export function isTrustedProvider(address: string | undefined, trusted: readonly string[]): boolean {
-  const host = providerHost(address);
-  if (!host) return false;
-  return trusted.some((raw) => {
-    const entry = raw.trim().toLowerCase();
-    if (!entry) return false;
-    if (entry.startsWith("*.")) {
-      const base = entry.slice(2);
-      return host === base || host.endsWith(`.${base}`);
-    }
-    if (entry.startsWith(".")) {
-      const base = entry.slice(1);
-      return host === base || host.endsWith(`.${base}`);
-    }
-    return host === entry;
-  });
-}
+export type PrivacyBadge = "tokens" | "auto" | "trusted" | "legacy";
 
-/** Привести список к сравнимому виду: без пустых, с дедупликацией и нижним регистром. */
-export function normalizeTrustedProviders(raw: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of raw) {
-    const value = String(item ?? "").trim().toLowerCase();
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    out.push(value);
-  }
-  return out;
-}
-
-/** Что показать рядом с подключением. */
-export type PrivacyBadge = "tokens" | "auto" | "trusted" | "untrusted" | "legacy";
-
-export function privacyBadge(
-  agent: PrivacyCarrier | null | undefined,
-  trusted: readonly string[],
-): PrivacyBadge {
+export function privacyBadge(agent: PrivacyCarrier | null | undefined): PrivacyBadge {
   const mode = resolvePrivacyMode(agent);
   if (mode === "tokens") return "tokens";
   if (isLegacyPrivacy(agent)) return "legacy";
-  if (!isTrustedProvider(agent?.address, trusted)) return "untrusted";
   return mode === "auto" ? "auto" : "trusted";
 }
