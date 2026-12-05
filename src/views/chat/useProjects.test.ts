@@ -302,7 +302,7 @@ describe("useProjects", () => {
       description: "",
       context: "",
     };
-    listProjects.mockResolvedValueOnce([...projects, remote]);
+    listProjects.mockResolvedValue([...projects, remote]);
     const { api } = setup();
     await flushPromises();
     api.openProjectEditById("p-remote");
