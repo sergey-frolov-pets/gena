@@ -1,14 +1,29 @@
-import type { ComputedRef, Ref } from "vue";
+import type { Ref } from "vue";
 import type { Agent } from "@/domain/agent";
 import type { HighlightSegment } from "@/lib/tokens/highlight";
 import type { Session } from "@/domain/session";
+import type { FieldPick } from "@/lib/tokens/field-pick";
+import type { TranslateFn } from "@/i18n/types";
 
-/** Подсказка токенизации над полем ввода. */
-export interface ComposerFieldPick {
-  name: string;
-  text: string;
-  tokenized: boolean;
-}
+/**
+ * Только чтение: подходит и `ref`, и `computed`.
+ *
+ * Контракт описывает, что потребитель видит, а не как провайдер это завёл:
+ * часть значений в ChatView — обычные `ref`, часть — `computed`. Раньше здесь
+ * стоял `ComputedRef`, и `satisfies ChatComposerState` падал на первых же
+ * девяти полях — то есть до этой правки контракт не проверялся вообще.
+ * Писать в эти значения потребителю нечего (`composerField` — исключение).
+ */
+type ReadonlyRef<T> = Readonly<Ref<T>>;
+
+/**
+ * Подсказка токенизации над полем ввода — подмножество `FieldPick`.
+ *
+ * Композеру нужны подпись, текст и признак готового токена; диапазон и
+ * значение остаются у `ChatView`. Ссылка на исходный тип, а не копия:
+ * разойдутся поля — поймает компилятор.
+ */
+export type ComposerFieldPick = Pick<FieldPick, "name" | "text" | "tokenized">;
 
 /**
  * Что `<ChatComposer>` берёт из провайдера ChatView.
@@ -17,35 +32,35 @@ export interface ComposerFieldPick {
  * компонент сам знает, что ему нужно, ChatView — только отдаёт.
  */
 export interface ChatComposerState {
-  composerPanelRef: Ref<unknown>;
-  composerFieldRef: Ref<unknown>;
-  activeSession: ComputedRef<Session | undefined>;
-  agentId: ComputedRef<string>;
-  agents: ComputedRef<Agent[]>;
+  composerPanelRef: Ref<{ boxEl: HTMLElement | null } | null>;
+  composerFieldRef: Ref<{ el: HTMLTextAreaElement | null } | null>;
+  activeSession: ReadonlyRef<Session | undefined>;
+  agentId: ReadonlyRef<string>;
+  agents: ReadonlyRef<Agent[]>;
   isTokenSession: (session: Session | undefined) => boolean;
-  busy: ComputedRef<boolean>;
-  canSend: ComputedRef<boolean>;
+  busy: ReadonlyRef<boolean>;
+  canSend: ReadonlyRef<boolean>;
   composerField: Ref<string>;
-  composerPlaceholder: ComputedRef<string>;
-  composerDisabled: ComputedRef<boolean>;
-  composerLayout: ComputedRef<string>;
-  composerTall: ComputedRef<boolean>;
-  composerCollapsible: ComputedRef<boolean>;
-  highlightParts: ComputedRef<HighlightSegment[]>;
-  marksScroll: ComputedRef<{ left: number; top: number }>;
-  marksGutter: ComputedRef<number>;
-  compact: ComputedRef<boolean>;
-  dictationAvailable: ComputedRef<boolean>;
-  dictationListening: ComputedRef<boolean>;
-  agentMenuOpen: ComputedRef<boolean>;
-  quickReplies: ComputedRef<unknown[]>;
-  quickOpen: ComputedRef<boolean>;
-  contextPickerOpen: ComputedRef<boolean>;
-  contextChips: ComputedRef<unknown[]>;
+  composerPlaceholder: ReadonlyRef<string>;
+  composerDisabled: ReadonlyRef<boolean>;
+  composerLayout: ReadonlyRef<string>;
+  composerTall: ReadonlyRef<boolean>;
+  composerCollapsible: ReadonlyRef<boolean>;
+  highlightParts: ReadonlyRef<HighlightSegment[]>;
+  marksScroll: ReadonlyRef<{ left: number; top: number }>;
+  marksGutter: ReadonlyRef<number>;
+  compact: ReadonlyRef<boolean>;
+  dictationAvailable: ReadonlyRef<boolean>;
+  dictationListening: ReadonlyRef<boolean>;
+  agentMenuOpen: ReadonlyRef<boolean>;
+  quickReplies: ReadonlyRef<unknown[]>;
+  quickOpen: ReadonlyRef<boolean>;
+  contextPickerOpen: ReadonlyRef<boolean>;
+  contextChips: ReadonlyRef<unknown[]>;
   fieldPick: Ref<ComposerFieldPick | null>;
   fieldPickEl: Ref<HTMLElement | null>;
   fieldPickAnchor: Ref<{ left: number; top: number; below?: boolean } | null>;
-  fieldSpellings: ComputedRef<string[]>;
+  fieldSpellings: ReadonlyRef<string[]>;
   applyFieldPick: (kind: "token") => void;
   applyFieldSpelling: (spelling: string) => void;
   closeFieldPick: () => void;
@@ -61,7 +76,7 @@ export interface ChatComposerState {
   toggleQuick: () => void;
   stop: () => void;
   send: () => void;
-  onComposerInput: () => void;
+  onComposerInput: (event: Event) => void;
   onComposerKey: (event: KeyboardEvent) => void;
   onComposerPointerDown: (event: PointerEvent) => void;
   onComposerSelect: () => void;
@@ -70,5 +85,5 @@ export interface ChatComposerState {
   onComposerSelectSoon: () => void;
   onPaste: (event: ClipboardEvent) => void;
   onComposerScroll: () => void;
-  t: (key: string, params?: Record<string, unknown>) => string;
+  t: TranslateFn;
 }

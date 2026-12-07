@@ -10,19 +10,19 @@ import { inject, provide, type InjectionKey } from "vue";
  *
  * Тип-контракт объявлен на стороне потребителя: compile-time проверка
  * остаётся в компоненте, runtime-страховка — здесь (понятная ошибка вне
- * провайдера). Ключ создаётся один раз на модуль; `provide`/`inject`
- * сами ограничивают область видимости деревом компонента.
+ * провайдера). Ключ — константа модуля: ленивое создание при первом
+ * `provide` ломается на горячей замене (провайдер держит старый `Symbol`,
+ * модуль отдаёт новый — `inject` возвращает null при живом провайдере).
  */
-let chatStateKey: InjectionKey<unknown> | null = null;
+const chatStateKey = Symbol("chatState") as InjectionKey<object>;
 
 export function provideChatState<T extends object>(state: T): T {
-  const key = (chatStateKey ??= Symbol("chatState") as InjectionKey<unknown>);
-  provide(key, state);
+  provide(chatStateKey, state);
   return state;
 }
 
 export function useChatState<T extends object>(): T {
-  const state = chatStateKey ? inject(chatStateKey, null) : null;
+  const state = inject<object | null>(chatStateKey, null);
   if (!state) {
     throw new Error("useChatState(): нет провайдера — вызывать внутри ChatView");
   }
