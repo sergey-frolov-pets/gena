@@ -48,6 +48,7 @@ function factory(overrides: Record<string, unknown> = {}) {
       liveTyping: false,
       typingLabel: "печатает",
       composerDisabled: false,
+      emptyContext: { project: null, server: null },
       occurrenceMessageId: null,
       copiedId: null,
       speakingId: null,
@@ -69,6 +70,26 @@ describe("MessageFeed (smoke)", () => {
     expect(starters).toHaveLength(3);
     await starters[1].trigger("click");
     expect(wrapper.emitted("starter")?.[0]).toEqual([2]);
+  });
+
+  it("пустой диалог с проектом и сервером показывает контекст над текстом", () => {
+    const wrapper = factory({
+      emptyContext: { project: { name: "Гена", color: "rgb(1, 2, 3)" }, server: "srv-1" },
+    });
+    const project = wrapper.find(".chat-panel__empty-project");
+    expect(project.text()).toContain("project.title");
+    expect(project.text()).toContain("«Гена»");
+    expect(project.text()).toContain("chat.serverSessionPick");
+    expect(project.text()).toContain("«srv-1»");
+    const dot = wrapper.find(".chat-panel__empty-dot");
+    expect(dot.exists()).toBe(true);
+    expect(dot.attributes("style")).toContain("rgb(1, 2, 3)");
+  });
+
+  it("пустой диалог без проекта и сервера показывает «нет проекта»", () => {
+    const wrapper = factory({ emptyContext: { project: null, server: null } });
+    expect(wrapper.find(".chat-panel__empty-none").text()).toBe("project.none");
+    expect(wrapper.find(".chat-panel__empty-dot").exists()).toBe(false);
   });
 
   it("кнопка «показать раньше» сообщает наружу", async () => {

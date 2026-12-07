@@ -57,6 +57,11 @@ defineProps<{
   liveTyping: boolean;
   typingLabel: string;
   composerDisabled: boolean;
+  /** Контекст пустого состояния: текущий проект и выбранный сервер. */
+  emptyContext: {
+    project: { name: string; color: string } | null;
+    server: string | null;
+  };
 
   occurrenceMessageId: string | null;
   copiedId: string | null;
@@ -166,8 +171,24 @@ const emit = defineEmits<{
       v-if="total === 0 && !liveTyping && !liveStreaming"
       class="chat-panel__empty"
     >
+      <p class="chat-panel__empty-project">
+        <span
+          v-if="emptyContext.project"
+          class="chat-panel__empty-dot"
+          :style="{ background: emptyContext.project.color }"
+          aria-hidden="true"
+        ></span>
+        <span v-if="emptyContext.project">
+          {{ t("project.title") }} «{{ emptyContext.project.name }}»
+        </span>
+        <span v-else-if="!emptyContext.server" class="chat-panel__empty-none">
+          {{ t("project.none") }}
+        </span>
+        <span v-if="emptyContext.server" class="chat-panel__empty-server">
+          <template v-if="emptyContext.project">· </template>{{ t("chat.serverSessionPick") }} «{{ emptyContext.server }}»
+        </span>
+      </p>
       <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
-      <p class="chat-panel__empty-title">{{ t("chat.starters.title") }}</p>
       <div class="chat-panel__starters">
         <button
           v-for="n in 3"
@@ -239,6 +260,32 @@ const emit = defineEmits<{
   font-size: 0.72rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* Контекст пустого диалога: цветная метка проекта, имя, сервер. */
+.chat-panel__empty-project {
+  margin: 0 0 2px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-panel__empty-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.chat-panel__empty-none,
+.chat-panel__empty-server {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .chat-panel__starters {
