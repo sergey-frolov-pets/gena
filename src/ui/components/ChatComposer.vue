@@ -226,3 +226,5 @@ const {
             </template>
           </ComposerPanel>
 </template>
+
+<style scoped src="../styles/chat/pick.css"></style>

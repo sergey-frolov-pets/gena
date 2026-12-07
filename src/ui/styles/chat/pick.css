@@ -1,0 +1,121 @@
+/* Облачко выбора токена — общие правила для двух хозяев разметки:
+   ChatView (облачко в ленте) и ChatComposer (облачко у поля ввода).
+   Подключается отдельным scoped-файлом в обоих компонентах: у ChatComposer
+   своего <style> нет, и правила из tokens.css для него не совпадали. */
+/* Облачко выбора токена в ленте сообщений: вторая сторона слова и крестик
+   рядом. Координаты приходят из места выделения (позиционируется инлайном).
+   Разметка стоит внутри .chat-panel, а он обрезает содержимое (overflow: hidden):
+   облачко, поднятое над словом, у верхнего края панели срезалось бы целиком. */
+.chat-panel__pick {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: calc(100% - 8px);
+  /* Пустое место вокруг облачка не мешает тапам по полю. */
+  pointer-events: none;
+}
+
+/* Пока место не посчитано, облачко не мелькает в углу поля. */
+.chat-panel__pick:not(.is-placed) {
+  visibility: hidden;
+  left: 0;
+  top: 0;
+}
+
+.chat-panel__pick > * {
+  pointer-events: auto;
+}
+
+.chat-panel__pick.is-chat {
+  /* Настоящий fixed: .chat-panel обрезает содержимое, и absolute внутри него
+     у верхнего края просто исчезал. Верх и левый край считает placeChatPick:
+     облачко садится над подсветкой или под ней, если сверху места нет. */
+  position: fixed;
+  z-index: 30;
+}
+
+.chat-panel__pick-col {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chat-panel__pick-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-panel__pick-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  max-height: min(160px, 32dvh);
+  overflow-y: auto;
+}
+
+.chat-panel__pick-bubble {
+  max-width: min(240px, 70vw);
+  overflow: hidden;
+  padding: 3px 9px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-panel__pick-bubble.is-token {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* «Другой» — тише предложения: пунктир, без тени, слева, не на всю ширину. */
+.chat-panel__pick-bubble.is-other {
+  align-self: flex-start;
+  margin-top: 2px;
+  border-style: dashed;
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  box-shadow: none;
+  font-size: 0.72rem;
+}
+
+.chat-panel__pick-bubble:hover,
+.chat-panel__pick-bubble:focus-visible {
+  background: var(--panel-2);
+}
+
+/* Крестик стоит рядом с облачком, а не внутри него. */
+.chat-panel__pick-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-panel__pick-close:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}

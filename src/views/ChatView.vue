@@ -5073,6 +5073,7 @@ provideChatState({
      controls / markdown / server-sheet (глобальные). Порядок блоков сохраняет каскад. -->
 <style scoped src="../ui/styles/chat/shell.css"></style>
 <style scoped src="../ui/styles/chat/tokens.css"></style>
+<style scoped src="../ui/styles/chat/pick.css"></style>
 <style scoped src="../ui/styles/chat/dock-modes.css"></style>
 <style src="../ui/styles/chat/controls.css"></style>
 <style src="../ui/styles/chat/markdown.css"></style>
