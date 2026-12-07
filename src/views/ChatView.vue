@@ -69,8 +69,7 @@ import { provideChatState } from "@/ui/composables/useChatState";
 import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
-import ComposerField from "@/ui/components/ComposerField.vue";
-import ComposerPanel from "@/ui/components/ComposerPanel.vue";
+import ChatComposer from "@/ui/components/ChatComposer.vue";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -4658,136 +4657,7 @@ provideChatState({
           multiple
           @change="onFilesPicked"
         />
-          <ComposerPanel
-            ref="composerPanelRef"
-            :token-mode="isTokenSession(activeSession)"
-            :layout="composerLayout"
-            :recording="dictationListening"
-            :tall="composerTall"
-            :collapsible="composerCollapsible"
-            :disabled="composerDisabled"
-            :context-open="contextPickerOpen"
-            :context-count="contextChips.length"
-            :agent-open="agentMenuOpen"
-            :agents="agents"
-            :active-agent-id="activeSession?.agentId || agentId"
-            :dictation-available="dictationAvailable"
-            :dictation-listening="dictationListening"
-            :quick-count="quickReplies.length"
-            :quick-open="quickOpen"
-            :busy="busy"
-            :can-send="canSend"
-            @clear="guardBlur(); clearComposer()"
-            @attach="guardBlur(); pickImages()"
-            @context="guardBlur(); openContextPicker()"
-            @agent-toggle="guardBlur(); toggleAgentMenu()"
-            @agent-choose="chooseAgent"
-            @collapse="guardBlur(); collapseComposer()"
-            @dictate="guardBlur(); onDictateToggle()"
-            @quick="guardBlur(); toggleQuick()"
-            @stop="stop"
-            @send="send"
-            @grip-down="onComposerGripDown"
-            @grip-reset="resetComposerHeight"
-          >
-            <ComposerField
-              ref="composerFieldRef"
-              v-model="composerField"
-              :disabled="composerDisabled"
-              :placeholder="composerPlaceholder"
-              :token-mode="isTokenSession(activeSession)"
-              :parts="highlightParts"
-              :scroll="marksScroll"
-              :gutter="marksGutter"
-              @input="onComposerInput"
-              @keydown="onComposerKey"
-              @pointerdown="onComposerPointerDown"
-              @select="onComposerSelect"
-              @pointerup="onComposerPointerUp"
-              @keyup="onComposerRelease"
-              @mouseup="onComposerRelease"
-              @focus="onComposerSelectSoon"
-              @paste="onPaste"
-              @scroll="onComposerScroll"
-            />
-            <template #popover>
-            <div
-              v-if="fieldPick && !compact"
-              ref="fieldPickEl"
-              class="chat-panel__pick"
-              :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"
-              :style="
-                fieldPickAnchor
-                  ? { left: `${fieldPickAnchor.left}px`, top: `${fieldPickAnchor.top}px` }
-                  : undefined
-              "
-              role="group"
-              :aria-label="t('chat.tokens.selection')"
-            >
-              <div class="chat-panel__pick-col">
-                <div class="chat-panel__pick-head">
-                  <button
-                    v-if="!fieldPick.tokenized"
-                    type="button"
-                    class="chat-panel__pick-bubble is-token"
-                    :title="fieldPick.text"
-                    v-tip="t('chat.tokens.replaceSelection')"
-                    :aria-label="t('chat.tokens.replaceSelection')"
-                    @click="guardBlur(); applyFieldPick('token')"
-                  >
-                    ⟦{{ fieldPick.name }}⟧
-                  </button>
-                  <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
-                  <button
-                    v-if="!fieldPick.tokenized"
-                    type="button"
-                    class="chat-panel__pick-close"
-                    v-tip="t('chat.privacy.ignore')"
-                    :aria-label="t('chat.privacy.ignore')"
-                    @click="guardBlur(); closeFieldPick()"
-                  >
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    class="chat-panel__pick-close"
-                    v-tip="t('chat.tokens.untokenize')"
-                    :aria-label="t('chat.tokens.untokenize')"
-                    @click="guardBlur(); closeFieldPick()"
-                  >
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                </div>
-                <button
-                  v-if="!fieldPick.tokenized"
-                  type="button"
-                  class="chat-panel__pick-bubble is-other"
-                  v-tip="t('chat.tokens.other')"
-                  :aria-label="t('chat.tokens.other')"
-                  @click="guardBlur(); otherFieldPick()"
-                >
-                  {{ t("chat.tokens.other") }}
-                </button>
-                <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
-                  <button
-                    v-for="spelling in fieldSpellings"
-                    :key="spelling"
-                    type="button"
-                    class="chat-panel__pick-bubble"
-                    @click="guardBlur(); applyFieldSpelling(spelling)"
-                  >
-                    {{ spelling }}
-                  </button>
-                </span>
-              </div>
-            </div>
-            </template>
-          </ComposerPanel>
+          <ChatComposer />
         <div v-if="pendingTokenSend" class="chat-panel__token-confirm" role="alert">
           <p class="chat-panel__token-confirm-text">
             {{ offerSpans.length > 0 ? t("chat.tokens.confirmSendOpen") : t("chat.tokens.confirmSend") }}
