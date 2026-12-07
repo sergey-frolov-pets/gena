@@ -78,7 +78,7 @@ import ServerSheet from "@/ui/components/ServerSheet.vue";
 
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
 import SessionQueue from "@/components/SessionQueue.vue";
-import MessageBubble from "@/components/MessageBubble.vue";
+import MessageFeed from "@/ui/components/MessageFeed.vue";
 import AttachmentTray from "@/components/AttachmentTray.vue";
 import ContextTray from "@/components/ContextTray.vue";
 import ContextPicker from "@/components/ContextPicker.vue";
@@ -1201,7 +1201,7 @@ const turnElapsed = computed(() => (busy.value ? liveElapsed.value : ""));
 /** Контейнер сообщений — для автоскролла. */
 const messagesEl = ref<HTMLElement | null>(null);
 /** Обёртка контента: её рост (картинки, шаги) возвращает нас к низу. */
-const threadEl = ref<HTMLElement | null>(null);
+const feedEl = ref<InstanceType<typeof MessageFeed> | null>(null);
 let threadObserver: ResizeObserver | null = null;
 let composerObserver: ResizeObserver | null = null;
 let composerWidth = 0;
@@ -3938,7 +3938,7 @@ onMounted(() => {
   // Контент вырос (картинки, раскрытые шаги, стрим) — держим низ, если читатель там.
   if (typeof ResizeObserver !== "undefined") {
     threadObserver = new ResizeObserver(() => settleToBottom());
-    if (threadEl.value) threadObserver.observe(threadEl.value);
+    if (feedEl.value) threadObserver.observe(feedEl.value.$el as Element);
   }
   // Док-оверлей меняет высоту (растёт поле ввода, очередь, подсказки) — держим запас ленты в актуальном виде.
   if (typeof ResizeObserver !== "undefined") {
@@ -4167,171 +4167,59 @@ function filesOf(message: Message): MessageAttachment[] {
         @dragover.prevent
         @drop.prevent="onDrop"
       >
-        <div ref="threadEl" class="chat-panel__thread">
-        <div v-if="hiddenCount > 0" class="chat-panel__earlier">
-          <button type="button" class="chat-panel__earlier-btn" @click="showEarlier">
-            {{ t("chat.showEarlier", { count: hiddenCount }) }}
-          </button>
-        </div>
-        <template v-for="entry in renderedFeed" :key="entry.message.id">
-          <div
-            v-if="entry.message.role === 'assistant' && entry.message.kind !== 'thought' && turnThoughtText(entry.index)"
-            class="chat-panel__thought"
-            :class="{ 'is-open': thoughtExpanded(entry.message.id) }"
-            @click="onThoughtTap($event, entry.message.id)"
-          >
-            <button
-              type="button"
-              class="chat-panel__thought-toggle"
-              :aria-expanded="thoughtExpanded(entry.message.id)"
-              @click="toggleThought(entry.message.id)"
-            >
-              <svg
-                class="chat-panel__thought-chevron"
-                viewBox="0 0 24 24"
-                width="13"
-                height="13"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-              <span>{{ t("chat.thought") }}</span>
-              <span class="chat-panel__thought-count">{{ turnThoughts(entry.index).length }}</span>
-            </button>
-            <div class="chat-panel__thought-body">
-              <div class="chat-panel__thought-inner">{{ turnThoughtText(entry.index) }}</div>
-            </div>
-          </div>
-          <MessageBubble
-            v-if="entry.message.kind !== 'thought'"
-            :message="entry.message"
-            :data-message-id="entry.message.id"
-            :text="markedContent(entry.message.content, entry.message.id)"
-            :edit-texts="(entry.message.edits ?? []).map((text) => displayContent(text))"
-            :images="imagesOf(entry.message)"
-            :files="filesOf(entry.message)"
-            :role-name="roleLabel(entry.message)"
-            :clock="messageClock(entry.message)"
-            :elapsed="messageElapsed(entry.index)"
-            :token-target="occurrenceMessageId === entry.message.id"
-            :copied="copiedId === entry.message.id"
-            :speaking="speakingId === entry.message.id"
-            :speech-available="speechAvailable"
-            :can-lift="entry.message.role === 'user' && !entry.message.kind"
-            :can-regenerate="
-              entry.message.role === 'assistant' && entry.index === feed.length - 1 && !busy
-            "
-            @lift="startEdit(entry.message)"
-            @copy="copyText(entry.message.id, displayContent(entry.message.content, entry.message.id))"
-            @speak="toggleSpeech(entry.message.id, spokenContent(entry.message.content, entry.message.id))"
-            @download="(kind, event) => downloadReply(entry.message, kind, event)"
-            @regenerate="regenerate(entry.message)"
-            @open-attachment="openAttachment"
-            @save-attachment="downloadAttachment"
-            @share-attachment="shareAttachment"
-            @artifact="saveReplyArtifact(entry.message)"
-            @markdown-click="onMarkdownClick"
-            @message-click="onMessageClick($event, entry.message)"
-            @image-load="scrollToBottom()"
-          />
-        </template>
-
-        <div
-          v-if="liveThoughtText"
-          class="chat-panel__thought"
-          :class="{ 'is-open': thoughtExpanded(LIVE_KEY) }"
-          @click="onThoughtTap($event, LIVE_KEY)"
-        >
-          <button
-            type="button"
-            class="chat-panel__thought-toggle"
-            :aria-expanded="thoughtExpanded(LIVE_KEY)"
-            @click="toggleThought(LIVE_KEY)"
-          >
-            <svg
-              class="chat-panel__thought-chevron"
-              viewBox="0 0 24 24"
-              width="13"
-              height="13"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9 6l6 6-6 6" />
-            </svg>
-            <span>{{ t("chat.thought") }}</span>
-            <span class="chat-panel__thought-count">{{ liveThoughts.length }}</span>
-          </button>
-          <div class="chat-panel__thought-body">
-            <div class="chat-panel__thought-inner">{{ liveThoughtText }}</div>
-          </div>
-        </div>
-
-        <article
-          v-if="liveStreaming"
-          class="chat-panel__message chat-panel__message--assistant"
-        >
-          <span class="chat-panel__role">
-            <span v-if="activeTurn" class="chat-panel__time">{{
-              formatClock(activeTurn.startedAt)
-            }}</span>
-            <span class="chat-panel__role-name">{{ agentRoleLabel() }}</span>
-            <span v-if="liveElapsed" class="chat-panel__elapsed">{{ liveElapsed }}</span>
-          </span>
-          <div
-            class="chat-panel__content md"
-            @click="onMarkdownClick"
-            v-html="mdHtml(liveStreaming, uiLabels)"
-          ></div>
-        </article>
-
-        <div
-          v-if="messages.length === 0 && !liveTyping && !liveStreaming"
-          class="chat-panel__empty"
-        >
-          <p class="chat-panel__empty-project">
-            <span
-              v-if="emptyContext.project"
-              class="chat-panel__empty-dot"
-              :style="{ background: emptyContext.project.color }"
-              aria-hidden="true"
-            ></span>
-            <span v-if="emptyContext.project">
-              {{ t("project.title") }} «{{ emptyContext.project.name }}»
-            </span>
-            <span v-else-if="!emptyContext.server" class="chat-panel__empty-none">
-              {{ t("project.none") }}
-            </span>
-            <span v-if="emptyContext.server" class="chat-panel__empty-server">
-              <template v-if="emptyContext.project">· </template>{{ t("chat.serverSessionPick") }} «{{ emptyContext.server }}»
-            </span>
-          </p>
-          <p class="chat-panel__empty-text">{{ t("chat.messagesEmpty") }}</p>
-          <div class="chat-panel__starters">
-            <button
-              v-for="n in 3"
-              :key="n"
-              type="button"
-              class="chat-panel__starter"
-              :disabled="composerDisabled"
-              @click="useStarter(n)"
-            >
-              {{ t(`chat.starters.${n}` as never) }}
-            </button>
-          </div>
-        </div>
-        <p v-if="liveTyping" class="chat-panel__thinking">
-          {{ typingLabel }}<span v-if="liveElapsed" class="chat-panel__elapsed"> · {{ liveElapsed }}</span>
-        </p>
-        </div>
+        <MessageFeed
+          ref="feedEl"
+          :rendered-feed="renderedFeed"
+          :hidden-count="hiddenCount"
+          :last-index="feed.length - 1"
+          :total="messages.length"
+          :live-key="LIVE_KEY"
+          :t="t"
+          :role-label="roleLabel"
+          :agent-role-label="agentRoleLabel"
+          :message-clock="messageClock"
+          :message-elapsed="messageElapsed"
+          :turn-thoughts="turnThoughts"
+          :turn-thought-text="turnThoughtText"
+          :thought-expanded="thoughtExpanded"
+          :marked-content="markedContent"
+          :display-content="displayContent"
+          :spoken-content="spokenContent"
+          :images-of="imagesOf"
+          :files-of="filesOf"
+          :md-html="mdHtml"
+          :ui-labels="uiLabels"
+          :live-streaming="liveStreaming"
+          :live-thought-text="liveThoughtText"
+          :live-thoughts="liveThoughts"
+          :live-clock="activeTurn ? formatClock(activeTurn.startedAt) : ''"
+          :live-elapsed="liveElapsed"
+          :live-typing="liveTyping"
+          :typing-label="typingLabel"
+          :composer-disabled="composerDisabled"
+          :empty-context="emptyContext"
+          :occurrence-message-id="occurrenceMessageId"
+          :copied-id="copiedId"
+          :speaking-id="speakingId"
+          :speech-available="speechAvailable"
+          :busy="busy"
+          @earlier="showEarlier"
+          @starter="useStarter"
+          @thought-tap="onThoughtTap"
+          @toggle-thought="toggleThought"
+          @lift="startEdit"
+          @copy="copyText"
+          @speak="toggleSpeech"
+          @download="downloadReply"
+          @artifact="saveReplyArtifact"
+          @regenerate="regenerate"
+          @open-attachment="openAttachment"
+          @save-attachment="downloadAttachment"
+          @share-attachment="shareAttachment"
+          @markdown-click="onMarkdownClick"
+          @message-click="onMessageClick"
+          @image-load="scrollToBottom()"
+        />
       </div>
 
       <div v-if="jumpVisible" class="chat-panel__jump">
