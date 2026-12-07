@@ -1,4 +1,4 @@
-import type { LocaleMessages } from "../types";
+import type { LocaleKey } from "../types";
 import { appMessages } from "./app";
 import { accessMessages } from "./access";
 import { chatMessages } from "./chat";
@@ -15,4 +15,4 @@ export const jaMessages = {
   ...errorsMessages,
   ...tokensByLocale.ja,
   ...accessMessages,
-} as const satisfies LocaleMessages;
+} as const satisfies Record<LocaleKey, string>;

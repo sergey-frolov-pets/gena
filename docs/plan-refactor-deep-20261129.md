@@ -638,11 +638,11 @@ _План отстал от кода: блоки «выполнено» ниже
 | 3 Автомат хода | ✅ | `src/application/turn-runner.ts` (219 строк), `pending-turns.ts`, `queue-store.ts`; в ChatView импортируется |
 | 4 Миграции схемы | ✅ | `src/storage/migrations/` v1…v11 + `migrations.test.ts` |
 | 5 Композер | ✅ | `useComposer`, `useComposerHeight`, `useKeyboard`, `useViewport`; `ComposerField/ComposerPanel/ComposerTokenBar.vue` |
-| 6 i18n типизация | ⚠️ частично | `src/i18n/types.ts` даёт `LocaleKey` из `en`, но `Record<LocaleKey>` по локалям НЕ включён → пропуск ключа ловит тест, а не компилятор |
+| 6 i18n типизация | ✅ | `LocaleKey` из `en`; каждая локаль объявлена `as const satisfies Record<LocaleKey, string>` → пропуск ключа ловит компилятор в файле локали (`hi/index.ts`), не только тест; `scripts/i18n-report.mjs --strict` в `npm run check` |
 | 7 Лента и компоненты | ⚠️ частично | `MessageFeed/ThoughtsBlock/AttachmentsBlock.vue` + `useFeedScroll/useFeedSelection/useExport` есть; **ChatView = 5240 строк** (цель < 1500) — 4 `send*`-функции ещё inline |
 | 8 Аудит слоёв | ⚠️ частично | `scripts/check-layers.mjs` есть; прогон: 425 файлов, 741 связь, **циклов 0**, нарушений слоёв 23 (новых 0); **в CI не подключён** (`ci.yml`/`deploy.yml` — 0 вхождений) |
 
-Итог: полностью закрыты этапы **0, 0.5, 1, 2, 3, 4, 5** (7 из 10). Остались **6, 7, 8** — частично.
+Итог: полностью закрыты этапы **0, 0.5, 1, 2, 3, 4, 5, 6** (8 из 10). Остались **7, 8** — частично.
 
 ### Метрики (main)
 
@@ -661,8 +661,9 @@ _План отстал от кода: блоки «выполнено» ниже
    `4fe12b0`/`652a417`/`e83bc81`): `src/shared/` создан, чистые утилиты вынесены, корень `src/lib`
    доведён до **0** файлов (тематические подпапки). `vue-tsc` 0, полный `vitest` 1548 passed,
    `check-layers` — 0 циклов, 0 новых нарушений.
-2. **Этап 6 — i18n.** Каждый словарь локали объявить как `Record<LocaleKey, string>`
-   (`ru.ts`, `en.ts`, …); проверить: удалить ключ из `ru` → `vue-tsc` краснеет.
+2. ~~**Этап 6 — i18n.**~~ ✅ **Выполнено**: каждая локаль — `as const satisfies Record<LocaleKey, string>`;
+   пропуск ключа теперь ловится компилятором в файле локали (проверено: удаление `app.name` в `hi` →
+   `TS1360` в `hi/index.ts`). `i18n-report.mjs --strict` в `npm run check`; i18n-тесты 15/15, все локали 868/868.
 3. **Этап 7 — ChatView < 1500.** Вынести оставшиеся 4 inline `send*` в `useChatSend`/`useChatQueue`;
    довести контрольную точку по строкам.
 4. **Этап 8 — CI.** Добавить `node scripts/check-layers.mjs` (+ `npx madge --circular`) в
