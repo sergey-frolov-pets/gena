@@ -206,6 +206,19 @@ describe("useTurnListen", () => {
     expect(s.removeMessageByServerId).toHaveBeenCalledWith("s1", "srv-9");
   });
 
+  it("ответ, который уже есть в истории, догон второй раз не добавляет", async () => {
+    const already = [
+      ...history,
+      message("m-old", { serverId: "srv-1", content: "ответ" }),
+    ];
+    const s = setup();
+
+    const outcome = await s.api.listenTurn(session(), agent(), already, 1_000);
+
+    expect(outcome).toBe("answered");
+    expect(s.appendMessage).not.toHaveBeenCalled();
+  });
+
   it("текст ответа хранится через токены диалога", async () => {
     const s = setup({ storedContent: vi.fn(() => "⟦текст⟧") });
 

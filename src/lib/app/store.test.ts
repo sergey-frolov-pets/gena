@@ -136,3 +136,46 @@ describe("store: сессия и сообщения", () => {
     expect(messages.value).toEqual([]);
   });
 });
+
+/**
+ * Регрессия: догон хода (`turn.resume`) приносит финальный ответ ещё раз, и он
+ * ложился в ленту вторым сообщением — «старый ответ на новую реплику».
+ * Ответ опознаётся по `serverId`, повтор в историю не пишется.
+ */
+describe("store: повтор ответа с тем же serverId", () => {
+  beforeEach(async () => {
+    await closeDb();
+    sessions.value = [];
+    messages.value = [];
+    activeSessionId.value = null;
+  });
+
+  it("второй appendMessage с тем же serverId не плодит сообщение", async () => {
+    const session = await createSession("agent-store-dup", "Дубли");
+    await loadMessages(session.id);
+
+    const first = await appendMessage(
+      session.id,
+      "assistant",
+      "ответ",
+      undefined,
+      undefined,
+      undefined,
+      "srv-dup",
+    );
+    const again = await appendMessage(
+      session.id,
+      "assistant",
+      "ответ",
+      undefined,
+      undefined,
+      undefined,
+      "srv-dup",
+    );
+
+    expect(messages.value).toHaveLength(1);
+    expect(again.id).toBe(first.id);
+    expect(await listMessages(session.id)).toHaveLength(1);
+    expect(sessions.value.find((s) => s.id === session.id)?.messageCount).toBe(1);
+  });
+});

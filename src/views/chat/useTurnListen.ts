@@ -128,6 +128,11 @@ export function useTurnListen(deps: TurnListenDeps) {
         },
       });
       const incoming = await deps.collectIncoming(agent, key, response.attachments ?? []);
+      // Догон вернул ответ, который уже лежит в истории (тот же `serverId`):
+      // не добавляем второй раз и не озвучиваем повторно.
+      if (response.serverId && history.some((m) => m.serverId === response.serverId)) {
+        return "answered";
+      }
       // Догоняем ход, начатый до перезапуска: длительность считаем от последней реплики.
       const requestAt = [...history].reverse().find((m) => m.role === "user")?.createdAt;
       const reply = await deps.appendMessage(
