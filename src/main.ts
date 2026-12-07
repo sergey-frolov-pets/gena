@@ -1,10 +1,10 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import { vTip } from "./shared/tooltip";
-import { vLongPress } from "./lib/longpress";
+import { vLongPress } from "@/lib/ui/longpress";
 import { recordError } from "./domain/error-log";
 import { isBundleStale } from "./shared/bundle-version";
-import "./lib/appearance";
+import "@/lib/ui/appearance";
 import "./ui/styles/tokens.css";
 import "./style.css";
 

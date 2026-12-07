@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/ui/theme";
 import { useLocale } from "@/i18n";
 
 const { theme, toggle } = useTheme();

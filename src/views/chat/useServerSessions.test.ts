@@ -15,7 +15,7 @@ const createServerSession = vi.fn();
 const openServerSession = vi.fn();
 
 vi.mock("@/storage/db", () => ({ listServers: () => listServers() }));
-vi.mock("@/lib/server-sessions", () => ({
+vi.mock("@/lib/server/server-sessions", () => ({
   listServerSessions: (id: string) => listServerSessions(id),
   createServerSession: (a: string, b: string, c: string) => createServerSession(a, b, c),
   openServerSession: (a: string, b: string, c: string) => openServerSession(a, b, c),

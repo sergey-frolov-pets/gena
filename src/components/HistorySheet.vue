@@ -12,13 +12,13 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAgentFilter } from "@/composables/useAgentFilter";
-import { projectColors } from "@/lib/project-color";
+import { projectColors } from "@/lib/project/project-color";
 import { shortProjectName } from "@/domain/project-label";
-import { visibleSessions } from "@/lib/session-list";
-import { collectTags } from "@/lib/session-tags";
+import { visibleSessions } from "@/lib/session/session-list";
+import { collectTags } from "@/lib/session/session-tags";
 import { agentRequiresTokens, type PrivacyAwareAgent } from "@/lib/tokens/agent-lock";
 import { useLocale } from "@/i18n";
-import { summaryIsFresh } from "@/lib/summary";
+import { summaryIsFresh } from "@/lib/context/summary";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{

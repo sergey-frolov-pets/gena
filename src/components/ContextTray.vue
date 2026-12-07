@@ -7,7 +7,7 @@
  */
 
 import { useLocale } from "@/i18n";
-import { chipLabel, type ContextChip } from "@/lib/context-bridge";
+import { chipLabel, type ContextChip } from "@/lib/context/context-bridge";
 
 defineProps<{
   chips: ContextChip[];

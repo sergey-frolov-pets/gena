@@ -12,7 +12,7 @@ import { ref } from "vue";
 import { useLocale } from "@/i18n";
 import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
 import SpeechRateMenu from "@/components/SpeechRateMenu.vue";
-import { SPEECH_RATES } from "@/lib/speech";
+import { SPEECH_RATES } from "@/lib/ui/speech";
 import type { Project } from "@/storage/types";
 
 defineProps<{

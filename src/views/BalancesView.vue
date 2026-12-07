@@ -4,8 +4,8 @@
  * Раньше это жило внизу «Подключений» и мешало настройке агентов.
  */
 import { computed, onMounted, ref } from "vue";
-import { agents, getAgentKey } from "@/lib/store";
-import { describeError } from "@/lib/errors";
+import { agents, getAgentKey } from "@/lib/app/store";
+import { describeError } from "@/lib/app/errors";
 import { useLocale } from "@/i18n";
 import {
   fetchAccount,

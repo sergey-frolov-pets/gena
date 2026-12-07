@@ -9,9 +9,9 @@
  * объявлений в `ChatView`.
  */
 import { computed, ref, watch } from "vue";
-import { getAgentKey } from "@/lib/store";
+import { getAgentKey } from "@/lib/app/store";
 import { capabilitiesOf } from "@/infrastructure/transports";
-import { markdownLabels } from "@/lib/chat-markdown";
+import { markdownLabels } from "@/lib/markdown/chat-markdown";
 import { useLocale } from "@/i18n";
 import {
   DocumentError,
@@ -26,8 +26,8 @@ import {
   fetchMediaText,
   getCachedMedia,
   shareMediaFile,
-} from "@/lib/media";
-import { viewerHtml, viewerKindOf, type ViewerKind, type ViewerLabels } from "@/lib/text-viewer";
+} from "@/lib/app/media";
+import { viewerHtml, viewerKindOf, type ViewerKind, type ViewerLabels } from "@/lib/markdown/text-viewer";
 import type { Agent, MessageAttachment } from "@/storage/types";
 
 /** Больше пяти картинок и пяти документов за раз сервер не ждёт. */

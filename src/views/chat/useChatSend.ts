@@ -14,9 +14,9 @@
 import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
 import { documentsToMessage } from "@/domain/documents";
-import type { ContextChip, ContextPart } from "@/lib/context-bridge";
-import { resolveContext, withContext } from "@/lib/context-resolve";
-import { mergeProjectPreamble } from "@/lib/project-preamble";
+import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
+import { resolveContext, withContext } from "@/lib/context/context-resolve";
+import { mergeProjectPreamble } from "@/lib/project/project-preamble";
 import { forAgent } from "@/lib/tokens/outgoing";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/domain/images";

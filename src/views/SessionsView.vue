@@ -10,7 +10,7 @@ import {
   clearMessages,
   loadSessions,
   setSessionTags,
-} from "@/lib/store";
+} from "@/lib/app/store";
 import {
   buildBackup,
   serializeBackup,
@@ -32,9 +32,9 @@ import { measureStorage, type StorageSizes } from "@/storage/sizes";
 import { formatSize } from "@/shared/sizes";
 import { useLocale } from "@/i18n";
 import { useAgentFilter } from "@/composables/useAgentFilter";
-import { sortSessions } from "@/lib/session-list";
-import { collectTags, filterByTag } from "@/lib/session-tags";
-import { deleteServerSessionsRemote } from "@/lib/server-sessions";
+import { sortSessions } from "@/lib/session/session-list";
+import { collectTags, filterByTag } from "@/lib/session/session-tags";
+import { deleteServerSessionsRemote } from "@/lib/server/server-sessions";
 import { readModelPrices } from "@/domain/provider-account";
 import { sessionCostLabel } from "@/domain/session-cost";
 import type { Message, Session } from "@/storage/types";

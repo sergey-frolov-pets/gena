@@ -26,7 +26,7 @@ const client = {
   })),
 };
 
-vi.mock("@/lib/gena-server", () => ({
+vi.mock("@/lib/server/gena-server", () => ({
   clientFor: vi.fn(async () => client),
 }));
 vi.mock("@/lib/privacy/model-settings", () => ({

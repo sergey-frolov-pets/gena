@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useNotificationsState } from "./useNotificationsState";
-import { DEFAULT_NOTIFICATIONS, NOTIFICATIONS_KEY } from "@/lib/notifications";
+import { DEFAULT_NOTIFICATIONS, NOTIFICATIONS_KEY } from "@/lib/ui/notifications";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();

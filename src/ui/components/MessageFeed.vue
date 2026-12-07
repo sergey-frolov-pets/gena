@@ -9,7 +9,7 @@
  */
 import MessageBubble from "@/components/MessageBubble.vue";
 import ThoughtsBlock from "@/ui/components/ThoughtsBlock.vue";
-import type { MarkdownLabels } from "@/lib/markdown";
+import type { MarkdownLabels } from "@/lib/markdown/markdown";
 import type { TranslateFn } from "@/i18n/types";
 import type { Message, MessageAttachment } from "@/storage/types";
 

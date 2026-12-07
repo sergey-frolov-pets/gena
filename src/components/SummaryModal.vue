@@ -7,7 +7,7 @@
  */
 import { computed, onBeforeUnmount, watch } from "vue";
 import { useLocale } from "@/i18n";
-import { renderMarkdown } from "@/lib/markdown";
+import { renderMarkdown } from "@/lib/markdown/markdown";
 
 const props = defineProps<{
   open: boolean;

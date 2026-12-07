@@ -8,10 +8,10 @@
  */
 import { ref, type Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
-import type { ServerSession } from "@/lib/gena-server";
+import type { ServerSession } from "@/lib/server/gena-server";
 import type { Agent, GenaServer, Session } from "@/storage/types";
 import { listServers } from "@/storage/db";
-import { createServerSession, listServerSessions, openServerSession } from "@/lib/server-sessions";
+import { createServerSession, listServerSessions, openServerSession } from "@/lib/server/server-sessions";
 
 export interface ServerSessionDeps {
   /** Текущий диалог: из него берём `agentId` для новой серверной сессии. */

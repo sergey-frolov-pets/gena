@@ -10,13 +10,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import DocumentViewer from "@/components/DocumentViewer.vue";
 import { useLocale } from "@/i18n";
-import { markdownLabels } from "@/lib/chat-markdown";
+import { markdownLabels } from "@/lib/markdown/chat-markdown";
 import {
   viewerHtml,
   viewerKindOf,
   type ViewerKind,
   type ViewerLabels,
-} from "@/lib/text-viewer";
+} from "@/lib/markdown/text-viewer";
 import {
   canEditProjectLimits,
   deleteArtifact,
@@ -27,7 +27,7 @@ import {
   saveArtifact,
   saveProjectLimits,
   updateArtifactMeta,
-} from "@/lib/artifacts";
+} from "@/lib/app/artifacts";
 import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactSource, type ArtifactStats } from "@/domain/artifact";
 import type { Project } from "@/storage/types";
 

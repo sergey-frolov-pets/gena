@@ -28,7 +28,7 @@
 
 import { newId } from "@/shared/id";
 import type { PicoConfig } from "@/storage/types";
-import { parseIncomingAttachments } from "@/lib/media";
+import { parseIncomingAttachments } from "@/lib/app/media";
 import { isTurnNotice } from "@/shared/notices";
 import { PICO_CAPABILITIES } from "./capabilities";
 import { AgentClientError } from "./client-error";

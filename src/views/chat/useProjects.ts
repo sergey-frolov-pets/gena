@@ -13,7 +13,7 @@ import {
   sessions,
   setActiveProject,
   setActiveServer,
-} from "@/lib/store";
+} from "@/lib/app/store";
 import { listProjects, listSessions } from "@/storage/db";
 import {
   addSessionToProject,
@@ -27,18 +27,18 @@ import {
   removeSessionFromProject,
   syncProjectToServer,
   updateProject,
-} from "@/lib/projects";
-import { emptyContextLabel } from "@/lib/empty-project";
+} from "@/lib/project/projects";
+import { emptyContextLabel } from "@/lib/project/empty-project";
 import { shouldStartDraft } from "@/domain/draft-session";
-import { deleteServerSessionsRemote } from "@/lib/server-sessions";
+import { deleteServerSessionsRemote } from "@/lib/server/server-sessions";
 import {
   backlogConflicts,
   checkProjectBacklog,
   pushProjectBacklog,
   resolveBacklogConflict,
-} from "@/lib/backlog-sync";
-import { describeError } from "@/lib/errors";
-import { projectScope } from "@/lib/project-scope";
+} from "@/lib/app/backlog-sync";
+import { describeError } from "@/lib/app/errors";
+import { projectScope } from "@/lib/project/project-scope";
 import type { TranslateFn } from "@/i18n/types";
 import type { GenaServer, Project, Session } from "@/storage/types";
 

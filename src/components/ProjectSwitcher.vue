@@ -11,7 +11,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 import { clampShiftX } from "@/shared/popover-clamp";
-import { colorOfProject, projectColors } from "@/lib/project-color";
+import { colorOfProject, projectColors } from "@/lib/project/project-color";
 import type { Project } from "@/storage/types";
 
 const props = defineProps<{

@@ -14,7 +14,7 @@ import {
   saveNotificationSettings,
   type NotificationSettings,
   type PermissionState,
-} from "@/lib/notifications";
+} from "@/lib/ui/notifications";
 
 export interface NotificationsState {
   settings: Ref<NotificationSettings>;

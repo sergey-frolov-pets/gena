@@ -2,7 +2,7 @@ import { computed, ref, type Ref } from "vue";
 import { loadTokens, tokenEntries, tokensLoaded, type TokenEntry } from "@/lib/tokens/registry";
 import { filterTokenNames, type TokenTrigger } from "@/domain/token/trigger";
 import { tokenModeLockReason, type TokenModeLock } from "@/lib/tokens/agent-lock";
-import { describeError } from "@/lib/errors";
+import { describeError } from "@/lib/app/errors";
 import type { TranslateFn } from "@/i18n/types";
 import type { Session } from "@/storage/types";
 

@@ -37,7 +37,7 @@ const addSessionToProject = vi.fn(async () => undefined);
 const removeSessionFromProject = vi.fn(async () => undefined);
 const loadSessions = vi.fn(async () => undefined);
 
-vi.mock("@/lib/store", async () => {
+vi.mock("@/lib/app/store", async () => {
   const { ref: makeRef } = await import("vue");
   const activeProjectId = makeRef<string | null>(null);
   const activeServerId = makeRef<string | null>(null);
@@ -60,7 +60,7 @@ vi.mock("@/storage/db", () => ({
   listProjects: (...args: unknown[]) => listProjects(...(args as [])),
   listSessions: (...args: unknown[]) => listSessions(...(args as [])),
 }));
-vi.mock("@/lib/projects", () => ({
+vi.mock("@/lib/project/projects", () => ({
   addSessionToProject: (...args: unknown[]) => addSessionToProject(...(args as [])),
   countByProject: () => ({ counts: { p1: 2 }, loose: 1 }),
   createProject: (...args: unknown[]) => createProject(...(args as [])),
@@ -73,10 +73,10 @@ vi.mock("@/lib/projects", () => ({
   syncProjectToServer: (...args: unknown[]) => syncProjectToServer(...(args as [])),
   updateProject: (...args: unknown[]) => updateProject(...(args as [])),
 }));
-vi.mock("@/lib/project-scope", () => ({
+vi.mock("@/lib/project/project-scope", () => ({
   projectScope: (...args: unknown[]) => projectScope(...(args as [])),
 }));
-vi.mock("@/lib/empty-project", () => ({
+vi.mock("@/lib/project/empty-project", () => ({
   emptyProjectLabel: (_projects: unknown, session: { projectId?: string | null } | undefined) =>
     session?.projectId === "p1" ? { name: "Гена", color: "#111" } : null,
   emptyContextLabel: (_projects: unknown, _servers: unknown, session: { projectId?: string | null } | undefined) =>
@@ -84,9 +84,9 @@ vi.mock("@/lib/empty-project", () => ({
       ? { project: { name: "Гена", color: "#111" }, server: "" }
       : { project: null, server: "" },
 }));
-vi.mock("@/lib/errors", () => ({ describeError: (error: unknown) => String(error) }));
+vi.mock("@/lib/app/errors", () => ({ describeError: (error: unknown) => String(error) }));
 
-const store = await import("@/lib/store");
+const store = await import("@/lib/app/store");
 const { useProjects } = await import("./useProjects");
 
 function setup(

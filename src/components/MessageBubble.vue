@@ -11,7 +11,7 @@
 import { computed } from "vue";
 import AttachmentsBlock from "@/ui/components/AttachmentsBlock.vue";
 import { useLocale } from "@/i18n";
-import { markdownLabels, mdHtml } from "@/lib/chat-markdown";
+import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
 import type { Message, MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(

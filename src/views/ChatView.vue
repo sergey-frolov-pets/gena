@@ -37,11 +37,11 @@ import {
   setSessionTokenAlias,
   setSessionPrivacyIgnoredForms,
   ackTokenSend,
-} from "@/lib/store";
+} from "@/lib/app/store";
 import { newId } from "@/shared/id";
 import { shouldOpenLastSession } from "@/domain/session-open";
 import { draftProjectId } from "@/domain/draft-session";
-import { collectTags } from "@/lib/session-tags";
+import { collectTags } from "@/lib/session/session-tags";
 import { composerButtonsSignature } from "@/domain/composerLayout";
 import {
   COMPOSER_MANUAL_MAX,
@@ -65,7 +65,7 @@ import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { composerHitAtCaret } from "@/domain/privacy/session-findings";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
-import { notifyAnswer } from "@/lib/notifications";
+import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ComposerField from "@/ui/components/ComposerField.vue";
@@ -82,7 +82,7 @@ import MessageBubble from "@/components/MessageBubble.vue";
 import AttachmentTray from "@/components/AttachmentTray.vue";
 import ContextTray from "@/components/ContextTray.vue";
 import ContextPicker from "@/components/ContextPicker.vue";
-import { makeChip, type ContextChip } from "@/lib/context-bridge";
+import { makeChip, type ContextChip } from "@/lib/context/context-bridge";
 import {
   createProject,
   projectWithMessages,
@@ -90,27 +90,27 @@ import {
   saveProjectSummary,
   saveSessionSummary,
   syncProjectToServer,
-} from "@/lib/projects";
-import { summaryIsFresh, summarizeProject, summarizeSession } from "@/lib/summary";
-import { projectPreambleParts } from "@/lib/project-preamble";
-import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/artifacts";
-import { clientFor } from "@/lib/gena-server";
-import { projectScope } from "@/lib/project-scope";
-import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent-client";
-import { cancelAgentTurn } from "@/lib/agent-client";
-import { describeError } from "@/lib/errors";
-import { markdownLabels, mdHtml } from "@/lib/chat-markdown";
+} from "@/lib/project/projects";
+import { summaryIsFresh, summarizeProject, summarizeSession } from "@/lib/context/summary";
+import { projectPreambleParts } from "@/lib/project/project-preamble";
+import { saveMessageAsArtifact, sourceMessagesFor } from "@/lib/app/artifacts";
+import { clientFor } from "@/lib/server/gena-server";
+import { projectScope } from "@/lib/project/project-scope";
+import { listenToAgent, sendToAgent, type TransportAttachment } from "@/lib/agent/agent-client";
+import { cancelAgentTurn } from "@/lib/agent/agent-client";
+import { describeError } from "@/lib/app/errors";
+import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
 import type { Project } from "@/storage/types";
 import { toCsv, toTsv, xlsxBlob } from "@/domain/table-file";
-import { hasOpenSlot } from "@/lib/model-fallback";
+import { hasOpenSlot } from "@/lib/agent/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
 import { getProject, listMessages, listProjects, listServers, putSession } from "@/storage/db";
 import {
   createServerSession,
   serverSyncError,
   setSessionContinuation,
-} from "@/lib/server-sessions";
-import type { ServerSession } from "@/lib/gena-server";
+} from "@/lib/server/server-sessions";
+import type { ServerSession } from "@/lib/server/gena-server";
 import type { ArtifactSource, SourceMessage } from "@/domain/artifact";
 import { useLocale } from "@/i18n";
 import {
@@ -119,7 +119,7 @@ import {
   dictationListening,
   stopDictation,
   toggleDictation,
-} from "@/lib/dictation";
+} from "@/lib/ui/dictation";
 import {
   autoSpeak,
   setAutoSpeak,
@@ -131,13 +131,13 @@ import {
   speechAvailable,
   speechRate,
   toggleSpeech,
-} from "@/lib/speech";
+} from "@/lib/ui/speech";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import {
   attachmentFromBlobUrl,
   fetchMediaBlob,
   fileAttachmentFromIncoming,
-} from "@/lib/media";
+} from "@/lib/app/media";
 import { planResume, type PendingTurn } from "@/domain/turn/resume";
 import type { RestoredQueue } from "@/domain/queue";
 import { formatClock, formatDuration } from "@/shared/time";
@@ -224,7 +224,7 @@ import DocumentViewer from "@/components/DocumentViewer.vue";
 import SessionNameModal from "@/components/SessionNameModal.vue";
 import TextModal from "@/components/TextModal.vue";
 import SummaryModal from "@/components/SummaryModal.vue";
-import { agentId } from "@/lib/active-agent";
+import { agentId } from "@/lib/agent/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
 
 /**

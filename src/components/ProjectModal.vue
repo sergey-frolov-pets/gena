@@ -9,11 +9,11 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ArtifactList from "@/components/ArtifactList.vue";
 import { useLocale } from "@/i18n";
-import { projectColor } from "@/lib/project-color";
-import { PROJECT_NAME_LIMIT } from "@/lib/projects";
-import { DEFAULT_PROJECT_BACKLOG } from "@/lib/summary";
-import { renderMarkdown } from "@/lib/markdown";
-import { diffBacklogLines, type BacklogConflict } from "@/lib/backlog-sync";
+import { projectColor } from "@/lib/project/project-color";
+import { PROJECT_NAME_LIMIT } from "@/lib/project/projects";
+import { DEFAULT_PROJECT_BACKLOG } from "@/lib/context/summary";
+import { renderMarkdown } from "@/lib/markdown/markdown";
+import { diffBacklogLines, type BacklogConflict } from "@/lib/app/backlog-sync";
 import type { Project } from "@/storage/types";
 import type { ArtifactSource } from "@/domain/artifact";
 
