@@ -263,6 +263,15 @@ function runTurn(
   const url = buildWsUrl(agent.address, req.sessionId);
   const conn = new PicoConnection(resolveSocketCtor(ctor));
   const requestId = newId();
+  /**
+   * Ответы, уже показанные в ленте (`serverId` из истории). Догон после обрыва
+   * приносит и их кадры: это не ответ на новую реплику и не стрим.
+   */
+  const knownIds = new Set(
+    req.history
+      .map((m) => m.serverId)
+      .filter((id): id is string => typeof id === "string" && id.length > 0),
+  );
 
   return new Promise<TransportReply>((resolve, reject) => {
     /** Финальный ответ; `null` — ответа ещё не было (только заглушка/шаги). */
@@ -544,11 +553,16 @@ function runTurn(
             lastFrameAt = Date.now();
             startPings();
             const from = (shouldSend ? sentAt : req.resumeSince ?? sentAt) || Date.now();
+            // Кадров старше отправленной реплики быть не может: догоняем ровно с
+            // момента отправки. Запас назад нужен только пассивному слушателю —
+            // иначе прошлый ответ попадает в новый ход.
+            const since =
+              shouldSend && sentAt > 0 ? sentAt : Math.max(0, from - RESUME_MARGIN_MS);
             conn.send({
               type: "turn.resume",
               id: newId(),
               timestamp: Date.now(),
-              payload: { since: Math.max(0, from - RESUME_MARGIN_MS), limit: 200 },
+              payload: { since, limit: 200 },
             });
             armIdle();
             turn = stepTurn(turn, { type: "resume" });
@@ -772,6 +786,13 @@ function runTurn(
           return;
         }
         if (isPlaceholder(payload)) {
+          return;
+        }
+        const frameId = str(payload.message_id);
+        // Догон отдаёт и кадры уже показанного ответа: `message_id` совпадает с
+        // историей ленты. Принять его за ответ — значит закрыть новый ход старым
+        // текстом и не дождаться настоящего.
+        if (frameId && knownIds.has(frameId)) {
           return;
         }
         if (kind === "thought" || kind === "tool_calls") {

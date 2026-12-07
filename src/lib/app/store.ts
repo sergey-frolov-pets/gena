@@ -515,6 +515,17 @@ export async function appendMessage(
   /** Расход токенов за ход. */
   usage?: unknown,
 ): Promise<Message> {
+  // Догон хода (`turn.resume`) может принести финальный ответ ещё раз: в кадре
+  // тот же `serverId`, что у сообщения, уже лежащего в истории. Второй раз не
+  // пишем — иначе «старый ответ» всплывает поверх новой реплики.
+  if (serverId) {
+    const source =
+      activeSessionId.value === sessionId ? messages.value : await listMessages(sessionId);
+    const existing = source.find(
+      (m) => m.sessionId === sessionId && m.serverId === serverId,
+    );
+    if (existing) return existing;
+  }
   const message: Message = {
     id: newId("msg"),
     sessionId,

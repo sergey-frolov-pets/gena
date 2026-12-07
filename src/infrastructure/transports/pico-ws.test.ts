@@ -669,4 +669,66 @@ describe("pico-ws: восстановление связи после обрыв
     await vi.advanceTimersByTimeAsync(QUIET);
     await expect(p).resolves.toMatchObject({ reply: "поздний ответ" });
   });
+
+  it("догон связи не принимает уже показанный ответ за ответ новой реплики", async () => {
+    const old = [
+      {
+        id: "msg-old",
+        sessionId: "ses1",
+        role: "assistant" as const,
+        content: "старый ответ",
+        serverId: "srv-old",
+        createdAt: 1,
+      },
+    ] as Message[];
+    const deltas: string[] = [];
+    const transport = makePicoTransport(ctor);
+    const p = transport.send(req({ history: old }), {
+      onDelta: (_id, chunk) => deltas.push(chunk),
+    });
+    const ws = FakeWebSocket.instances.at(-1)!;
+    ws.emit("open");
+    await vi.advanceTimersByTimeAsync(0);
+
+    ws.emit("close");
+    await vi.advanceTimersByTimeAsync(600);
+    const second = FakeWebSocket.instances.at(-1)!;
+    second.emit("open");
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Сервер догоняет кадры: среди них финальный кадр прошлого, уже показанного хода.
+    second.frame({
+      type: "turn.resume",
+      payload: {
+        active: true,
+        frames: [
+          {
+            type: "message.create",
+            payload: { content: "старый ответ", message_id: "srv-old" },
+          },
+        ],
+      },
+    });
+    second.frame({
+      type: "message.create",
+      payload: { content: "новый ответ", message_id: "srv-new" },
+    });
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    await expect(p).resolves.toMatchObject({ reply: "новый ответ", serverId: "srv-new" });
+    expect(deltas.join("")).not.toContain("старый ответ");
+  });
+
+  it("догон просит кадры с момента реплики, а не минуту назад", async () => {
+    const { ws } = await connect();
+    ws.emit("close");
+    await vi.advanceTimersByTimeAsync(600);
+    const second = FakeWebSocket.instances.at(-1)!;
+    second.emit("open");
+    await vi.advanceTimersByTimeAsync(0);
+
+    const ask = second.sent.map((raw) => JSON.parse(raw)).find((f) => f.type === "turn.resume");
+    expect(ask).toBeTruthy();
+    expect(ask.payload.since).toBeGreaterThan(Date.now() - 5_000);
+  });
 });
