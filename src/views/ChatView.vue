@@ -65,6 +65,7 @@ import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { composerHitAtCaret } from "@/domain/privacy/session-findings";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
+import { provideChatState } from "@/ui/composables/useChatState";
 import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
@@ -4012,6 +4013,79 @@ function imagesOf(message: Message): MessageAttachment[] {
 function filesOf(message: Message): MessageAttachment[] {
   return (message.attachments ?? []).filter((item) => item.kind === "file");
 }
+
+/**
+ * Состояние композера для будущего `<ChatComposer>`.
+ *
+ * Пока ChatView владеет всем сама, но отдаёт это дерево подкомпонентам через
+ * provider: Ф2 выносит разметку и логику композера без переписывания ref-ов.
+ * Ни один член здесь не создаётся заново — все ссылки на существующее
+ * состояние, поведение не меняется.
+ */
+provideChatState({
+  // контекст сессии и токенов
+  activeSession,
+  agentId,
+  agents,
+  isTokenSession,
+  busy,
+  // поле и черновик
+  draft,
+  composerField,
+  composerFieldRef,
+  composerPanelRef,
+  composerPlaceholder,
+  composerDisabled,
+  composerLayout,
+  composerTall,
+  composerCollapsible,
+  highlightParts,
+  marksScroll,
+  marksGutter,
+  compact,
+  // диктовка, агент, быстрые ответы, контекст
+  dictationAvailable,
+  dictationListening,
+  agentMenuOpen,
+  quickReplies,
+  quickOpen,
+  contextPickerOpen,
+  contextChips,
+  canSend,
+  // выделение и подсказки поля
+  fieldPick,
+  fieldPickEl,
+  fieldPickAnchor,
+  fieldSpellings,
+  applyFieldPick,
+  applyFieldSpelling,
+  closeFieldPick,
+  otherFieldPick,
+  // действия
+  guardBlur,
+  clearComposer,
+  pickImages,
+  openContextPicker,
+  toggleAgentMenu,
+  chooseAgent,
+  collapseComposer,
+  onDictateToggle,
+  toggleQuick,
+  stop,
+  send,
+  onComposerGripDown,
+  resetComposerHeight,
+  onComposerInput,
+  onComposerKey,
+  onComposerPointerDown,
+  onComposerSelect,
+  onComposerPointerUp,
+  onComposerRelease,
+  onComposerSelectSoon,
+  onPaste,
+  onComposerScroll,
+  t,
+});
 
 </script>
 
