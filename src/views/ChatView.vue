@@ -43,16 +43,12 @@ import { shouldOpenLastSession } from "@/domain/session-open";
 import { draftProjectId } from "@/domain/draft-session";
 import { collectTags } from "@/lib/session/session-tags";
 import { composerButtonsSignature } from "@/domain/composerLayout";
-import {
-  COMPOSER_MANUAL_MAX,
-  COMPOSER_MANUAL_MIN,
-  useComposer,
-} from "@/ui/composables/useComposer";
+import { useComposer } from "@/ui/composables/useComposer";
+import { provideChatComposerGeom } from "@/ui/composables/chatComposerGeom";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
-import { useComposerHeight } from "@/ui/composables/useComposerHeight";
 import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
 import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFeedSelection } from "@/ui/composables/useFeedSelection";
@@ -65,11 +61,12 @@ import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { composerHitAtCaret } from "@/domain/privacy/session-findings";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
+import { provideChatState } from "@/ui/composables/useChatState";
 import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
-import ComposerField from "@/ui/components/ComposerField.vue";
-import ComposerPanel from "@/ui/components/ComposerPanel.vue";
+import ChatComposer from "@/ui/components/ChatComposer.vue";
+import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -418,21 +415,6 @@ async function onTokensRemovedFromSheet(removed: TokenEntry[]): Promise<void> {
 
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
 
-/** Коды ошибок справочника → ключи текстов. */
-const TOKEN_ERROR_KEYS: Record<string, string> = {
-  name_required: "tokens.error.name_required",
-  name_invalid: "tokens.error.name_invalid",
-  name_duplicate: "tokens.error.name_duplicate",
-  value_required: "tokens.error.value_required",
-  save_failed: "tokens.error.save_failed",
-  insecure_context: "tokens.error.insecure_context",
-};
-
-function describeTokenError(code: string): string {
-  const key = TOKEN_ERROR_KEYS[code];
-  return key ? t(key as Parameters<typeof t>[0]) : t("tokens.error.save_failed");
-}
-
 /** Первая отправка в токеновом диалоге ждёт подтверждения. */
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
@@ -586,10 +568,7 @@ function onComposerSelect(): void {
   // Замер высоты тоже двигает выделение сам и не должен закрывать плашку.
   if (occurrencePicking.value || composerMeasuring.value) return;
   if (!isTokenSession(activeSession.value)) {
-    clearSelection();
-    finishOccurrences();
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
+    clearComposerPick();
     return;
   }
   const el = composerEl.value;
@@ -601,34 +580,54 @@ function onComposerSelect(): void {
   const startVisible = el.selectionStart ?? 0;
   const endVisible = el.selectionEnd ?? 0;
   if (endVisible <= startVisible) {
-    // Тап без выделения — «Другой» больше не ждём.
-    otherPickRange = null;
-    // Жест ещё не закончен: маркеры выделения двигаются после pointerup.
-    if (isPointerDown()) return;
-    // Выделения нет — закрываем серию только если плашка и была про серию.
-    if (occurrenceTotal.value === 0) clearSelection();
-    // Тап по полю без выделения: что под пальцем — токен, значение или ПД?
-    // Автоподсветка важнее справочника: синее подсвечено именно для решения.
-    const caret = draftOffsetForVisible(
-      draft.value,
-      el.selectionStart ?? 0,
-      displayValues.value,
-      formLookup(tokenForms),
-      dialogTokenLookup,
-    );
-    {
-      // Тап по подсветке → панель имени (каретка часто стоит сразу после слова).
-      const hit = composerHitAtCaret(privacyHits.value, caret);
-      if (hit) {
-        selectHit(hit.id);
-        fieldPick.value = null;
-        fieldPickAnchor.value = null;
-        return;
-      }
-    }
-    void pickComposerFragment();
+    pickAtCaret(startVisible);
     return;
   }
+  pickSelectedRange(startVisible, endVisible);
+}
+
+/** Поле-пик сброшен целиком: выделение, серия вхождений, облачко. */
+function clearComposerPick(): void {
+  clearSelection();
+  finishOccurrences();
+  fieldPick.value = null;
+  fieldPickAnchor.value = null;
+}
+
+/**
+ * Тап без выделения: что под пальцем — токен, значение или ПД?
+ * Автоподсветка важнее справочника: синее подсвечено именно для решения.
+ */
+function pickAtCaret(caretVisible: number): void {
+  // Тап без выделения — «Другой» больше не ждём.
+  otherPickRange = null;
+  // Жест ещё не закончен: маркеры выделения двигаются после pointerup.
+  if (isPointerDown()) return;
+  // Выделения нет — закрываем серию только если плашка и была про серию.
+  if (occurrenceTotal.value === 0) clearSelection();
+  const caret = draftOffsetForVisible(
+    draft.value,
+    caretVisible,
+    displayValues.value,
+    formLookup(tokenForms),
+    dialogTokenLookup,
+  );
+  // Тап по подсветке → панель имени (каретка часто стоит сразу после слова).
+  const hit = composerHitAtCaret(privacyHits.value, caret);
+  if (hit) {
+    selectHit(hit.id);
+    fieldPick.value = null;
+    fieldPickAnchor.value = null;
+    return;
+  }
+  void pickComposerFragment();
+}
+
+/** Фрагмент черновика под видимым выделением, без краевых пробелов. */
+function composerSelectionRange(
+  startVisible: number,
+  endVisible: number,
+): { start: number; end: number; text: string } {
   const forms = formLookup(tokenForms);
   let from = draftOffsetForVisible(draft.value, startVisible, displayValues.value, forms, dialogTokenLookup);
   let to = draftOffsetForVisible(draft.value, endVisible, displayValues.value, forms, dialogTokenLookup);
@@ -647,14 +646,29 @@ function onComposerSelect(): void {
   }
   const lo = Math.min(from, to);
   const hi = Math.max(from, to);
-  // Края из пробелов и перевода строки не входят в фрагмент: иначе выделение
+  // Края из пробелов и перевода строки не входят во фрагмент: иначе выделение
   // имени захватывает строку ниже и подсветка садится не на имя.
   const rawSlice = draft.value.slice(lo, hi);
   const lead = rawSlice.length - rawSlice.trimStart().length;
   const trail = rawSlice.length - rawSlice.trimEnd().length;
   const start = lo + lead;
   const end = hi - trail;
-  const text = draft.value.slice(start, end);
+  return { start, end, text: draft.value.slice(start, end) };
+}
+
+/** Выделенный текст так, как его видит человек: в режиме значений — значения. */
+function visibleSelectionText(start: number, end: number, text: string): string {
+  if (!displayValues.value) return text;
+  const forms = formLookup(tokenForms);
+  const left = visibleOffsetForDraft(draft.value, start, true, forms, dialogTokenLookup);
+  const right = visibleOffsetForDraft(draft.value, end, true, forms, dialogTokenLookup);
+  const shown = visibleText(draft.value, true, forms, dialogTokenLookup);
+  return shown.slice(Math.min(left, right), Math.max(left, right));
+}
+
+/** Выделение → панель имени, карточка «Другого» или серия вхождений. */
+function pickSelectedRange(startVisible: number, endVisible: number): void {
+  const { start, end, text } = composerSelectionRange(startVisible, endVisible);
   // «Другой»: этот же фрагмент, но имя человек придумает сам.
   const other =
     otherPickRange !== null && otherPickRange.start === start && otherPickRange.end === end;
@@ -684,15 +698,7 @@ function onComposerSelect(): void {
   }
   void ensureTokens();
   const known = other ? undefined : findSelectionEntry(text, declinedEntries.value);
-  // Видимый текст выделения (режим значений) — для подписи в панели.
-  const visibleSelected = (() => {
-    if (!displayValues.value) return text;
-    const forms = formLookup(tokenForms);
-    const left = visibleOffsetForDraft(draft.value, start, true, forms, dialogTokenLookup);
-    const right = visibleOffsetForDraft(draft.value, end, true, forms, dialogTokenLookup);
-    const shown = visibleText(draft.value, true, forms, dialogTokenLookup);
-    return shown.slice(Math.min(left, right), Math.max(left, right));
-  })();
+  const visibleSelected = visibleSelectionText(start, end, text);
 
   // Выделен сам токен (в т.ч. в режиме значений) → снять токенизацию в панели.
   // В режиме «токены» visibleSelected = ⟦имя⟧ — в displayValue не годится.
@@ -727,6 +733,18 @@ function onComposerSelect(): void {
     finishOccurrences();
     return;
   }
+  openSelectionForRename({ start, end, text, known, other });
+}
+
+/** Плашка имени и серия вхождений для выделенного фрагмента. */
+function openSelectionForRename(args: {
+  start: number;
+  end: number;
+  text: string;
+  known: { name: string } | null | undefined;
+  other: boolean;
+}): void {
+  const { start, end, text, known, other } = args;
   selectionRange.value = { start, end, text };
   if (other) {
     // «Другой»: карточка нового токена для этого же фрагмента.
@@ -956,7 +974,7 @@ const {
   noteSessionToken,
   describeError: (failure) =>
     failure instanceof TokenError
-      ? describeTokenError(failure.code)
+      ? tokenErrorText(failure.code, t)
       : t("tokens.error.save_failed"),
   t: (key, params) => t(key as Parameters<typeof t>[0], params),
   notice,
@@ -1209,6 +1227,19 @@ let composerWidth = 0;
 /** Переход в справочник из панели защищённого режима. */
 const emit = defineEmits<{ (e: "open-tokens"): void; (e: "open-about"): void }>();
 
+const composerGeom = useComposer({
+  buttonsKey: () =>
+    composerButtonsSignature({
+      dictation: dictationAvailable.value,
+      quick: quickReplies.value.length > 0,
+      sending: busy.value,
+      tall: composerTall.value,
+      collapsible: composerCollapsible.value,
+    }),
+});
+/** Поле ввода тянет за ручку высоты само — отдаём ему геометрию компонента. */
+provideChatComposerGeom(composerGeom);
+
 const {
   el: composerEl,
   boxEl: composerBoxEl,
@@ -1223,16 +1254,7 @@ const {
   layout: composerLayout,
   autoGrow,
   syncMarksScroll,
-} = useComposer({
-  buttonsKey: () =>
-    composerButtonsSignature({
-      dictation: dictationAvailable.value,
-      quick: quickReplies.value.length > 0,
-      sending: busy.value,
-      tall: composerTall.value,
-      collapsible: composerCollapsible.value,
-    }),
-});
+} = composerGeom;
 
 // --- Щит ПД: разовая проверка, панель имени, nav, модалка send ---
 const {
@@ -1281,7 +1303,7 @@ const {
     } catch (failure) {
       error.value =
         failure instanceof TokenError
-          ? describeTokenError(failure.code)
+          ? tokenErrorText(failure.code, t)
           : t("tokens.error.save_failed");
       return null;
     }
@@ -1303,7 +1325,7 @@ const {
     } catch (failure) {
       // Справочник не записался — текст не трогаем, иначе значение пропадёт.
       error.value = failure instanceof TokenError
-        ? describeTokenError(failure.code)
+        ? tokenErrorText(failure.code, t)
         : t("tokens.error.save_failed");
       return null;
     }
@@ -2445,7 +2467,7 @@ const {
   sessionEntryByName,
   bindEntryToSession,
   describeError: (e) =>
-    e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed"),
+    e instanceof TokenError ? tokenErrorText(e.code, t) : t("tokens.error.save_failed"),
   commitDialogName,
   openChatMark,
   chatPick,
@@ -2840,24 +2862,11 @@ watch([displayValues, composerTall, composerCollapsed], () => {
   if (fieldPick.value) void placeFieldPick();
 }, { flush: "post" });
 
-/** Выставить ручную высоту поля и запомнить её: авто-рост её не перебьёт. */
-const {
-  onGripDown: onComposerGripDown,
-  resetHeight: resetComposerHeight,
-  collapse: collapseComposer,
-} = useComposerHeight({
-  el: composerEl,
-  manualHeight: composerManualHeight,
-  collapsed: composerCollapsed,
-  compact,
-  autoGrow,
-  onCollapse: () => {
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
-  },
-  min: COMPOSER_MANUAL_MIN,
-  max: COMPOSER_MANUAL_MAX,
-});
+/** «Свернуть» поле: облачко подсказки над ним больше не нужно. */
+function onComposerCollapse(): void {
+  fieldPick.value = null;
+  fieldPickAnchor.value = null;
+}
 
 /** Кнопка «Очистить» сверху левой колонки: только когда поле выросло до трёх строк. */
 function clearComposer(): void {
@@ -4013,6 +4022,77 @@ function filesOf(message: Message): MessageAttachment[] {
   return (message.attachments ?? []).filter((item) => item.kind === "file");
 }
 
+/**
+ * Состояние композера для будущего `<ChatComposer>`.
+ *
+ * Пока ChatView владеет всем сама, но отдаёт это дерево подкомпонентам через
+ * provider: Ф2 выносит разметку и логику композера без переписывания ref-ов.
+ * Ни один член здесь не создаётся заново — все ссылки на существующее
+ * состояние, поведение не меняется.
+ */
+provideChatState({
+  // контекст сессии и токенов
+  activeSession,
+  agentId,
+  agents,
+  isTokenSession,
+  busy,
+  // поле и черновик
+  draft,
+  composerField,
+  composerFieldRef,
+  composerPanelRef,
+  composerPlaceholder,
+  composerDisabled,
+  composerLayout,
+  composerTall,
+  composerCollapsible,
+  highlightParts,
+  marksScroll,
+  marksGutter,
+  compact,
+  // диктовка, агент, быстрые ответы, контекст
+  dictationAvailable,
+  dictationListening,
+  agentMenuOpen,
+  quickReplies,
+  quickOpen,
+  contextPickerOpen,
+  contextChips,
+  canSend,
+  // выделение и подсказки поля
+  fieldPick,
+  fieldPickEl,
+  fieldPickAnchor,
+  fieldSpellings,
+  applyFieldPick,
+  applyFieldSpelling,
+  closeFieldPick,
+  otherFieldPick,
+  // действия
+  guardBlur,
+  clearComposer,
+  pickImages,
+  openContextPicker,
+  toggleAgentMenu,
+  chooseAgent,
+  onComposerCollapse,
+  onDictateToggle,
+  toggleQuick,
+  stop,
+  send,
+  onComposerInput,
+  onComposerKey,
+  onComposerPointerDown,
+  onComposerSelect,
+  onComposerPointerUp,
+  onComposerRelease,
+  onComposerSelectSoon,
+  onPaste,
+  onComposerScroll,
+  t,
+});
+
 </script>
 
 <template>
@@ -4584,136 +4664,7 @@ function filesOf(message: Message): MessageAttachment[] {
           multiple
           @change="onFilesPicked"
         />
-          <ComposerPanel
-            ref="composerPanelRef"
-            :token-mode="isTokenSession(activeSession)"
-            :layout="composerLayout"
-            :recording="dictationListening"
-            :tall="composerTall"
-            :collapsible="composerCollapsible"
-            :disabled="composerDisabled"
-            :context-open="contextPickerOpen"
-            :context-count="contextChips.length"
-            :agent-open="agentMenuOpen"
-            :agents="agents"
-            :active-agent-id="activeSession?.agentId || agentId"
-            :dictation-available="dictationAvailable"
-            :dictation-listening="dictationListening"
-            :quick-count="quickReplies.length"
-            :quick-open="quickOpen"
-            :busy="busy"
-            :can-send="canSend"
-            @clear="guardBlur(); clearComposer()"
-            @attach="guardBlur(); pickImages()"
-            @context="guardBlur(); openContextPicker()"
-            @agent-toggle="guardBlur(); toggleAgentMenu()"
-            @agent-choose="chooseAgent"
-            @collapse="guardBlur(); collapseComposer()"
-            @dictate="guardBlur(); onDictateToggle()"
-            @quick="guardBlur(); toggleQuick()"
-            @stop="stop"
-            @send="send"
-            @grip-down="onComposerGripDown"
-            @grip-reset="resetComposerHeight"
-          >
-            <ComposerField
-              ref="composerFieldRef"
-              v-model="composerField"
-              :disabled="composerDisabled"
-              :placeholder="composerPlaceholder"
-              :token-mode="isTokenSession(activeSession)"
-              :parts="highlightParts"
-              :scroll="marksScroll"
-              :gutter="marksGutter"
-              @input="onComposerInput"
-              @keydown="onComposerKey"
-              @pointerdown="onComposerPointerDown"
-              @select="onComposerSelect"
-              @pointerup="onComposerPointerUp"
-              @keyup="onComposerRelease"
-              @mouseup="onComposerRelease"
-              @focus="onComposerSelectSoon"
-              @paste="onPaste"
-              @scroll="onComposerScroll"
-            />
-            <template #popover>
-            <div
-              v-if="fieldPick && !compact"
-              ref="fieldPickEl"
-              class="chat-panel__pick"
-              :class="{ 'is-placed': fieldPickAnchor, 'is-below': fieldPickAnchor?.below }"
-              :style="
-                fieldPickAnchor
-                  ? { left: `${fieldPickAnchor.left}px`, top: `${fieldPickAnchor.top}px` }
-                  : undefined
-              "
-              role="group"
-              :aria-label="t('chat.tokens.selection')"
-            >
-              <div class="chat-panel__pick-col">
-                <div class="chat-panel__pick-head">
-                  <button
-                    v-if="!fieldPick.tokenized"
-                    type="button"
-                    class="chat-panel__pick-bubble is-token"
-                    :title="fieldPick.text"
-                    v-tip="t('chat.tokens.replaceSelection')"
-                    :aria-label="t('chat.tokens.replaceSelection')"
-                    @click="guardBlur(); applyFieldPick('token')"
-                  >
-                    ⟦{{ fieldPick.name }}⟧
-                  </button>
-                  <span v-else class="chat-panel__pick-bubble is-token">⟦{{ fieldPick.name }}⟧</span>
-                  <button
-                    v-if="!fieldPick.tokenized"
-                    type="button"
-                    class="chat-panel__pick-close"
-                    v-tip="t('chat.privacy.ignore')"
-                    :aria-label="t('chat.privacy.ignore')"
-                    @click="guardBlur(); closeFieldPick()"
-                  >
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                  <button
-                    v-else
-                    type="button"
-                    class="chat-panel__pick-close"
-                    v-tip="t('chat.tokens.untokenize')"
-                    :aria-label="t('chat.tokens.untokenize')"
-                    @click="guardBlur(); closeFieldPick()"
-                  >
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                </div>
-                <button
-                  v-if="!fieldPick.tokenized"
-                  type="button"
-                  class="chat-panel__pick-bubble is-other"
-                  v-tip="t('chat.tokens.other')"
-                  :aria-label="t('chat.tokens.other')"
-                  @click="guardBlur(); otherFieldPick()"
-                >
-                  {{ t("chat.tokens.other") }}
-                </button>
-                <span v-if="fieldPick.tokenized && fieldSpellings.length > 0" class="chat-panel__pick-list">
-                  <button
-                    v-for="spelling in fieldSpellings"
-                    :key="spelling"
-                    type="button"
-                    class="chat-panel__pick-bubble"
-                    @click="guardBlur(); applyFieldSpelling(spelling)"
-                  >
-                    {{ spelling }}
-                  </button>
-                </span>
-              </div>
-            </div>
-            </template>
-          </ComposerPanel>
+          <ChatComposer />
         <div v-if="pendingTokenSend" class="chat-panel__token-confirm" role="alert">
           <p class="chat-panel__token-confirm-text">
             {{ offerSpans.length > 0 ? t("chat.tokens.confirmSendOpen") : t("chat.tokens.confirmSend") }}
