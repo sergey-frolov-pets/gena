@@ -62,6 +62,7 @@ import { composerHitAtCaret } from "@/domain/privacy/session-findings";
 import { useViewport } from "@/ui/composables/useViewport";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import { provideChatState } from "@/ui/composables/useChatState";
+import type { ChatComposerState } from "@/ui/components/chatComposerState";
 import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
@@ -4038,7 +4039,6 @@ provideChatState({
   isTokenSession,
   busy,
   // поле и черновик
-  draft,
   composerField,
   composerFieldRef,
   composerPanelRef,
@@ -4091,7 +4091,7 @@ provideChatState({
   onPaste,
   onComposerScroll,
   t,
-});
+} satisfies ChatComposerState);
 
 </script>
 

@@ -14,18 +14,25 @@ import type { useComposer } from "@/ui/composables/useComposer";
  */
 export type ComposerGeom = ReturnType<typeof useComposer>;
 
-let composerGeomKey: InjectionKey<unknown> | null = null;
+/**
+ * Ключ — на уровне модуля, а не лениво при первом `provide`.
+ *
+ * Ленивый ключ ломался на горячей замене: `provide` клал значение под старый
+ * `Symbol`, модуль пересоздавался с `null`, и `inject` в дочернем компоненте
+ * получал `null` при живом провайдере — экран падал с «нет провайдера».
+ * Константа модуля живёт столько же, сколько провайдер и потребитель.
+ */
+const chatComposerGeomKey = Symbol("chatComposerGeom") as InjectionKey<ComposerGeom>;
 
 export function provideChatComposerGeom(geom: ComposerGeom): ComposerGeom {
-  const key = (composerGeomKey ??= Symbol("chatComposerGeom") as InjectionKey<unknown>);
-  provide(key, geom);
+  provide(chatComposerGeomKey, geom);
   return geom;
 }
 
 export function useChatComposerGeom(): ComposerGeom {
-  const geom = composerGeomKey ? inject(composerGeomKey, null) : null;
+  const geom = inject(chatComposerGeomKey, null);
   if (!geom) {
     throw new Error("useChatComposerGeom(): нет провайдера — вызывать внутри ChatView");
   }
-  return geom as ComposerGeom;
+  return geom;
 }
