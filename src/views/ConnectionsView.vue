@@ -60,7 +60,7 @@ import {
   serializeServersYaml,
   serversFileFrom,
 } from "@/lib/server-settings-file";
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import { notifyAnswer, type PermissionState } from "@/lib/notifications";
 import {
   fetchPushStatus,

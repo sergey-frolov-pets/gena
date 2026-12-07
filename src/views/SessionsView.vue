@@ -29,7 +29,7 @@ import {
 } from "@/storage/db";
 import { clearAll, clearExcept, clearSelected } from "@/storage/cleanup";
 import { measureStorage, type StorageSizes } from "@/storage/sizes";
-import { formatSize } from "@/lib/sizes";
+import { formatSize } from "@/shared/sizes";
 import { useLocale } from "@/i18n";
 import { useAgentFilter } from "@/composables/useAgentFilter";
 import { sortSessions } from "@/lib/session-list";

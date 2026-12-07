@@ -38,7 +38,7 @@ import {
   setSessionPrivacyIgnoredForms,
   ackTokenSend,
 } from "@/lib/store";
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import { shouldOpenLastSession } from "@/lib/session-open";
 import { draftProjectId } from "@/lib/draft-session";
 import { collectTags } from "@/lib/session-tags";
@@ -140,7 +140,7 @@ import {
 } from "@/lib/media";
 import { planResume, type PendingTurn } from "@/domain/turn/resume";
 import type { RestoredQueue } from "@/lib/queue";
-import { formatClock, formatDuration } from "@/lib/time";
+import { formatClock, formatDuration } from "@/shared/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
 import { createTurnRunner } from "@/application/turn-runner";
 import { createPendingTurns } from "@/application/pending-turns";

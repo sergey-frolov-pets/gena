@@ -5,7 +5,7 @@
  * поэтому отдельный модуль без зависимостей от транспорта.
  */
 
-import { newId } from "./id";
+import { newId } from "@/shared/id";
 
 export const DEVICE_KEY = "gena.device.v1";
 

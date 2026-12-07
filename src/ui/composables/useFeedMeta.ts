@@ -9,7 +9,7 @@ import {
   collectTurnThoughts,
   thoughtText,
 } from "@/domain/message-steps";
-import { answerElapsed, formatClock, formatDuration, type DurationUnits } from "@/lib/time";
+import { answerElapsed, formatClock, formatDuration, type DurationUnits } from "@/shared/time";
 import type { TranslateFn } from "@/i18n/types";
 import type { Agent, Message, Session } from "@/storage/types";
 

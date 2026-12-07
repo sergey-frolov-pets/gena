@@ -8,7 +8,7 @@
  */
 
 import { ref } from "vue";
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import { clientFor, GenaServerError } from "@/lib/gena-server";
 import { projectByRemoteId, syncProjectToServer } from "@/lib/projects";
 import {

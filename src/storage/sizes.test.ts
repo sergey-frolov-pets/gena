@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aggregateSizes } from "./sizes";
-import { recordBytes } from "@/lib/sizes";
+import { recordBytes } from "@/shared/sizes";
 import type { Agent, Message, Session } from "./types";
 
 function makeAgent(id: string): Agent {

@@ -26,10 +26,10 @@
  * соединениям сессии, поэтому после закрытия приложения ответ можно подобрать.
  */
 
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import type { PicoConfig } from "@/storage/types";
 import { parseIncomingAttachments } from "@/lib/media";
-import { isTurnNotice } from "@/lib/notices";
+import { isTurnNotice } from "@/shared/notices";
 import { PICO_CAPABILITIES } from "./capabilities";
 import { AgentClientError } from "./client-error";
 import { idleTurn, stepTurn, type TurnState } from "@/domain/turn/machine";

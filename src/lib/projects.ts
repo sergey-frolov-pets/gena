@@ -7,7 +7,7 @@
  * осмысленным и на другом устройстве.
  */
 
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import { clientFor, GenaServerError, type ServerProject } from "@/lib/gena-server";
 import {
   deleteArtifactsByProject,

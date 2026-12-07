@@ -32,7 +32,7 @@ import { clearSnapshot } from "@/storage/snapshot";
 import { replaceValues, restoreValues } from "@/lib/tokens/registry";
 import { expandDialogAliases, upsertAlias } from "@/domain/token/dialog-alias";
 import { normalizeTags } from "@/lib/session-tags";
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import { scheduleServerSync, deleteServerSession } from "@/lib/server-sessions";
 import { syncProjectSessionIds } from "@/lib/projects";
 

@@ -30,7 +30,7 @@ import { valuesToTokens, type SubstitutionResult } from "@/domain/token/substitu
 import { withDeclensions } from "./morph/service";
 import type { TransferEntry } from "./transfer";
 import { planMerge, type MergeConflict, type MergePolicy } from "./merge";
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 
 /**
  * Запись справочника с открытым значением.

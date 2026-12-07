@@ -6,7 +6,7 @@
  * число подстановок и длина ушедшего текста. Ни текста, ни значений справочника.
  */
 
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import { getDb } from "@/storage/db";
 import type { AuditEntry, PrivacyMode } from "@/storage/types";
 

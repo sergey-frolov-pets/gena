@@ -7,7 +7,7 @@
  */
 
 import { listAgents, listAllMessages, listSessions } from "./db";
-import { recordBytes } from "@/lib/sizes";
+import { recordBytes } from "@/shared/sizes";
 import type { Agent, Message, Session } from "./types";
 
 export interface SessionSize {
