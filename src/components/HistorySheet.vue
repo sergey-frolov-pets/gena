@@ -13,7 +13,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAgentFilter } from "@/composables/useAgentFilter";
 import { projectColors } from "@/lib/project-color";
-import { shortProjectName } from "@/lib/project-label";
+import { shortProjectName } from "@/domain/project-label";
 import { visibleSessions } from "@/lib/session-list";
 import { collectTags } from "@/lib/session-tags";
 import { agentRequiresTokens, type PrivacyAwareAgent } from "@/lib/tokens/agent-lock";

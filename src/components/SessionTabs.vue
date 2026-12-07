@@ -9,7 +9,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
 import { projectColors } from "@/lib/project-color";
-import { projectInitials, shortProjectName } from "@/lib/project-label";
+import { projectInitials, shortProjectName } from "@/domain/project-label";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{

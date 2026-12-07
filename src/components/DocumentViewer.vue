@@ -10,7 +10,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import { saveBlob } from "@/lib/media";
-import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
+import { toCsv, toTsv, xlsxBlob } from "@/domain/table-file";
 import type { ViewerLabels } from "@/lib/text-viewer";
 
 const props = defineProps<{

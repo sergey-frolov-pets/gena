@@ -11,7 +11,7 @@
  */
 import { ref, watch, type Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
-import { type QueueSource, type RestoredQueue } from "@/lib/queue";
+import { type QueueSource, type RestoredQueue } from "@/domain/queue";
 import { listQueued, replaceQueued } from "@/storage/queue";
 import { createQueueStore } from "@/application/queue-store";
 import type { Session } from "@/storage/types";

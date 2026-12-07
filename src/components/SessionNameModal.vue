@@ -9,8 +9,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
-import { isPhantomTap } from "@/lib/press-guard";
-import { canRenameSession, normalizeSessionName } from "@/lib/session-name";
+import { isPhantomTap } from "@/shared/press-guard";
+import { canRenameSession, normalizeSessionName } from "@/domain/session-name";
 
 const props = defineProps<{
   open: boolean;

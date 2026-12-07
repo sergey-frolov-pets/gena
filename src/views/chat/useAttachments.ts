@@ -18,8 +18,8 @@ import {
   documentKindOf,
   prepareDocument,
   type PreparedDocument,
-} from "@/lib/documents";
-import { ImageError, prepareImage, type PreparedImage } from "@/lib/images";
+} from "@/domain/documents";
+import { ImageError, prepareImage, type PreparedImage } from "@/domain/images";
 import {
   downloadMediaFile,
   fetchMediaBlob,

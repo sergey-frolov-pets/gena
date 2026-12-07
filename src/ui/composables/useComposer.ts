@@ -1,12 +1,12 @@
 import { computed, nextTick, ref } from "vue";
-import { composerFieldHeight } from "@/lib/composer";
+import { composerFieldHeight } from "@/domain/composer";
 import {
   COMPOSER_LAYOUTS,
   COMPOSER_SIDE_GAPS,
   layoutForLines,
   resolveComposerLayout,
   type ComposerLayout,
-} from "@/lib/composerLayout";
+} from "@/domain/composerLayout";
 
 /** Границы ручного растяжения: одна строка и примерно 14 строк. */
 export const COMPOSER_MANUAL_MIN = 38;

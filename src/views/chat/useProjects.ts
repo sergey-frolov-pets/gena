@@ -29,7 +29,7 @@ import {
   updateProject,
 } from "@/lib/projects";
 import { emptyContextLabel } from "@/lib/empty-project";
-import { shouldStartDraft } from "@/lib/draft-session";
+import { shouldStartDraft } from "@/domain/draft-session";
 import { deleteServerSessionsRemote } from "@/lib/server-sessions";
 import {
   backlogConflicts,

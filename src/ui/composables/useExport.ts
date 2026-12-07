@@ -1,5 +1,5 @@
 import { getCurrentScope, nextTick, onScopeDispose, ref, watch } from "vue";
-import { clampShiftX } from "@/lib/popover-clamp";
+import { clampShiftX } from "@/shared/popover-clamp";
 import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session-export";
 import type { Message, Session } from "@/storage/types";
 

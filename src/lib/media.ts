@@ -19,7 +19,7 @@
  */
 
 import type { MessageAttachment } from "@/storage/types";
-import { makeThumb } from "./images";
+import { makeThumb } from "@/domain/images";
 
 export interface IncomingAttachment {
   /** Путь на сервере (`/pico/media/<ref>`). */

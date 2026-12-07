@@ -34,8 +34,8 @@ import { putAgent, putSession } from "./storage/db";
 import { readSnapshot, writeSnapshot } from "./storage/snapshot";
 import { describeStorageFailure, storageError, storageNotice } from "./lib/storage-state";
 import { useTheme } from "./lib/theme";
-import { watchForUpdate } from "./lib/version-update";
-import { isBundleStale } from "./lib/bundle-version";
+import { watchForUpdate } from "./shared/version-update";
+import { isBundleStale } from "./shared/bundle-version";
 import { useLocale } from "./i18n";
 import { reportAppVisit, reportPage } from "./analytics/usage";
 

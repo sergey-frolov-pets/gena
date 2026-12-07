@@ -6,7 +6,7 @@
  */
 import { onBeforeUnmount, ref, watch } from "vue";
 
-import { isPhantomTap } from "@/lib/press-guard";
+import { isPhantomTap } from "@/shared/press-guard";
 
 const props = defineProps<{
   open: boolean;

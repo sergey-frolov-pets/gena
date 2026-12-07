@@ -38,8 +38,8 @@ import {
   writeModelPrices,
   writeSnapshot,
   type AccountSnapshot,
-} from "@/lib/provider-account";
-import { connectableProviders, providerByBaseUrl } from "@/lib/providers";
+} from "@/domain/provider-account";
+import { connectableProviders, providerByBaseUrl } from "@/domain/providers";
 import { protocolForm } from "@/domain/protocol";
 import { resolvePrivacyMode } from "@/domain/privacy/mode";
 import {

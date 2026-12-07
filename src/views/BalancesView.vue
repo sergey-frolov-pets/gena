@@ -17,7 +17,7 @@ import {
   writeModelPrices,
   writeSnapshot,
   type AccountSnapshot,
-} from "@/lib/provider-account";
+} from "@/domain/provider-account";
 import { capabilitiesOfProtocol, modelSourceOf } from "@/domain/protocol";
 import { reportSiteClick } from "@/analytics/usage";
 

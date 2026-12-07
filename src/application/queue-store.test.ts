@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueueStore } from "./queue-store";
-import type { PreparedDocument } from "@/lib/documents";
+import type { PreparedDocument } from "@/domain/documents";
 
 interface Item {
   id: string;

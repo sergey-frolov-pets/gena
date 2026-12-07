@@ -28,11 +28,11 @@ const fetchMediaBlob = vi.fn(async () => "blob:full");
 const fetchMediaText = vi.fn(async () => "# заголовок");
 const getCachedMedia = vi.fn(() => "");
 
-vi.mock("@/lib/images", () => ({
+vi.mock("@/domain/images", () => ({
   ImageError: imageError,
   prepareImage: (file: File) => prepareImage(file),
 }));
-vi.mock("@/lib/documents", () => ({
+vi.mock("@/domain/documents", () => ({
   DocumentError: documentError,
   documentKindOf: (file: File) => (file.name.endsWith(".md") ? "md" : null),
   prepareDocument: (file: File) => prepareDocument(file),

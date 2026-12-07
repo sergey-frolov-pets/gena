@@ -39,10 +39,10 @@ import {
   ackTokenSend,
 } from "@/lib/store";
 import { newId } from "@/shared/id";
-import { shouldOpenLastSession } from "@/lib/session-open";
-import { draftProjectId } from "@/lib/draft-session";
+import { shouldOpenLastSession } from "@/domain/session-open";
+import { draftProjectId } from "@/domain/draft-session";
 import { collectTags } from "@/lib/session-tags";
-import { composerButtonsSignature } from "@/lib/composerLayout";
+import { composerButtonsSignature } from "@/domain/composerLayout";
 import {
   COMPOSER_MANUAL_MAX,
   COMPOSER_MANUAL_MIN,
@@ -101,7 +101,7 @@ import { cancelAgentTurn } from "@/lib/agent-client";
 import { describeError } from "@/lib/errors";
 import { markdownLabels, mdHtml } from "@/lib/chat-markdown";
 import type { Project } from "@/storage/types";
-import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
+import { toCsv, toTsv, xlsxBlob } from "@/domain/table-file";
 import { hasOpenSlot } from "@/lib/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
 import { getProject, listMessages, listProjects, listServers, putSession } from "@/storage/db";
@@ -139,7 +139,7 @@ import {
   fileAttachmentFromIncoming,
 } from "@/lib/media";
 import { planResume, type PendingTurn } from "@/domain/turn/resume";
-import type { RestoredQueue } from "@/lib/queue";
+import type { RestoredQueue } from "@/domain/queue";
 import { formatClock, formatDuration } from "@/shared/time";
 import { capabilitiesOf } from "@/infrastructure/transports";
 import { createTurnRunner } from "@/application/turn-runner";
