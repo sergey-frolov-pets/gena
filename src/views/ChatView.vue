@@ -43,16 +43,12 @@ import { shouldOpenLastSession } from "@/domain/session-open";
 import { draftProjectId } from "@/domain/draft-session";
 import { collectTags } from "@/lib/session/session-tags";
 import { composerButtonsSignature } from "@/domain/composerLayout";
-import {
-  COMPOSER_MANUAL_MAX,
-  COMPOSER_MANUAL_MIN,
-  useComposer,
-} from "@/ui/composables/useComposer";
+import { useComposer } from "@/ui/composables/useComposer";
+import { provideChatComposerGeom } from "@/ui/composables/chatComposerGeom";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
-import { useComposerHeight } from "@/ui/composables/useComposerHeight";
 import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
 import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFeedSelection } from "@/ui/composables/useFeedSelection";
@@ -1195,6 +1191,19 @@ let composerWidth = 0;
 /** Переход в справочник из панели защищённого режима. */
 const emit = defineEmits<{ (e: "open-tokens"): void; (e: "open-about"): void }>();
 
+const composerGeom = useComposer({
+  buttonsKey: () =>
+    composerButtonsSignature({
+      dictation: dictationAvailable.value,
+      quick: quickReplies.value.length > 0,
+      sending: busy.value,
+      tall: composerTall.value,
+      collapsible: composerCollapsible.value,
+    }),
+});
+/** Поле ввода тянет за ручку высоты само — отдаём ему геометрию компонента. */
+provideChatComposerGeom(composerGeom);
+
 const {
   el: composerEl,
   boxEl: composerBoxEl,
@@ -1209,16 +1218,7 @@ const {
   layout: composerLayout,
   autoGrow,
   syncMarksScroll,
-} = useComposer({
-  buttonsKey: () =>
-    composerButtonsSignature({
-      dictation: dictationAvailable.value,
-      quick: quickReplies.value.length > 0,
-      sending: busy.value,
-      tall: composerTall.value,
-      collapsible: composerCollapsible.value,
-    }),
-});
+} = composerGeom;
 
 // --- Щит ПД: разовая проверка, панель имени, nav, модалка send ---
 const {
@@ -2826,24 +2826,11 @@ watch([displayValues, composerTall, composerCollapsed], () => {
   if (fieldPick.value) void placeFieldPick();
 }, { flush: "post" });
 
-/** Выставить ручную высоту поля и запомнить её: авто-рост её не перебьёт. */
-const {
-  onGripDown: onComposerGripDown,
-  resetHeight: resetComposerHeight,
-  collapse: collapseComposer,
-} = useComposerHeight({
-  el: composerEl,
-  manualHeight: composerManualHeight,
-  collapsed: composerCollapsed,
-  compact,
-  autoGrow,
-  onCollapse: () => {
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
-  },
-  min: COMPOSER_MANUAL_MIN,
-  max: COMPOSER_MANUAL_MAX,
-});
+/** «Свернуть» поле: облачко подсказки над ним больше не нужно. */
+function onComposerCollapse(): void {
+  fieldPick.value = null;
+  fieldPickAnchor.value = null;
+}
 
 /** Кнопка «Очистить» сверху левой колонки: только когда поле выросло до трёх строк. */
 function clearComposer(): void {
@@ -4053,13 +4040,11 @@ provideChatState({
   openContextPicker,
   toggleAgentMenu,
   chooseAgent,
-  collapseComposer,
+  onComposerCollapse,
   onDictateToggle,
   toggleQuick,
   stop,
   send,
-  onComposerGripDown,
-  resetComposerHeight,
   onComposerInput,
   onComposerKey,
   onComposerPointerDown,

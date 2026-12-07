@@ -56,13 +56,11 @@ export interface ChatComposerState {
   openContextPicker: () => void;
   toggleAgentMenu: () => void;
   chooseAgent: (id: string) => void;
-  collapseComposer: () => void;
+  onComposerCollapse: () => void;
   onDictateToggle: () => void;
   toggleQuick: () => void;
   stop: () => void;
   send: () => void;
-  onComposerGripDown: (event: PointerEvent) => void;
-  resetComposerHeight: () => void;
   onComposerInput: () => void;
   onComposerKey: (event: KeyboardEvent) => void;
   onComposerPointerDown: (event: PointerEvent) => void;

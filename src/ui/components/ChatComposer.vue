@@ -9,6 +9,12 @@
 import ComposerField from "@/ui/components/ComposerField.vue";
 import ComposerPanel from "@/ui/components/ComposerPanel.vue";
 import { useChatState } from "@/ui/composables/useChatState";
+import { useChatComposerGeom } from "@/ui/composables/chatComposerGeom";
+import {
+  COMPOSER_MANUAL_MAX,
+  COMPOSER_MANUAL_MIN,
+} from "@/ui/composables/useComposer";
+import { useComposerHeight } from "@/ui/composables/useComposerHeight";
 import type { ChatComposerState } from "@/ui/components/chatComposerState";
 
 const {
@@ -51,13 +57,11 @@ const {
   openContextPicker,
   toggleAgentMenu,
   chooseAgent,
-  collapseComposer,
+  onComposerCollapse,
   onDictateToggle,
   toggleQuick,
   stop,
   send,
-  onComposerGripDown,
-  resetComposerHeight,
   onComposerInput,
   onComposerKey,
   onComposerPointerDown,
@@ -69,6 +73,25 @@ const {
   onComposerScroll,
   t,
 } = useChatState<ChatComposerState>();
+
+/** Геометрию поля держит ChatView: берём её, а не создаём второй экземпляр. */
+const geom = useChatComposerGeom();
+
+/** Ручка высоты, двойной клик и «свернуть» — там, где стоит само поле. */
+const {
+  onGripDown,
+  resetHeight,
+  collapse,
+} = useComposerHeight({
+  el: geom.el,
+  manualHeight: geom.manualHeight,
+  collapsed: geom.collapsed,
+  compact,
+  autoGrow: geom.autoGrow,
+  onCollapse: onComposerCollapse,
+  min: COMPOSER_MANUAL_MIN,
+  max: COMPOSER_MANUAL_MAX,
+});
 </script>
 
 <template>
@@ -96,13 +119,13 @@ const {
             @context="guardBlur(); openContextPicker()"
             @agent-toggle="guardBlur(); toggleAgentMenu()"
             @agent-choose="chooseAgent"
-            @collapse="guardBlur(); collapseComposer()"
+            @collapse="guardBlur(); collapse()"
             @dictate="guardBlur(); onDictateToggle()"
             @quick="guardBlur(); toggleQuick()"
             @stop="stop"
             @send="send"
-            @grip-down="onComposerGripDown"
-            @grip-reset="resetComposerHeight"
+            @grip-down="onGripDown"
+            @grip-reset="resetHeight"
           >
             <ComposerField
               ref="composerFieldRef"
