@@ -11,6 +11,7 @@
  * несколько строк и удалить / перенести в диалог / в общую коллекцию.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { tokenErrorText } from "@/domain/tokens/errorText";
 import { useLocale } from "@/i18n";
 import { formatToken } from "@/domain/token/format";
 import { setSelectedIds, toggleSelectedId, tokenMoveInput } from "@/lib/tokens/bulk";
@@ -163,20 +164,6 @@ const pendingRemoveName = computed(() => {
   return tokenEntries.value.find((entry) => entry.id === ids[0])?.name ?? "";
 });
 
-const ERROR_KEYS: Record<string, string> = {
-  name_required: "tokens.error.name_required",
-  name_invalid: "tokens.error.name_invalid",
-  name_duplicate: "tokens.error.name_duplicate",
-  value_required: "tokens.error.value_required",
-  save_failed: "tokens.error.save_failed",
-  insecure_context: "tokens.error.insecure_context",
-};
-
-function describeTokenError(code: string): string {
-  const key = ERROR_KEYS[code];
-  return key ? t(key as Parameters<typeof t>[0]) : t("tokens.error.save_failed");
-}
-
 function setSheetTab(tab: SheetTab): void {
   if (sheetTab.value === tab) return;
   sheetTab.value = tab;
@@ -250,7 +237,7 @@ async function save(): Promise<void> {
     notice.value = t("tokens.saved");
     cancelEdit();
   } catch (e) {
-    error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
+    error.value = e instanceof TokenError ? tokenErrorText(e.code, t) : t("tokens.error.save_failed");
   }
 }
 
@@ -375,7 +362,7 @@ async function moveSelected(target: Parameters<typeof tokenMoveInput>[1]): Promi
     clearSelection();
     notice.value = t("tokens.sheet.moved", { count: entries.length });
   } catch (e) {
-    error.value = e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed");
+    error.value = e instanceof TokenError ? tokenErrorText(e.code, t) : t("tokens.error.save_failed");
   }
 }
 

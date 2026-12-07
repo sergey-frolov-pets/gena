@@ -70,6 +70,7 @@ import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ChatComposer from "@/ui/components/ChatComposer.vue";
+import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
@@ -417,21 +418,6 @@ async function onTokensRemovedFromSheet(removed: TokenEntry[]): Promise<void> {
 }
 
 /* ── Подтверждение отправки и действия с выделением ───────────────────── */
-
-/** Коды ошибок справочника → ключи текстов. */
-const TOKEN_ERROR_KEYS: Record<string, string> = {
-  name_required: "tokens.error.name_required",
-  name_invalid: "tokens.error.name_invalid",
-  name_duplicate: "tokens.error.name_duplicate",
-  value_required: "tokens.error.value_required",
-  save_failed: "tokens.error.save_failed",
-  insecure_context: "tokens.error.insecure_context",
-};
-
-function describeTokenError(code: string): string {
-  const key = TOKEN_ERROR_KEYS[code];
-  return key ? t(key as Parameters<typeof t>[0]) : t("tokens.error.save_failed");
-}
 
 /** Первая отправка в токеновом диалоге ждёт подтверждения. */
 const pendingTokenSend = ref(false);
@@ -956,7 +942,7 @@ const {
   noteSessionToken,
   describeError: (failure) =>
     failure instanceof TokenError
-      ? describeTokenError(failure.code)
+      ? tokenErrorText(failure.code, t)
       : t("tokens.error.save_failed"),
   t: (key, params) => t(key as Parameters<typeof t>[0], params),
   notice,
@@ -1281,7 +1267,7 @@ const {
     } catch (failure) {
       error.value =
         failure instanceof TokenError
-          ? describeTokenError(failure.code)
+          ? tokenErrorText(failure.code, t)
           : t("tokens.error.save_failed");
       return null;
     }
@@ -1303,7 +1289,7 @@ const {
     } catch (failure) {
       // Справочник не записался — текст не трогаем, иначе значение пропадёт.
       error.value = failure instanceof TokenError
-        ? describeTokenError(failure.code)
+        ? tokenErrorText(failure.code, t)
         : t("tokens.error.save_failed");
       return null;
     }
@@ -2445,7 +2431,7 @@ const {
   sessionEntryByName,
   bindEntryToSession,
   describeError: (e) =>
-    e instanceof TokenError ? describeTokenError(e.code) : t("tokens.error.save_failed"),
+    e instanceof TokenError ? tokenErrorText(e.code, t) : t("tokens.error.save_failed"),
   commitDialogName,
   openChatMark,
   chatPick,
