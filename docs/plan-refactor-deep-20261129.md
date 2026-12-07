@@ -595,6 +595,7 @@ git status --short
 - попутно убран дубль `UsageRecord` (`84b7227`).
 
 Следующий шаг: этап 2 — `capabilities.ts` (768 строк) → `domain/protocol.ts` + провайдеры в `infrastructure/ai/`.
+(Этап 2 и последующие уже выполнены — актуальный статус в разделе «Сверка с main 0.2.246» ниже.)
 
 ### Продуктовый поток «проекты» — П1–П6 (29.11.2026, выполнено)
 
@@ -617,3 +618,60 @@ git status --short
 раскрывается вверх (`is-up`) — лист истории сам является скролл-контейнером; перенос делает
 `addSessionToProject` → `removeSessionFromProject` (сначала привязка, потом снятие старой).
 
+
+
+---
+
+## Сверка с main 0.2.246 (07.12.2026)
+
+_План отстал от кода: блоки «выполнено» ниже этапа 1 писались по ветке 0.2.158. Здесь — реальный
+статус по `main` (`93e8ed1`, версия 0.2.246). Все цифры сняты с `main`, не с рабочего дерева._
+
+### Статус этапов
+
+| Этап | Статус | Факт в коде (main) |
+|---|---|---|
+| 0 Baseline | ✅ | тег `refactor-baseline-20261129`, `docs/refactor-baseline.md` |
+| 0.5 Уборка мусора | ✅ | `git ls-tree -r main \| grep 'bak-review\|\.new$'` — пусто |
+| 1 domain + shared | ⚠️ частично | `src/domain/` есть (agent, message, session, protocol, turn, privacy, token, token-record, audit); **`src/shared/` нет**; корень `src/lib` = **113** `.ts` (цель ≤ 15) |
+| 2 Protocol + фасад | ✅ | `src/domain/protocol.ts` + `src/infrastructure/transports/` (capabilities, http-json, openai, pico-ws, history, index) |
+| 3 Автомат хода | ✅ | `src/application/turn-runner.ts` (219 строк), `pending-turns.ts`, `queue-store.ts`; в ChatView импортируется |
+| 4 Миграции схемы | ✅ | `src/storage/migrations/` v1…v11 + `migrations.test.ts` |
+| 5 Композер | ✅ | `useComposer`, `useComposerHeight`, `useKeyboard`, `useViewport`; `ComposerField/ComposerPanel/ComposerTokenBar.vue` |
+| 6 i18n типизация | ⚠️ частично | `src/i18n/types.ts` даёт `LocaleKey` из `en`, но `Record<LocaleKey>` по локалям НЕ включён → пропуск ключа ловит тест, а не компилятор |
+| 7 Лента и компоненты | ⚠️ частично | `MessageFeed/ThoughtsBlock/AttachmentsBlock.vue` + `useFeedScroll/useFeedSelection/useExport` есть; **ChatView = 5240 строк** (цель < 1500) — 4 `send*`-функции ещё inline |
+| 8 Аудит слоёв | ⚠️ частично | `scripts/check-layers.mjs` есть; прогон: 425 файлов, 741 связь, **циклов 0**, нарушений слоёв 23 (новых 0); **в CI не подключён** (`ci.yml`/`deploy.yml` — 0 вхождений) |
+
+Итог: полностью закрыты этапы **0, 0.5, 2, 3, 4, 5** (6 из 10). Остались **1, 6, 7, 8** — все частично.
+
+### Метрики (main)
+
+| Метрика | План — «до» | Цель | Факт сейчас |
+|---|---:|---:|---:|
+| `ChatView.vue` | 10 121 | < 1500 | **5240** (script 4015) |
+| Корень `src/lib` | 181 файл (70+ в корне) | ≤ 15 | **113** `.ts` в корне |
+| Циклы импортов | не измерялись | 0 | **0** |
+| Слои в CI | — | ломает при нарушении | **не подключено** |
+| `src/ui/composables` | — | — | 19 (без тестов) |
+| `src/ui/components` | — | — | 12 `.vue` |
+
+### Что осталось сделать (в порядке)
+
+1. **Этап 1 — `src/shared/`.** Создать `src/shared/{time,id,sizes,errors,notices,ui-text,tooltip}.ts`,
+   перенести чистые утилиты из корня `src/lib`; довести корень до ≤ 15 файлов. `git mv` группами,
+   `git log --follow` держать. Коммит ≤ 400 строк, `check-layers` + `vue-tsc` зелёные.
+2. **Этап 6 — i18n.** Каждый словарь локали объявить как `Record<LocaleKey, string>`
+   (`ru.ts`, `en.ts`, …); проверить: удалить ключ из `ru` → `vue-tsc` краснеет.
+3. **Этап 7 — ChatView < 1500.** Вынести оставшиеся 4 inline `send*` в `useChatSend`/`useChatQueue`;
+   довести контрольную точку по строкам.
+4. **Этап 8 — CI.** Добавить `node scripts/check-layers.mjs` (+ `npx madge --circular`) в
+   `.github/workflows/{ci,deploy}.yml`; «нарушений слоёв 23» довести до 0 (все — исторический долг `lib`).
+5. Прогнать `vue-tsc --noEmit` + полный `vitest run` на main, записать актуальное число тестов
+   (baseline было 935) в `docs/refactor-baseline.md`.
+
+### Грабли
+
+- Дерево `workspace/gena` часто в **detached HEAD** (было 0.2.171 при main 0.2.246) — статус
+  и правки сверять по `main`, не по рабочему дереву.
+- Ветка `refactor/deep-20261129` разошлась с main (0.2.158); мержить построчно не надо — сверять по коду.
+- Готовые этапы 2–5 в `main` **не переделывать**, только дожать 1/6/7/8.
