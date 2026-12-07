@@ -13,14 +13,14 @@
  */
 import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
-import { documentsToMessage } from "@/lib/documents";
-import type { ContextChip, ContextPart } from "@/lib/context-bridge";
-import { resolveContext, withContext } from "@/lib/context-resolve";
-import { mergeProjectPreamble } from "@/lib/project-preamble";
+import { documentsToMessage } from "@/domain/documents";
+import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
+import { resolveContext, withContext } from "@/lib/context/context-resolve";
+import { mergeProjectPreamble } from "@/lib/project/project-preamble";
 import { forAgent } from "@/lib/tokens/outgoing";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
-import type { PreparedImage } from "@/lib/images";
-import type { PreparedDocument } from "@/lib/documents";
+import type { PreparedImage } from "@/domain/images";
+import type { PreparedDocument } from "@/domain/documents";
 import type { MessageKind, MessageRole } from "@/storage/types";
 
 /** Что уходит в агента: текст, картинки, документы и соседние диалоги. */

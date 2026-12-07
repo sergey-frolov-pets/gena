@@ -18,7 +18,7 @@ import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
 import { classifyFailure } from "@/domain/turn/failure";
 import { idleTurn, stepTurn } from "@/domain/turn/machine";
-import { describeError } from "@/lib/errors";
+import { describeError } from "@/lib/app/errors";
 import type { LiveTurn } from "@/composables/useLiveTurns";
 import type { Agent, Message, MessageAttachment, MessageRole, MessageKind, Session } from "@/storage/types";
 

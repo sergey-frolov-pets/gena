@@ -9,7 +9,7 @@
  * возвращает обычный JSON — ответ разбирается прежним способом.
  */
 
-import { newId } from "@/lib/id";
+import { newId } from "@/shared/id";
 import type { OpenAIConfig } from "@/storage/types";
 import { NotSupportedError } from "@/domain/protocol";
 import { OPENAI_CAPABILITIES } from "./capabilities";

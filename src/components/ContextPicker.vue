@@ -10,7 +10,7 @@
 
 import { computed, ref, watch } from "vue";
 import { useLocale } from "@/i18n";
-import { chipKey, makeChip, type ContextChip } from "@/lib/context-bridge";
+import { chipKey, makeChip, type ContextChip } from "@/lib/context/context-bridge";
 import type { Project, Session } from "@/storage/types";
 
 const props = defineProps<{

@@ -9,9 +9,9 @@
  */
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 
-import { saveBlob } from "@/lib/media";
-import { toCsv, toTsv, xlsxBlob } from "@/lib/table-file";
-import type { ViewerLabels } from "@/lib/text-viewer";
+import { saveBlob } from "@/lib/app/media";
+import { toCsv, toTsv, xlsxBlob } from "@/domain/table-file";
+import type { ViewerLabels } from "@/lib/markdown/text-viewer";
 
 const props = defineProps<{
   open: boolean;

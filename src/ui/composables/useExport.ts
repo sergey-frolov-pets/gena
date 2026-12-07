@@ -1,6 +1,6 @@
 import { getCurrentScope, nextTick, onScopeDispose, ref, watch } from "vue";
-import { clampShiftX } from "@/lib/popover-clamp";
-import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session-export";
+import { clampShiftX } from "@/shared/popover-clamp";
+import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session/session-export";
 import type { Message, Session } from "@/storage/types";
 
 /** Отступ меню от края экрана, когда его двигают внутрь. */

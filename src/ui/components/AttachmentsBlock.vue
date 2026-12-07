@@ -8,7 +8,7 @@
  */
 import { computed } from "vue";
 import { useLocale } from "@/i18n";
-import { formatBytes } from "@/lib/documents";
+import { formatBytes } from "@/domain/documents";
 import type { MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(

@@ -8,8 +8,8 @@
  */
 import { nextTick, ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PreparedDocument } from "@/lib/documents";
-import type { RestoredQueue } from "@/lib/queue";
+import type { PreparedDocument } from "@/domain/documents";
+import type { RestoredQueue } from "@/domain/queue";
 import type { Session } from "@/storage/types";
 
 const listQueued = vi.fn();

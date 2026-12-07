@@ -5,7 +5,7 @@
  * ввода и вид были одинаковыми.
  */
 import { ref, watch } from "vue";
-import { formatTagsInput, parseTagsInput, MAX_TAGS } from "@/lib/session-tags";
+import { formatTagsInput, parseTagsInput, MAX_TAGS } from "@/lib/session/session-tags";
 import { useLocale } from "@/i18n";
 
 const props = defineProps<{

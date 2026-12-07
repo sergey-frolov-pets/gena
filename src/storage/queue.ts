@@ -12,7 +12,7 @@
  */
 
 import { getDb } from "./db";
-import type { PreparedDocument } from "@/lib/documents";
+import type { PreparedDocument } from "@/domain/documents";
 
 export interface QueuedRecord {
   id: string;

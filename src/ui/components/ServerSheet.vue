@@ -9,7 +9,7 @@
  */
 import { useLocale } from "@/i18n";
 import type { GenaServer } from "@/domain/session";
-import type { ServerSession } from "@/lib/gena-server";
+import type { ServerSession } from "@/lib/server/gena-server";
 
 defineProps<{
   /** Лист открыт: видимость держит вызывающий код, чтобы не терять состояние. */

@@ -3,7 +3,7 @@
  * который закрывает всё, что открыто поверх ленты.
  */
 import { onBeforeUnmount, onMounted } from "vue";
-import { isSendKey } from "@/lib/composer";
+import { isSendKey } from "@/domain/composer";
 
 export interface ComposerKeyOptions {
   /** Escape в поле (закрыть подсказку токена). `true` — событие обработано. */

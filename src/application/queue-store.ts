@@ -8,7 +8,7 @@
  */
 
 import { ref, type Ref } from "vue";
-import { readQueued, toPersisted, type QueueSource, type RestoredQueue } from "@/lib/queue";
+import { readQueued, toPersisted, type QueueSource, type RestoredQueue } from "@/domain/queue";
 
 export interface QueueRestore<T> {
   items: T[];

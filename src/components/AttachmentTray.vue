@@ -8,7 +8,7 @@
  */
 
 import { useLocale } from "@/i18n";
-import { formatBytes } from "@/lib/documents";
+import { formatBytes } from "@/domain/documents";
 
 defineProps<{
   /** Подготовленные картинки: нужна только миниатюра. */

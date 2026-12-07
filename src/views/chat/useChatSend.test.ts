@@ -12,20 +12,20 @@ import type { Agent, Message, Session } from "@/storage/types";
 import type { ChatSendDeps, SendQueueItem } from "./useChatSend";
 
 vi.mock("@/lib/tokens/outgoing", () => ({ forAgent: (text: string) => text }));
-vi.mock("@/lib/documents", () => ({ documentsToMessage: (text: string) => text }));
-vi.mock("@/lib/context-resolve", () => ({
+vi.mock("@/domain/documents", () => ({ documentsToMessage: (text: string) => text }));
+vi.mock("@/lib/context/context-resolve", () => ({
   withContext: (text: string, parts: unknown[]) =>
     parts && (parts as unknown[]).length > 0 ? `CTX(${(parts as unknown[]).length}):${text}` : text,
   resolveContext: vi.fn(async () => ({ parts: [], errors: [] })),
 }));
 
-vi.mock("@/lib/project-preamble", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/project-preamble")>("@/lib/project-preamble");
+vi.mock("@/lib/project/project-preamble", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/project/project-preamble")>("@/lib/project/project-preamble");
   return actual;
 });
 
 const { useChatSend } = await import("./useChatSend");
-const { resolveContext } = await import("@/lib/context-resolve");
+const { resolveContext } = await import("@/lib/context/context-resolve");
 
 function agent(over: Partial<Agent> = {}): Agent {
   return {

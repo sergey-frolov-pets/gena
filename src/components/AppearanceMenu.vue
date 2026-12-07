@@ -6,7 +6,7 @@ import {
   FONT_SIZES,
   useAppearance,
   type AppFont,
-} from "@/lib/appearance";
+} from "@/lib/ui/appearance";
 import { useLocale } from "@/i18n";
 
 const { font, fontSize, chatWidth, setFont, setFontSize, setChatWidth } = useAppearance();

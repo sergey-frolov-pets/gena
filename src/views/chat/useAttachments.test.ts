@@ -28,29 +28,29 @@ const fetchMediaBlob = vi.fn(async () => "blob:full");
 const fetchMediaText = vi.fn(async () => "# заголовок");
 const getCachedMedia = vi.fn(() => "");
 
-vi.mock("@/lib/images", () => ({
+vi.mock("@/domain/images", () => ({
   ImageError: imageError,
   prepareImage: (file: File) => prepareImage(file),
 }));
-vi.mock("@/lib/documents", () => ({
+vi.mock("@/domain/documents", () => ({
   DocumentError: documentError,
   documentKindOf: (file: File) => (file.name.endsWith(".md") ? "md" : null),
   prepareDocument: (file: File) => prepareDocument(file),
 }));
-vi.mock("@/lib/media", () => ({
+vi.mock("@/lib/app/media", () => ({
   downloadMediaFile: (...args: unknown[]) => downloadMediaFile(...(args as [])),
   shareMediaFile: (...args: unknown[]) => shareMediaFile(...(args as [])),
   fetchMediaBlob: (...args: unknown[]) => fetchMediaBlob(...(args as [])),
   fetchMediaText: (...args: unknown[]) => fetchMediaText(...(args as [])),
   getCachedMedia: (...args: unknown[]) => getCachedMedia(...(args as [])),
 }));
-vi.mock("@/lib/store", () => ({ getAgentKey: async () => "key" }));
+vi.mock("@/lib/app/store", () => ({ getAgentKey: async () => "key" }));
 vi.mock("@/infrastructure/transports", () => ({
   capabilitiesOf: (agent: { media?: boolean } | undefined) => ({ media: agent?.media ?? false }),
 }));
 vi.mock("@/i18n", () => ({ useLocale: () => ({ t: (key: string) => key }) }));
-vi.mock("@/lib/chat-markdown", () => ({ markdownLabels: () => ({}) }));
-vi.mock("@/lib/text-viewer", () => ({
+vi.mock("@/lib/markdown/chat-markdown", () => ({ markdownLabels: () => ({}) }));
+vi.mock("@/lib/markdown/text-viewer", () => ({
   viewerKindOf: (name: string) => (name.endsWith(".md") ? "markdown" : null),
   viewerHtml: (kind: string, text: string) => `<p>${kind}:${text}</p>`,
 }));

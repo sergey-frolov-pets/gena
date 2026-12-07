@@ -19,6 +19,7 @@ const srcDir = join(rootDir, "src");
 
 /** Слой файла — первый каталог внутри src; неизвестные каталоги считаются `lib`. */
 const LAYER_OF = {
+  shared: "shared",
   domain: "domain",
   application: "application",
   infrastructure: "infrastructure",
@@ -44,12 +45,13 @@ const LAYER_OF = {
  * Правило простое: зависимости идут внутрь, от представления к домену.
  */
 const ALLOWED = {
-  domain: [],
-  lib: ["domain", "lib"],
-  application: ["domain", "lib", "infrastructure"],
-  infrastructure: ["domain", "lib"],
-  ui: ["application", "domain", "infrastructure", "lib", "ui"],
-  views: ["ui", "application", "domain", "infrastructure", "lib"],
+  shared: ["shared"],
+  domain: ["shared"],
+  lib: ["domain", "lib", "shared"],
+  application: ["domain", "lib", "infrastructure", "shared"],
+  infrastructure: ["domain", "lib", "shared"],
+  ui: ["application", "domain", "infrastructure", "lib", "shared", "ui"],
+  views: ["ui", "application", "domain", "infrastructure", "lib", "shared"],
 };
 
 const EXTENSIONS = [".ts", ".vue", ".js", ".mjs", ".json"];

@@ -633,7 +633,7 @@ _План отстал от кода: блоки «выполнено» ниже
 |---|---|---|
 | 0 Baseline | ✅ | тег `refactor-baseline-20261129`, `docs/refactor-baseline.md` |
 | 0.5 Уборка мусора | ✅ | `git ls-tree -r main \| grep 'bak-review\|\.new$'` — пусто |
-| 1 domain + shared | ⚠️ частично | `src/domain/` есть (agent, message, session, protocol, turn, privacy, token, token-record, audit); **`src/shared/` нет**; корень `src/lib` = **113** `.ts` (цель ≤ 15) |
+| 1 domain + shared | ✅ | `src/domain/` (agent, message, session, protocol, turn, privacy, token, token-record, audit, composer, providers…); **`src/shared/`** создан (time, id, sizes, notices, popover-clamp, press-guard, tooltip, bundle-version, version-update); корень `src/lib` = **0** `.ts` (цель ≤ 15), остальное — тематические подпапки `lib/{app,agent,context,io,markdown,project,server,session,ui}` |
 | 2 Protocol + фасад | ✅ | `src/domain/protocol.ts` + `src/infrastructure/transports/` (capabilities, http-json, openai, pico-ws, history, index) |
 | 3 Автомат хода | ✅ | `src/application/turn-runner.ts` (219 строк), `pending-turns.ts`, `queue-store.ts`; в ChatView импортируется |
 | 4 Миграции схемы | ✅ | `src/storage/migrations/` v1…v11 + `migrations.test.ts` |
@@ -642,14 +642,14 @@ _План отстал от кода: блоки «выполнено» ниже
 | 7 Лента и компоненты | ⚠️ частично | `MessageFeed/ThoughtsBlock/AttachmentsBlock.vue` + `useFeedScroll/useFeedSelection/useExport` есть; **ChatView = 5240 строк** (цель < 1500) — 4 `send*`-функции ещё inline |
 | 8 Аудит слоёв | ⚠️ частично | `scripts/check-layers.mjs` есть; прогон: 425 файлов, 741 связь, **циклов 0**, нарушений слоёв 23 (новых 0); **в CI не подключён** (`ci.yml`/`deploy.yml` — 0 вхождений) |
 
-Итог: полностью закрыты этапы **0, 0.5, 2, 3, 4, 5** (6 из 10). Остались **1, 6, 7, 8** — все частично.
+Итог: полностью закрыты этапы **0, 0.5, 1, 2, 3, 4, 5** (7 из 10). Остались **6, 7, 8** — частично.
 
 ### Метрики (main)
 
 | Метрика | План — «до» | Цель | Факт сейчас |
 |---|---:|---:|---:|
 | `ChatView.vue` | 10 121 | < 1500 | **5240** (script 4015) |
-| Корень `src/lib` | 181 файл (70+ в корне) | ≤ 15 | **113** `.ts` в корне |
+| Корень `src/lib` | 181 файл (70+ в корне) | ≤ 15 | **0** `.ts` в корне |
 | Циклы импортов | не измерялись | 0 | **0** |
 | Слои в CI | — | ломает при нарушении | **не подключено** |
 | `src/ui/composables` | — | — | 19 (без тестов) |
@@ -657,9 +657,10 @@ _План отстал от кода: блоки «выполнено» ниже
 
 ### Что осталось сделать (в порядке)
 
-1. **Этап 1 — `src/shared/`.** Создать `src/shared/{time,id,sizes,errors,notices,ui-text,tooltip}.ts`,
-   перенести чистые утилиты из корня `src/lib`; довести корень до ≤ 15 файлов. `git mv` группами,
-   `git log --follow` держать. Коммит ≤ 400 строк, `check-layers` + `vue-tsc` зелёные.
+1. ~~**Этап 1 — `src/shared/`.**~~ ✅ **Выполнено** (ветка `sess/20261207-shared-layer`, коммиты
+   `4fe12b0`/`652a417`/`e83bc81`): `src/shared/` создан, чистые утилиты вынесены, корень `src/lib`
+   доведён до **0** файлов (тематические подпапки). `vue-tsc` 0, полный `vitest` 1548 passed,
+   `check-layers` — 0 циклов, 0 новых нарушений.
 2. **Этап 6 — i18n.** Каждый словарь локали объявить как `Record<LocaleKey, string>`
    (`ru.ts`, `en.ts`, …); проверить: удалить ключ из `ru` → `vue-tsc` краснеет.
 3. **Этап 7 — ChatView < 1500.** Вынести оставшиеся 4 inline `send*` в `useChatSend`/`useChatQueue`;

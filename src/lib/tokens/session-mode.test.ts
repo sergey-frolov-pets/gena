@@ -16,7 +16,7 @@ import {
   messages,
   setSessionTokenMode,
   sessions,
-} from "@/lib/store";
+} from "@/lib/app/store";
 import { loadTokens, saveToken } from "@/lib/tokens/registry";
 
 describe("store: защищённый режим", () => {

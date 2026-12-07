@@ -11,7 +11,7 @@ import {
   type PiiProbe,
   type ServerAccess,
   type ServerProject,
-} from "@/lib/gena-server";
+} from "@/lib/server/gena-server";
 import { savePrivacyModel } from "@/lib/privacy/model-settings";
 import type { GenaServer } from "@/storage/types";
 import { useLocale } from "@/i18n";

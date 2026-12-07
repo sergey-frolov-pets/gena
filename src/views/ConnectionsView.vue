@@ -8,10 +8,10 @@ import {
   updateAgentKey,
   updateAgent,
   getAgentKey,
-} from "@/lib/store";
-import { checkConnection } from "@/lib/connection-check";
-import { validateAgentDraft, type AgentFormError } from "@/lib/agent-form";
-import { describeError } from "@/lib/errors";
+} from "@/lib/app/store";
+import { checkConnection } from "@/lib/agent/connection-check";
+import { validateAgentDraft, type AgentFormError } from "@/lib/agent/agent-form";
+import { describeError } from "@/lib/app/errors";
 import { useLocale } from "@/i18n";
 import {
   MAX_QUICK_REPLIES,
@@ -29,7 +29,7 @@ import {
   parseAgentsFile,
   serializeAgentsJson,
   serializeAgentsYaml,
-} from "@/lib/agent-settings-file";
+} from "@/lib/agent/agent-settings-file";
 import {
   fetchAccount,
   fetchModelIds,
@@ -38,8 +38,8 @@ import {
   writeModelPrices,
   writeSnapshot,
   type AccountSnapshot,
-} from "@/lib/provider-account";
-import { connectableProviders, providerByBaseUrl } from "@/lib/providers";
+} from "@/domain/provider-account";
+import { connectableProviders, providerByBaseUrl } from "@/domain/providers";
 import { protocolForm } from "@/domain/protocol";
 import { resolvePrivacyMode } from "@/domain/privacy/mode";
 import {
@@ -51,7 +51,7 @@ import { confirmPlainSend, setConfirmPlainSend } from "@/lib/privacy/confirm-pla
 import { scanWithModel } from "@/lib/privacy/model-scan";
 import type { PrivacyMode } from "@/storage/types";
 
-import { checkGenaServer, normalizeServerUrl } from "@/lib/gena-server";
+import { checkGenaServer, normalizeServerUrl } from "@/lib/server/gena-server";
 import { openAgentKey, sealAgentKey } from "@/crypto/agent-key-cipher";
 import {
   mergeServers,
@@ -59,9 +59,9 @@ import {
   serializeServersJson,
   serializeServersYaml,
   serversFileFrom,
-} from "@/lib/server-settings-file";
-import { newId } from "@/lib/id";
-import { notifyAnswer, type PermissionState } from "@/lib/notifications";
+} from "@/lib/server/server-settings-file";
+import { newId } from "@/shared/id";
+import { notifyAnswer, type PermissionState } from "@/lib/ui/notifications";
 import {
   fetchPushStatus,
   pushState,
@@ -70,8 +70,8 @@ import {
   unsubscribePush,
   type PushState,
   type PushStatus,
-} from "@/lib/push";
-import { openToken } from "@/lib/gena-server";
+} from "@/lib/io/push";
+import { openToken } from "@/lib/server/gena-server";
 import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import type { GenaServer } from "@/storage/types";
 

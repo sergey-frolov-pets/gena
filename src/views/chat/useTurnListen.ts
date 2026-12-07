@@ -1,6 +1,6 @@
 import { type Ref } from "vue";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
-import type { AgentResponse, ListenRequest, TransportAttachment } from "@/lib/agent-client";
+import type { AgentResponse, ListenRequest, TransportAttachment } from "@/lib/agent/agent-client";
 import type { TranslateFn } from "@/i18n/types";
 import type { LiveTurn } from "@/composables/useLiveTurns";
 

@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { useExport, MD_SAVED_HINT_MS, type ExportDeps } from "./useExport";
 
-vi.mock("@/lib/session-export", () => ({
+vi.mock("@/lib/session/session-export", () => ({
   downloadText: vi.fn(),
   sessionToMarkdown: vi.fn(() => "# диалог\n"),
   markdownFileName: vi.fn((title: string) => `${title}.md`),
 }));
 
-import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session-export";
+import { downloadText, markdownFileName, sessionToMarkdown } from "@/lib/session/session-export";
 
 const session = { id: "s1", title: "Вклады" } as never;
 

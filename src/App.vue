@@ -11,7 +11,7 @@ import ThemeSwitcher from "./components/ThemeSwitcher.vue";
 import AppearanceMenu from "./components/AppearanceMenu.vue";
 import InstallButton from "./components/InstallButton.vue";
 import AppFooter from "./components/AppFooter.vue";
-import { currentLanguageCode } from "./lib/dictation";
+import { currentLanguageCode } from "@/lib/ui/dictation";
 import {
   loadSpeechVoices,
   setSpeechPitch,
@@ -28,14 +28,14 @@ import {
   voiceKey,
   voiceMatchesLanguage,
   voiceProvider,
-} from "./lib/speech";
-import { agents, loadAgents, loadSessions, sessions } from "./lib/store";
+} from "@/lib/ui/speech";
+import { agents, loadAgents, loadSessions, sessions } from "@/lib/app/store";
 import { putAgent, putSession } from "./storage/db";
 import { readSnapshot, writeSnapshot } from "./storage/snapshot";
-import { describeStorageFailure, storageError, storageNotice } from "./lib/storage-state";
-import { useTheme } from "./lib/theme";
-import { watchForUpdate } from "./lib/version-update";
-import { isBundleStale } from "./lib/bundle-version";
+import { describeStorageFailure, storageError, storageNotice } from "@/lib/ui/storage-state";
+import { useTheme } from "@/lib/ui/theme";
+import { watchForUpdate } from "./shared/version-update";
+import { isBundleStale } from "./shared/bundle-version";
 import { useLocale } from "./i18n";
 import { reportAppVisit, reportPage } from "./analytics/usage";
 

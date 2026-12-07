@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import { useLocale } from "@/i18n";
 import type { LocaleKey } from "@/i18n/types";
-import { connectableAgents, connectableProviders } from "@/lib/providers";
+import { connectableAgents, connectableProviders } from "@/domain/providers";
 import { reportSiteClick } from "@/analytics/usage";
 
 const { t } = useLocale();
