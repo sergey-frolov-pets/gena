@@ -568,10 +568,7 @@ function onComposerSelect(): void {
   // Замер высоты тоже двигает выделение сам и не должен закрывать плашку.
   if (occurrencePicking.value || composerMeasuring.value) return;
   if (!isTokenSession(activeSession.value)) {
-    clearSelection();
-    finishOccurrences();
-    fieldPick.value = null;
-    fieldPickAnchor.value = null;
+    clearComposerPick();
     return;
   }
   const el = composerEl.value;
@@ -583,34 +580,54 @@ function onComposerSelect(): void {
   const startVisible = el.selectionStart ?? 0;
   const endVisible = el.selectionEnd ?? 0;
   if (endVisible <= startVisible) {
-    // Тап без выделения — «Другой» больше не ждём.
-    otherPickRange = null;
-    // Жест ещё не закончен: маркеры выделения двигаются после pointerup.
-    if (isPointerDown()) return;
-    // Выделения нет — закрываем серию только если плашка и была про серию.
-    if (occurrenceTotal.value === 0) clearSelection();
-    // Тап по полю без выделения: что под пальцем — токен, значение или ПД?
-    // Автоподсветка важнее справочника: синее подсвечено именно для решения.
-    const caret = draftOffsetForVisible(
-      draft.value,
-      el.selectionStart ?? 0,
-      displayValues.value,
-      formLookup(tokenForms),
-      dialogTokenLookup,
-    );
-    {
-      // Тап по подсветке → панель имени (каретка часто стоит сразу после слова).
-      const hit = composerHitAtCaret(privacyHits.value, caret);
-      if (hit) {
-        selectHit(hit.id);
-        fieldPick.value = null;
-        fieldPickAnchor.value = null;
-        return;
-      }
-    }
-    void pickComposerFragment();
+    pickAtCaret(startVisible);
     return;
   }
+  pickSelectedRange(startVisible, endVisible);
+}
+
+/** Поле-пик сброшен целиком: выделение, серия вхождений, облачко. */
+function clearComposerPick(): void {
+  clearSelection();
+  finishOccurrences();
+  fieldPick.value = null;
+  fieldPickAnchor.value = null;
+}
+
+/**
+ * Тап без выделения: что под пальцем — токен, значение или ПД?
+ * Автоподсветка важнее справочника: синее подсвечено именно для решения.
+ */
+function pickAtCaret(caretVisible: number): void {
+  // Тап без выделения — «Другой» больше не ждём.
+  otherPickRange = null;
+  // Жест ещё не закончен: маркеры выделения двигаются после pointerup.
+  if (isPointerDown()) return;
+  // Выделения нет — закрываем серию только если плашка и была про серию.
+  if (occurrenceTotal.value === 0) clearSelection();
+  const caret = draftOffsetForVisible(
+    draft.value,
+    caretVisible,
+    displayValues.value,
+    formLookup(tokenForms),
+    dialogTokenLookup,
+  );
+  // Тап по подсветке → панель имени (каретка часто стоит сразу после слова).
+  const hit = composerHitAtCaret(privacyHits.value, caret);
+  if (hit) {
+    selectHit(hit.id);
+    fieldPick.value = null;
+    fieldPickAnchor.value = null;
+    return;
+  }
+  void pickComposerFragment();
+}
+
+/** Фрагмент черновика под видимым выделением, без краевых пробелов. */
+function composerSelectionRange(
+  startVisible: number,
+  endVisible: number,
+): { start: number; end: number; text: string } {
   const forms = formLookup(tokenForms);
   let from = draftOffsetForVisible(draft.value, startVisible, displayValues.value, forms, dialogTokenLookup);
   let to = draftOffsetForVisible(draft.value, endVisible, displayValues.value, forms, dialogTokenLookup);
@@ -629,14 +646,29 @@ function onComposerSelect(): void {
   }
   const lo = Math.min(from, to);
   const hi = Math.max(from, to);
-  // Края из пробелов и перевода строки не входят в фрагмент: иначе выделение
+  // Края из пробелов и перевода строки не входят во фрагмент: иначе выделение
   // имени захватывает строку ниже и подсветка садится не на имя.
   const rawSlice = draft.value.slice(lo, hi);
   const lead = rawSlice.length - rawSlice.trimStart().length;
   const trail = rawSlice.length - rawSlice.trimEnd().length;
   const start = lo + lead;
   const end = hi - trail;
-  const text = draft.value.slice(start, end);
+  return { start, end, text: draft.value.slice(start, end) };
+}
+
+/** Выделенный текст так, как его видит человек: в режиме значений — значения. */
+function visibleSelectionText(start: number, end: number, text: string): string {
+  if (!displayValues.value) return text;
+  const forms = formLookup(tokenForms);
+  const left = visibleOffsetForDraft(draft.value, start, true, forms, dialogTokenLookup);
+  const right = visibleOffsetForDraft(draft.value, end, true, forms, dialogTokenLookup);
+  const shown = visibleText(draft.value, true, forms, dialogTokenLookup);
+  return shown.slice(Math.min(left, right), Math.max(left, right));
+}
+
+/** Выделение → панель имени, карточка «Другого» или серия вхождений. */
+function pickSelectedRange(startVisible: number, endVisible: number): void {
+  const { start, end, text } = composerSelectionRange(startVisible, endVisible);
   // «Другой»: этот же фрагмент, но имя человек придумает сам.
   const other =
     otherPickRange !== null && otherPickRange.start === start && otherPickRange.end === end;
@@ -666,15 +698,7 @@ function onComposerSelect(): void {
   }
   void ensureTokens();
   const known = other ? undefined : findSelectionEntry(text, declinedEntries.value);
-  // Видимый текст выделения (режим значений) — для подписи в панели.
-  const visibleSelected = (() => {
-    if (!displayValues.value) return text;
-    const forms = formLookup(tokenForms);
-    const left = visibleOffsetForDraft(draft.value, start, true, forms, dialogTokenLookup);
-    const right = visibleOffsetForDraft(draft.value, end, true, forms, dialogTokenLookup);
-    const shown = visibleText(draft.value, true, forms, dialogTokenLookup);
-    return shown.slice(Math.min(left, right), Math.max(left, right));
-  })();
+  const visibleSelected = visibleSelectionText(start, end, text);
 
   // Выделен сам токен (в т.ч. в режиме значений) → снять токенизацию в панели.
   // В режиме «токены» visibleSelected = ⟦имя⟧ — в displayValue не годится.
@@ -709,6 +733,18 @@ function onComposerSelect(): void {
     finishOccurrences();
     return;
   }
+  openSelectionForRename({ start, end, text, known, other });
+}
+
+/** Плашка имени и серия вхождений для выделенного фрагмента. */
+function openSelectionForRename(args: {
+  start: number;
+  end: number;
+  text: string;
+  known: { name: string } | null | undefined;
+  other: boolean;
+}): void {
+  const { start, end, text, known, other } = args;
   selectionRange.value = { start, end, text };
   if (other) {
     // «Другой»: карточка нового токена для этого же фрагмента.
