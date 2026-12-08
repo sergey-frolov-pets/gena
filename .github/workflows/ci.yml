@@ -1,8 +1,11 @@
 name: CI
 
+# CI для веток. На main проверки не дублируются: их гоняет deploy.yml
+# перед сборкой, и падение там блокирует выкладку (а падение этого workflow
+# выкладку не блокировало — деплой стартовал параллельно и уезжал в прод).
 on:
   push:
-    branches: ["**"]
+    branches-ignore: [main]
   workflow_dispatch:
 
 permissions:
