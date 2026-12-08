@@ -193,6 +193,8 @@ import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
 import PrivacyComposerChrome from "@/ui/components/PrivacyComposerChrome.vue";
 import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
+import ChatFeedSelection from "@/views/chat/ChatFeedSelection.vue";
+import ChatSelectionBanner from "@/views/chat/ChatSelectionBanner.vue";
 import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
@@ -858,8 +860,8 @@ const {
   onOther: (pick) => fieldPickOther(pick),
 });
 
-/** Поле имени в плашке: фокус после «Другого». */
-const selectionNameEl = ref<HTMLInputElement | null>(null);
+/** Плашка выделения: фокус в поле имени после «Другого». */
+const selectionBannerEl = ref<{ focusName(): void } | null>(null);
 
 /**
  * «Другой» в облачке: предложенное имя не подходит.
@@ -887,7 +889,7 @@ function fieldPickOther(pick: FieldPick): void {
   area.setSelectionRange(start, end);
   onComposerSelect();
   void nextTick(() => {
-    selectionNameEl.value?.focus();
+    selectionBannerEl.value?.focusName();
   });
 }
 
@@ -4081,123 +4083,21 @@ provideChatState({
             'is-float': compact && !composerOpen,
           }"
         >
-      <div
+      <ChatFeedSelection
         v-if="feedPanel && feedSelection"
-        class="chat-panel__selection is-feed"
-        role="group"
-        :aria-label="t('chat.tokens.selection')"
-      >
-        <span class="chat-panel__selection-text" :title="feedSelection.text">
-          «{{ feedSelection.text }}»
-        </span>
-          <template v-if="feedMatch && !feedAlreadyToken">
-          <span class="chat-panel__selection-target">⟦{{ feedMatch.name }}⟧</span>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.replaceSelection')"
-            :aria-label="t('chat.tokens.replaceSelection')"
-            @click="replaceSelectionInMessage()"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m5 13 4 4L19 7" />
-            </svg>
-          </button>
-        </template>
-        <template v-else-if="feedAlreadyToken">
-          <input
-            v-model="feedName"
-            class="chat-panel__selection-input"
-            type="text"
-            :placeholder="t('chat.tokens.dialogName')"
-            :aria-label="t('chat.tokens.dialogName')"
-            @keydown.enter.prevent="applyFeedDialogName()"
-          />
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.dialogName')"
-            :aria-label="t('chat.tokens.dialogName')"
-            :disabled="!feedName.trim()"
-            @click="applyFeedDialogName()"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m5 13 4 4L19 7" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.untokenize')"
-            :aria-label="t('chat.tokens.untokenize')"
-            @click="untokenizeSelectionInMessage"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </template>
-        <template v-else>
-          <input
-            v-model="feedName"
-            class="chat-panel__selection-input"
-            type="text"
-            :placeholder="t('tokens.name')"
-            :aria-label="t('tokens.name')"
-            @keydown.enter.prevent="createTokenFromFeed()"
-          />
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.makeToken')"
-            :aria-label="t('chat.tokens.makeToken')"
-            :disabled="!feedName.trim()"
-            @click="createTokenFromFeed"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-          <span
-            v-if="nameSuggestions.length > 0"
-            class="chat-panel__selection-suggest"
-          >
-            <button
-              v-for="name in nameSuggestionGroups.dictionary"
-              :key="`dict-${name}`"
-              type="button"
-              class="chat-panel__selection-sug"
-              @click="feedName = name"
-            >
-              ⟦{{ name }}⟧
-            </button>
-            <button
-              v-for="name in nameSuggestionGroups.dialog"
-              :key="`dialog-${name}`"
-              type="button"
-              class="chat-panel__selection-sug is-dialog"
-              @click="feedName = name"
-            >
-              ⟦{{ name }}⟧
-            </button>
-            </span>
-          <label class="chat-panel__selection-case">
-            <input v-model="feedShared" type="checkbox" />
-            <span>{{ t("tokens.shared") }}</span>
-          </label>
-        </template>
-        <button
-          type="button"
-          class="chat-panel__selection-close"
-          v-tip="t('chat.cancel')"
-          :aria-label="t('chat.cancel')"
-          @click="clearFeedSelection"
-        >
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
+        :selection="feedSelection"
+        :match="feedMatch"
+        :already-token="feedAlreadyToken"
+        v-model:name="feedName"
+        v-model:shared="feedShared"
+        :groups="nameSuggestionGroups"
+        :has-suggestions="nameSuggestions.length > 0"
+        @replace="replaceSelectionInMessage()"
+        @apply-dialog-name="applyFeedDialogName()"
+        @untokenize="untokenizeSelectionInMessage"
+        @create="createTokenFromFeed()"
+        @clear="clearFeedSelection"
+      />
 
       <p v-if="!online" class="chat-panel__warning" role="alert">{{ t("chat.offline") }}</p>
       <p v-if="dictationListening" class="chat-panel__recording" role="status" aria-live="polite">
@@ -4444,138 +4344,30 @@ provideChatState({
           </div>
         </div>
 
-        <div
+        <ChatSelectionBanner
           v-if="selectionBanner"
-          class="chat-panel__selection"
-          role="group"
-          :aria-label="t('chat.tokens.selection')"
-        >
-          <span class="chat-panel__selection-text" :title="bannerFragment">
-            «{{ bannerFragment }}»
-          </span>
-          <template v-if="(selectionMatch || occurrenceToken) && !selectionAlreadyToken">
-            <span class="chat-panel__selection-target">⟦{{ bannerToken }}⟧</span>
-            <span v-if="occurrenceTotal > 1" class="chat-panel__selection-nav">
-              <button
-                type="button"
-                class="chat-panel__selection-arrow"
-                v-tip="t('chat.tokens.prevOccurrence')"
-                :aria-label="t('chat.tokens.prevOccurrence')"
-                @click="stepOccurrence(-1)"
-              >
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m14 6-6 6 6 6" />
-                </svg>
-              </button>
-              <span class="chat-panel__selection-count">
-                {{ t("chat.tokens.occurrence", { index: occurrenceIndex + 1, total: occurrenceTotal }) }}
-              </span>
-              <button
-                type="button"
-                class="chat-panel__selection-arrow"
-                v-tip="t('chat.tokens.nextOccurrence')"
-                :aria-label="t('chat.tokens.nextOccurrence')"
-                @click="stepOccurrence(1)"
-              >
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m10 6 6 6-6 6" />
-                </svg>
-              </button>
-            </span>
-            <span v-if="bannerScope" class="chat-panel__selection-scope">{{ bannerScope }}</span>
-            <button
-              v-if="!selectionAlreadyToken"
-              type="button"
-              class="chat-panel__token-btn is-icon"
-              v-tip="t('chat.tokens.replaceSelection')"
-              :aria-label="t('chat.tokens.replaceSelection')"
-              @click="onReplaceClick"
-            >
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m5 13 4 4L19 7" />
-              </svg>
-            </button>
-            <button
-              v-if="occurrenceTotal > 1 && tokenSessionNow"
-              type="button"
-              class="chat-panel__token-btn chat-panel__selection-all"
-              @click="askReplaceAll"
-            >
-              {{ t("chat.tokens.replaceAll", { count: occurrenceTotal }) }}
-            </button>
-          </template>
-          <template v-else>
-            <input
-              ref="selectionNameEl"
-              v-model="selectionName"
-              class="chat-panel__selection-input"
-              type="text"
-              :placeholder="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('tokens.name')"
-              :aria-label="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('tokens.name')"
-              @keydown.enter.prevent="selectionAlreadyToken ? applySelectionDialogName() : createTokenFromSelection()"
-            />
-            <button
-              type="button"
-              class="chat-panel__token-btn is-icon"
-              v-tip="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('chat.tokens.makeToken')"
-              :aria-label="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('chat.tokens.makeToken')"
-              :disabled="!selectionName.trim()"
-              @click="selectionAlreadyToken ? applySelectionDialogName() : createTokenFromSelection()"
-            >
-              <svg v-if="selectionAlreadyToken" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m5 13 4 4L19 7" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
-            <span
-              v-if="nameSuggestions.length > 0"
-              class="chat-panel__selection-suggest"
-            >
-              <button
-                v-for="name in nameSuggestionGroups.dictionary"
-                :key="`dict-${name}`"
-                type="button"
-                class="chat-panel__selection-sug"
-                @click="selectionName = name"
-              >
-                ⟦{{ name }}⟧
-              </button>
-              <button
-                v-for="name in nameSuggestionGroups.dialog"
-                :key="`dialog-${name}`"
-                type="button"
-                class="chat-panel__selection-sug is-dialog"
-                @click="selectionName = name"
-              >
-                ⟦{{ name }}⟧
-              </button>
-            </span>
-            <label v-if="!selectionAlreadyToken" class="chat-panel__selection-case">
-              <input v-model="selectionCaseSensitive" type="checkbox" />
-              <span>{{ t("tokens.caseSensitive") }}</span>
-            </label>
-            <label v-if="!selectionAlreadyToken" class="chat-panel__selection-case">
-              <input v-model="selectionShared" type="checkbox" />
-              <span>{{ t("tokens.shared") }}</span>
-            </label>
-          </template>
-          <span v-if="occurrenceBlockedHint" class="chat-panel__selection-hint">
-            {{ occurrenceBlockedHint }}
-          </span>
-          <button
-            type="button"
-            class="chat-panel__selection-close"
-            v-tip="t('chat.cancel')"
-            :aria-label="t('chat.cancel')"
-            @click="dismissSelection"
-          >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </div>
+          ref="selectionBannerEl"
+          :fragment="bannerFragment"
+          :token="bannerToken"
+          :scope="bannerScope"
+          :has-match="!!selectionMatch || !!occurrenceToken"
+          :already-token="selectionAlreadyToken"
+          :occurrence-total="occurrenceTotal"
+          :occurrence-index="occurrenceIndex"
+          :token-session="tokenSessionNow"
+          v-model:name="selectionName"
+          v-model:case-sensitive="selectionCaseSensitive"
+          v-model:shared="selectionShared"
+          :groups="nameSuggestionGroups"
+          :has-suggestions="nameSuggestions.length > 0"
+          :blocked-hint="occurrenceBlockedHint"
+          @step="stepOccurrence($event)"
+          @replace="onReplaceClick"
+          @replace-all="askReplaceAll"
+          @apply-dialog-name="applySelectionDialogName()"
+          @create="createTokenFromSelection()"
+          @dismiss="dismissSelection"
+        />
       </form>
       <div v-if="stickBottom && composerOpen" class="chat-panel__footer">
         <AppFooter @about="emit('open-about')" />
@@ -4815,7 +4607,7 @@ provideChatState({
 <!-- стили разнесены по файлам 30.11.2026: shell / tokens / dock-modes (scoped),
      controls / markdown / server-sheet (глобальные). Порядок блоков сохраняет каскад. -->
 <style scoped src="../ui/styles/chat/shell.css"></style>
-<style scoped src="../ui/styles/chat/tokens.css"></style>
+<style src="../ui/styles/chat/tokens.css"></style>
 <style scoped src="../ui/styles/chat/pick.css"></style>
 <style scoped src="../ui/styles/chat/dock-modes.css"></style>
 <style src="../ui/styles/chat/controls.css"></style>
