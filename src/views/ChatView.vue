@@ -4,7 +4,7 @@
  * (toolbar → stage с пузырями → dock с композером), данные и транспорт — Gena.
  * Голос: диктовка (Web Speech) и озвучка ответов (Speech Synthesis).
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import {
   activeProjectId,
   activeServerId,
@@ -49,13 +49,9 @@ import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
-import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
-import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFeedSelection } from "@/ui/composables/useFeedSelection";
 import { useExport } from "@/ui/composables/useExport";
 import { useFieldPick } from "@/ui/composables/useFieldPick";
-import { useSelectionGesture } from "@/ui/composables/useSelectionGesture";
-import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { composerHitAtCaret } from "@/domain/privacy/session-findings";
@@ -195,11 +191,6 @@ import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
-import { useTokenMode } from "@/views/chat/useTokenMode";
-import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
-import { useSelectionToken } from "@/views/chat/useSelectionToken";
-import { useTokenComposer } from "@/views/chat/useTokenComposer";
-import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import PrivacyComposerChrome from "@/ui/components/PrivacyComposerChrome.vue";
 import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
 import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
@@ -224,6 +215,7 @@ import TextModal from "@/components/TextModal.vue";
 import SummaryModal from "@/components/SummaryModal.vue";
 import { agentId } from "@/lib/agent/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
+import { useChatTokens } from "@/views/chat/useChatTokens";
 
 /**
  * Открытый диалог. Объявлен в самом начале намеренно: панель приватности и
@@ -449,38 +441,37 @@ const {
   t: (key) => t(key as Parameters<typeof t>[0]),
 });
 
+// Токен-подсистема целиком живёт в useChatTokens (срез 7e, поведение не менялось).
 const {
-  tokenLockOpen,
-  tokenLockText,
-  toggleTokenMode,
-  tokenSheetOpen,
-  tokenPickOpen,
-  tokenNames,
-  tokenTrigger,
-  tokenPickNames,
-  tokenPickVisible,
-  toggleTokenPick,
-  leaveTokenMode,
-} = useTokenMode({
-  busy: () => busy.value,
-  setError: (text) => {
-    error.value = text;
-  },
-  session: () => activeSession.value,
-  isTokenSession,
-  ensureTokens,
-  dialogTokenLinks,
-  agentTokenOnly: () => agentTokenOnly.value,
-  entries: () => tokenEntries.value,
-  visibleNames: () => visibleTokenNames.value,
-  setPendingTokenMode: (value) => {
-    pendingTokenMode.value = value;
-  },
-  setSessionTokenMode,
-  reloadMessages: loadMessages,
-  showNotice,
-  describeError: (e) => describeError(e, t),
-  t,
+  tokenLockOpen, tokenLockText, toggleTokenMode, tokenSheetOpen, tokenPickOpen, tokenNames,
+  tokenTrigger, tokenPickNames, tokenPickVisible, toggleTokenPick, leaveTokenMode, 
+  isPointerDown, onComposerPointerDown, onComposerPointerUp, onComposerSelectSoon, onComposerRelease, hideTokenPicks,
+  onDocSelectionChange, dismissSelection, disposeSelectionGesture, toVisibleOffset, insertTokenName, onComposerInput,
+  messageForms, markedContent, tokenForms, touchForms, spellingsOf, declinedEntries,
+  refusedOffers, offerKey, offerSpans, highlightParts, chatPick, chatPickAnchor,
+  chatPickBox, chatSpellings, placeChatPick, scheduleChatPickPlace, openChatMark, applyChatToken,
+  applyChatSpelling, dismissChatPick, occurrenceList, occurrenceIndex,
+  occurrenceNeedle, occurrenceToken, occurrenceMessageId, occurrencePicking, occurrenceTotal,
+  occurrenceBlockedHint, plainOccurrenceCount, refreshOccurrences, finishOccurrences,
+  stepOccurrence, selectionRange, selectionName, selectionCaseSensitive, selectionShared,
+  selectionSource, selectionConfirm, selectionForcedNew, selectionMatch, selectionAlreadyToken, selectionBanner,
+  bannerFragment, bannerToken, bannerScope, clearSelection, pendingReplaceAll, pendingReplaceAllCount,
+  tokenSessionNow, askReplaceAll, cancelReplaceAll, replaceAllOccurrences, onReplaceClick, 
+  sessionEntryByName, bindEntryToSession, applySelectionDialogName, confirmSelectionReplace, createTokenFromSelection,
+} = useChatTokens({
+  activeSession, agentTokenOnly, busy: { get value() { return busy.value; } },
+  clearFeedSelection: (...args: any[]) => (clearFeedSelection as any)(...args), commitDialogName, compact: { get value() { return compact.value; } },
+  composerEl: { get value() { return composerEl.value; } }, composerField: { get value() { return composerField.value; } }, composerMeasuring: { get value() { return composerMeasuring.value; } },
+  composerOpen: { get value() { return composerOpen.value; }, set value(v) { composerOpen.value = v; } }, dialogTokenLinks, dialogTokenLookup,
+  dismissFieldPick: (...args: any[]) => (dismissFieldPick as any)(...args), displayContent, displayValues: { get value() { return displayValues.value; } },
+  draft, ensureTokens, error,
+  holdVoiceSend: (...args: any[]) => (holdVoiceSend as any)(...args), isAutoToken, isSharedToken,
+  isTokenSession, keyboardBottom: { get value() { return keyboardBottom.value; } }, noteSessionToken,
+  notice, onComposerSelect: (...args: any[]) => (onComposerSelect as any)(...args), onFeedSelectSoon: (...args: any[]) => (onFeedSelectSoon as any)(...args),
+  pendingTokenMode, pendingTokenSend, privacyFindText: { get value() { return privacyFindText.value; } },
+  privacyHighlightFindings: { get value() { return privacyHighlightFindings.value; } }, scopeForNewToken, sessionEntries,
+  setDraftFromField, showNotice, syncComposerField: (...args: any[]) => (syncComposerField as any)(...args),
+  t, visibleTokenNames,
 });
 
 
@@ -490,30 +481,6 @@ const {
  * Механика — в `useSelectionGesture`. Что считать выделением, решает
  * `onComposerSelect` ниже: он смотрит в черновик и справочник.
  */
-const {
-  hasComposerSelection,
-  isPointerDown,
-  onPointerDown: onComposerPointerDown,
-  onPointerUp: onComposerPointerUp,
-  selectSoon: onComposerSelectSoon,
-  release: onComposerRelease,
-  hidePicks: hideTokenPicks,
-  onDocSelectionChange,
-  dismiss: dismissSelection,
-  dispose: disposeSelectionGesture,
-} = useSelectionGesture({
-  composerEl: () => composerEl.value,
-  measuring: () => composerMeasuring.value,
-  onSelect: () => onComposerSelect(),
-  onFeedSelect: () => onFeedSelectSoon(),
-  // Кликом мимо только прячем UI — closeFieldPick снимал бы токен обратно.
-  closeFieldPick: () => dismissFieldPick(),
-  closeChatPick: () => clearChatPick(),
-  clearSelection: () => clearSelection(),
-  clearFeedSelection: () => clearFeedSelection(),
-  finishOccurrences: () => finishOccurrences(),
-  holdVoiceSend: () => holdVoiceSend(),
-});
 
 /**
  * Поле ввода в режиме токенов: черновик, каретка, вставка `⟦имя⟧`.
@@ -521,40 +488,6 @@ const {
  * Зависимости — геттерами: поле, `composerField` и ширина панели объявлены
  * ниже по файлу, и прямая ссылка на них поймала бы TDZ.
  */
-const {
-  toVisibleOffset,
-  insertTokenName,
-  onComposerInput,
-} = useTokenComposer({
-  draft: () => draft.value,
-  composerEl: () => composerEl.value,
-  composerField: () => composerField.value,
-  displayValues: () => displayValues.value,
-  entries: () => sessionEntries.value,
-  tokenForms: () => tokenForms,
-  tokenLookup: dialogTokenLookup,
-  tokenTrigger: () => tokenTrigger.value,
-  tokenPickOpen: () => tokenPickOpen.value,
-  setDraft: (text) => {
-    draft.value = text;
-  },
-  setDraftFromField,
-  setTokenTrigger: (value) => {
-    tokenTrigger.value = value;
-  },
-  setTokenPickOpen: (value) => {
-    tokenPickOpen.value = value;
-  },
-  compact: () => compact.value,
-  composerOpen: () => composerOpen.value,
-  openComposer: () => {
-    composerOpen.value = true;
-  },
-  hasSelection: () => Boolean(selectionRange.value),
-  hasComposerSelection,
-  onComposerSelectSoon,
-  ensureTokens,
-});
 
 /**
  * «Другой» в облачке: выделение поставили мы сами, и плашка должна открыться
@@ -771,128 +704,8 @@ function openSelectionForRename(args: {
   if (at >= 0) occurrenceIndex.value = at;
 }
 
-const {
-  messageForms,
-  markedContent,
-  tokenForms,
-  touchForms,
-  spellingsOf,
-  declinedEntries,
-  refusedOffers,
-  offerKey,
-  offerSpans,
-  highlightParts,
-} = useTokenHighlight({
-  session: () => activeSession.value,
-  draft: () => draft.value,
-  displayValues: () => displayValues.value,
-  entries: () => sessionEntries.value,
-  privacyText: () => privacyFindText.value,
-  privacyFindings: () => privacyHighlightFindings.value,
-  isTokenSession,
-  displayContent,
-  tokenEntryByName,
-  dialogTokenLookup,
-  isAutoToken,
-  isSharedToken,
-});
-
-
-
-
-const {
-  chatPick,
-  chatPickAnchor,
-  chatPickBox,
-  chatSpellings,
-  placeChatPick,
-  scheduleChatPickPlace,
-  openChatMark,
-  applyChatToken,
-  applyChatSpelling,
-  dismissChatPick,
-  clearChatPick,
-  disposeChatPick,
-} = useChatPick({
-  messages,
-  messageForms,
-  keyboardBottom: () => keyboardBottom.value,
-  spellings: (name) => spellingsOf(name),
-  tokenEntryByName,
-  editMessage,
-});
-
-onBeforeUnmount(disposeChatPick);
 
 /* ── Вхождения значения: стрелки и «Заменить все» ─────────────────────── */
-
-const {
-  occurrenceList,
-  occurrenceIndex,
-  occurrenceNeedle,
-  occurrenceToken,
-  occurrenceMessageId,
-  occurrenceCaseSensitive,
-  occurrencePicking,
-  occurrenceTotal,
-  occurrenceCurrent,
-  occurrenceBlockedHint,
-  plainOccurrenceCount,
-  refreshOccurrences,
-  startOccurrences,
-  finishOccurrences,
-  stepOccurrence,
-  ensureOccurrenceState,
-} = useOccurrences({
-  draft,
-  messages,
-  tokenSession: () => isTokenSession(activeSession.value),
-  visibleOffset: (offset) =>
-    visibleOffsetForDraft(
-      draft.value,
-      offset,
-      displayValues.value,
-      formLookup(tokenForms),
-      dialogTokenLookup,
-    ),
-  composerEl: () => composerEl.value,
-  tokenEntryByName,
-  selection: () => {
-    const range = selectionRange.value;
-    const name = selectionMatch.value?.name ?? "";
-    return range && name ? { text: range.text, name } : null;
-  },
-  t,
-  onFinish: () => cancelReplaceAll(),
-});
-
-const {
-  selectionRange,
-  selectionName,
-  selectionCaseSensitive,
-  selectionShared,
-  selectionSource,
-  selectionConfirm,
-  selectionForcedNew,
-  selectionMatch,
-  selectionAlreadyToken,
-  selectionBanner,
-  bannerFragment,
-  bannerToken,
-  bannerScope,
-  clearSelection,
-} = useSelectionBanner({
-  entries: () => declinedEntries.value,
-  tokenSession: () => isTokenSession(activeSession.value),
-  pendingSend: pendingTokenSend,
-  occurrences: {
-    token: occurrenceToken,
-    needle: occurrenceNeedle,
-    total: occurrenceTotal,
-    current: occurrenceCurrent,
-  },
-  t: (key) => t(key),
-});
 // Сменили диалог — серия замен и плашка ленты относились к прежнему.
 watch(activeSessionId, () => {
   finishOccurrences();
@@ -905,38 +718,6 @@ watch(activeSessionId, () => {
  * Зависимости — ссылками и геттерами: `selectionMatch` объявлен выше,
  * `applySelectionToken` — в `useSelectionToken` ниже, вызывается позже.
  */
-const {
-  pendingReplaceAll,
-  pendingReplaceAllCount,
-  tokenSessionNow,
-  askReplaceAll,
-  cancelReplaceAll,
-  replaceAllOccurrences,
-  onReplaceClick,
-  settleOccurrences,
-} = useOccurrenceReplace({
-  draft,
-  messages,
-  tokenForms,
-  tokenSession: () => isTokenSession(activeSession.value),
-  series: {
-    current: occurrenceCurrent,
-    index: occurrenceIndex,
-    needle: occurrenceNeedle,
-    token: occurrenceToken,
-    total: occurrenceTotal,
-    caseSensitive: occurrenceCaseSensitive,
-    refresh: refreshOccurrences,
-    finish: finishOccurrences,
-    ensure: ensureOccurrenceState,
-  },
-  editMessage,
-  clearSelection,
-  selectionMatch: () => selectionMatch.value,
-  applySelectionToken: (name) => applySelectionToken(name),
-  notice,
-  t,
-});
 
 /**
  * Токен из выделения: вставить готовый, завести новый, дать имя этому диалогу.
@@ -944,43 +725,6 @@ const {
  * Зависимости — ссылками и геттерами: поле и `syncComposerField` объявлены
  * ниже по файлу, прямая ссылка поймала бы TDZ.
  */
-const {
-  sessionEntryByName,
-  bindEntryToSession,
-  applySelectionToken,
-  applySelectionDialogName,
-  confirmSelectionReplace,
-  createTokenFromSelection,
-} = useSelectionToken({
-  draft,
-  tokenForms,
-  sessionEntries: () => sessionEntries.value,
-  activeSessionId: () => activeSessionId.value,
-  selectionRange,
-  selectionName,
-  selectionCaseSensitive,
-  selectionShared,
-  selectionMatch: () => selectionMatch.value,
-  selectionConfirm,
-  clearSelection,
-  composerEl: () => composerEl.value,
-  syncComposerField: () => syncComposerField(),
-  toVisibleOffset,
-  startOccurrences,
-  settleOccurrences,
-  commitDialogName,
-  saveToken,
-  nextFreeTokenName,
-  scopeForNewToken,
-  noteSessionToken,
-  describeError: (failure) =>
-    failure instanceof TokenError
-      ? tokenErrorText(failure.code, t)
-      : t("tokens.error.save_failed"),
-  t: (key, params) => t(key as Parameters<typeof t>[0], params),
-  notice,
-  error,
-});
 
 /** Подтверждение первой отправки: дальше диалог помнит решение. */
 async function confirmTokenSend(): Promise<void> {
@@ -2858,7 +2602,6 @@ watch(displayValues, () => {
 watch(fieldPick, () => void placeFieldPick(), { flush: "post" });
 
 /** Облачко ленты переезжает вместе с подсветкой и гаснет, если её больше нет. */
-watch(chatPick, () => void placeChatPick(), { flush: "post" });
 watch([displayValues, composerTall, composerCollapsed], () => {
   if (fieldPick.value) void placeFieldPick();
 }, { flush: "post" });
