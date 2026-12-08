@@ -241,12 +241,29 @@ src/
 - **Критерий:** **ChatView < 1500 строк**; выделение, скролл и экспорт без регрессий.
 - **Проверка:** `npx vue-tsc --noEmit`, `npx vitest run`, ручной прогон на телефоне.
 
-### Этап 8. Аудит слоёв и циклов (0.5 ч/д)
+### Этап 8. Аудит слоёв и циклов (08.12.2026, выполнено)
 - `npx madge --circular --extensions ts,vue src` — циклов должно быть 0.
 - `scripts/check-layers.mjs`: запрет импортов `domain → ui|application|infrastructure`,
   `infrastructure → ui`.
 - Добавить шаги в `.github/workflows/deploy.yml` (typecheck → test → layers → build).
 - **Критерий:** CI краснеет при нарушении правила слоёв.
+
+Как сделано:
+
+- `check-layers.mjs` умел больше, чем использовалось: строит граф импортов `src/**`, ищет циклы
+  (сильные связные компоненты, Тарьян) и запрещённые направления слоёв, сравнивает с
+  `scripts/layer-baseline.json`. Не хватало только запуска — руки.
+- `madge` из плана не понадобился: циклы считает сам скрипт, новых зависимостей нет.
+- `.github/workflows/deploy.yml`, job `build`, после `npm ci`: «Слои и циклы импортов» →
+  «Полнота переводов» (`i18n:report --strict`) → «Типы» → «Тесты» → «Сборка» (`npx vite build`
+  без повторного `vue-tsc`). Порядок — от дешёвых к дорогим: слои ~0.3 с, i18n ~0.4 с,
+  типы ~22 с, тесты ~158 с.
+- Замер на 0.2.253: 494 файла / 876 связей, циклов 0, нарушений слоёв 24 (новых 0);
+  тесты 168 файлов / 1562 passed за 158 с; i18n 868/868 во всех 9 локалях.
+- `AGENTS.md`: `npm run check` (typecheck + test + i18n `--strict` + layers) назван обязательным
+  перед пушем, устаревшее «73 файла / 650+ тестов» заменено фактом.
+- Цена решения: новая строка интерфейса без перевода в любой из 9 локалей теперь валит деплой.
+  Это осознанно — локаль молча берёт английский, и без `--strict` регрессия невидима.
 
 ---
 
@@ -640,7 +657,7 @@ _План отстал от кода: блоки «выполнено» ниже
 | 5 Композер | ✅ | `useComposer`, `useComposerHeight`, `useKeyboard`, `useViewport`; `ComposerField/ComposerPanel/ComposerTokenBar.vue` |
 | 6 i18n типизация | ✅ | `LocaleKey` из `en`; каждая локаль объявлена `as const satisfies Record<LocaleKey, string>` → пропуск ключа ловит компилятор в файле локали (`hi/index.ts`), не только тест; `scripts/i18n-report.mjs --strict` в `npm run check` |
 | 7 Лента и компоненты | ⚠️ частично | `MessageFeed/ThoughtsBlock/AttachmentsBlock.vue` + `useFeedScroll/useFeedSelection/useExport` есть; **ChatView = 5240 строк** (цель < 1500) — 4 `send*`-функции ещё inline |
-| 8 Аудит слоёв | ⚠️ частично | `scripts/check-layers.mjs` есть; прогон: 425 файлов, 741 связь, **циклов 0**, нарушений слоёв 23 (новых 0); **в CI не подключён** (`ci.yml`/`deploy.yml` — 0 вхождений) |
+| 8 Аудит слоёв | ✅ | `scripts/check-layers.mjs`: 494 файла, 876 связей, **циклов 0**, нарушений слоёв 24 (новых 0 — исторический долг `lib`); **подключён в CI** (`deploy.yml`: layers → i18n `--strict` → typecheck → test → build) |
 
 Итог: полностью закрыты этапы **0, 0.5, 1, 2, 3, 4, 5, 6** (8 из 10). Остались **7, 8** — частично.
 
@@ -651,7 +668,7 @@ _План отстал от кода: блоки «выполнено» ниже
 | `ChatView.vue` | 10 121 | < 1500 | **5240** (script 4015) |
 | Корень `src/lib` | 181 файл (70+ в корне) | ≤ 15 | **0** `.ts` в корне |
 | Циклы импортов | не измерялись | 0 | **0** |
-| Слои в CI | — | ломает при нарушении | **не подключено** |
+| Слои в CI | — | ломает при нарушении | **подключено** (`deploy.yml`, до сборки) |
 | `src/ui/composables` | — | — | 19 (без тестов) |
 | `src/ui/components` | — | — | 12 `.vue` |
 
@@ -666,8 +683,11 @@ _План отстал от кода: блоки «выполнено» ниже
    `TS1360` в `hi/index.ts`). `i18n-report.mjs --strict` в `npm run check`; i18n-тесты 15/15, все локали 868/868.
 3. **Этап 7 — ChatView < 1500.** Вынести оставшиеся 4 inline `send*` в `useChatSend`/`useChatQueue`;
    довести контрольную точку по строкам.
-4. **Этап 8 — CI.** Добавить `node scripts/check-layers.mjs` (+ `npx madge --circular`) в
-   `.github/workflows/{ci,deploy}.yml`; «нарушений слоёв 23» довести до 0 (все — исторический долг `lib`).
+4. ~~**Этап 8 — CI.**~~ ✅ **Выполнено** (ветка `sess/20261208-layers-ci`): в `deploy.yml` до сборки
+   идут `npm run layers` → `i18n:report --strict` → `typecheck` → `npm test`, сборка — `npx vite build`
+   без повторного `vue-tsc`; `npm run check` назван обязательным перед пушем в `AGENTS.md`.
+   `madge` не понадобился — циклы (Тарьян) считает сам `check-layers.mjs`, лишняя зависимость не нужна.
+   Нарушений слоёв 24, все исторические (`lib`), новых 0 — baseline остаётся.
 5. Прогнать `vue-tsc --noEmit` + полный `vitest run` на main, записать актуальное число тестов
    (baseline было 935) в `docs/refactor-baseline.md`.
 

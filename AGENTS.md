@@ -7,12 +7,16 @@ GitHub Pages, домен `https://gena-ai.space/`. Репозиторий: `serg
 
 ```bash
 npm run typecheck     # vue-tsc --noEmit
-npm test              # vitest run (~73 файла / 650+ тестов)
+npm test              # vitest run (168 файлов / 1562 теста, ~2.5 мин)
 npm run build         # typecheck + vite build
+npm run layers        # слои и циклы импортов; известные нарушения — scripts/layer-baseline.json
 npm run i18n:report   # отчёт по полноте локалей
+npm run check         # всё разом: typecheck + test + i18n --strict + layers
 ```
 
-Перед пушем: `typecheck` → `test` → `build`. Версию бампает CI после деплоя,
+Перед пушем: `npm run check` — это же гоняет CI до сборки. `npm run build`
+проверяет только типы: тесты, циклы импортов и полнота переводов в него не входят,
+поэтому зелёная сборка их не заменяет. Версию бампает CI после деплоя,
 локально `build:release` не нужен.
 
 ## Структура
