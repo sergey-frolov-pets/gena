@@ -179,6 +179,7 @@ export const chatMessages = {
   "chat.regenerateConfirm": "回复及其后的所有消息都将被删除。要重新发送这条消息吗？",
   "chat.showEarlier": "显示更早的消息（{count}）",
   "chat.error.modelsExhausted": "Every model in the list has hit its limit for today.",
+  "chat.error.noAnswer": "本轮结束时没有回答：模型保持了沉默。",
   "chat.privacy.modelOn": "Server model data scan: on",
   "chat.privacy.modelFallback": "Model unavailable — local scanning only",
   "chat.privacy.auto": "自动查找数据",

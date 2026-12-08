@@ -1,4 +1,5 @@
 import { type Ref } from "vue";
+import { isAnswerlessTurn } from "@/domain/message";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { AgentResponse, ListenRequest, TransportAttachment } from "@/lib/agent/agent-client";
 import type { TranslateFn } from "@/i18n/types";
@@ -69,6 +70,8 @@ export function useTurnListen(deps: TurnListenDeps) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), windowMs);
     let heard = false;
+    /** Был ли именно текст ответа: мысли и карточки инструментов ответом не считаются. */
+    let heardText = false;
     /** Сервер ответил на `turn.resume`: знаем, идёт ли ход на самом деле. */
     const resumeState: { value: { active: boolean; frames: number } | null } = { value: null };
     const shown = () => session.id === deps.activeSessionId.value;
@@ -85,10 +88,12 @@ export function useTurnListen(deps: TurnListenDeps) {
           },
           onDelta: (_id, chunk) => {
             heard = true;
+            heardText = true;
             deps.appendStream(session.id, chunk);
           },
           onMessage: async (m) => {
             heard = true;
+            if (m.kind === undefined || m.kind === "text") heardText = true;
             await deps.appendMessage(
               session.id,
               "assistant",
@@ -127,6 +132,9 @@ export function useTurnListen(deps: TurnListenDeps) {
           },
         },
       });
+      // Пустой ответ после догона — не «ответ», а оборванный ход: пусть
+      // вызывающий повторит реплику, иначе человек увидит тишину.
+      if (isAnswerlessTurn(response.reply, heardText)) return "silent";
       const incoming = await deps.collectIncoming(agent, key, response.attachments ?? []);
       // Догон вернул ответ, который уже лежит в истории (тот же `serverId`):
       // не добавляем второй раз и не озвучиваем повторно.

@@ -16,6 +16,7 @@
 import { nextTick } from "vue";
 import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
+import { isAnswerlessTurn } from "@/domain/message";
 import { classifyFailure } from "@/domain/turn/failure";
 import { idleTurn, stepTurn } from "@/domain/turn/machine";
 import { describeError } from "@/lib/app/errors";
@@ -198,6 +199,11 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
      * заново (один раз, чтобы не устроить петлю при недоступном агенте).
      */
     let resend = false;
+    /**
+     * Был ли в кадрах текст ответа. Мысли и карточки инструментов не в счёт:
+     * ход, где модель только подумала и умерла, — это ход без ответа.
+     */
+    let sawText = false;
     const controller = new AbortController();
     patchTurn(session.id, { controller });
     const limit = agent.settings.callLimit;
@@ -226,9 +232,11 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
             patchTurn(session.id, { typing: on });
           },
           delta: (chunk) => {
+            sawText = true;
             appendStream(session.id, chunk);
           },
           message: (frame) => {
+            if (frame.kind === undefined || frame.kind === "text") sawText = true;
             void appendMessage(
               session.id,
               "assistant",
@@ -258,6 +266,14 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
           },
         },
       });
+      if (isAnswerlessTurn(response.reply, sawText)) {
+        // Ход закрылся без текста. Пустой пузырь молчит так же, как зависший
+        // экран, поэтому показываем плашку: у неё уже есть кнопка «Повторить».
+        failed = true;
+        forgetPendingTurn(session.id, pendingText);
+        fail(t("chat.error.noAnswer"));
+        return;
+      }
       const reply = await appendMessage(
         session.id,
         "assistant",

@@ -179,6 +179,7 @@ export const chatMessages = {
   "chat.regenerateConfirm": "سيُحذف الرد وكل الرسائل التالية. هل تريد إرسال الرسالة مرة أخرى؟",
   "chat.showEarlier": "عرض الرسائل الأقدم ({count})",
   "chat.error.modelsExhausted": "Every model in the list has hit its limit for today.",
+  "chat.error.noAnswer": "انتهى الدور دون إجابة: صمت النموذج.",
   "chat.privacy.modelOn": "Server model data scan: on",
   "chat.privacy.modelFallback": "Model unavailable — local scanning only",
   "chat.privacy.auto": "بحث تلقائي عن البيانات",

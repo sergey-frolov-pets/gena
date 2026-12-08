@@ -179,6 +179,7 @@ export const chatMessages = {
   "chat.regenerateConfirm": "Ответ и все следующие сообщения будут удалены. Отправить реплику заново?",
   "chat.showEarlier": "Показать раньше ({count})",
   "chat.error.modelsExhausted": "Все модели из списка на сегодня исчерпаны.",
+  "chat.error.noAnswer": "Ход завершился без ответа: модель промолчала.",
   "chat.privacy.modelOn": "Поиск данных моделью на сервере: включён",
   "chat.privacy.modelFallback": "Модель недоступна — работает локальный поиск",
   "chat.privacy.auto": "Автопоиск данных",
