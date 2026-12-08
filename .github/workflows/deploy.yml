@@ -60,7 +60,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      # Проверки до сборки. Сборка зелёная и при нарушенных слоях, и при
+      # непереведённых ключах (локаль молча берёт английский), и при падающих
+      # тестах — без этих шагов регрессия уезжает в прод незамеченной.
+      - name: Слои и циклы импортов
+        run: npm run layers
+      - name: Полнота переводов
+        run: npm run i18n:report -- --strict
+      - name: Типы
+        run: npm run typecheck
+      - name: Тесты
+        run: npm test
+      # Сборка без повторного typecheck: он уже прошёл шагом выше.
+      - name: Сборка
+        run: npx vite build
         env:
           # Относительные пути: сайт работает и с /gena-ai.space/, и с
           # github.io/gena/ — пока сертификат своего домена не выпущен,
