@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { nextTick, ref } from "vue";
-import { useChatExchange, type ChatExchangeDeps, type ExchangeReply } from "./useChatExchange";
+import { useChatExchange, type ChatExchangeDeps, type ExchangeReply, type ExchangeRequest } from "./useChatExchange";
 import type { Agent, Message, Session } from "@/storage/types";
 
 const agent = (over: Partial<Agent> = {}): Agent =>
@@ -109,6 +109,46 @@ describe("useChatExchange", () => {
     expect(ctx.patchTurn).toHaveBeenCalledWith("s1", { streaming: "" });
     expect(ctx.closeTurn).toHaveBeenCalledWith("s1");
     expect(ctx.pumpQueue).toHaveBeenCalledWith(undefined);
+  });
+
+  it("пустой ответ: плашка с повтором, пустой пузырь не рисуется", async () => {
+    const ctx = setup({
+      sendTurn: vi.fn(async () => ({ reply: "   \n", incoming: [] })),
+    });
+    await ctx.api.run(session(), agent(), "привет", [], history);
+
+    expect(ctx.appendMessage).not.toHaveBeenCalled();
+    expect(ctx.error.value).toBe("chat.error.noAnswer");
+    expect(ctx.forgetPendingTurn).toHaveBeenCalledWith("s1", "привет");
+    expect(ctx.notifyAnswer).not.toHaveBeenCalled();
+    expect(ctx.recordCall).not.toHaveBeenCalled();
+    expect(ctx.pumpQueue).toHaveBeenCalledWith("s1");
+  });
+
+  it("текст в кадрах: пустой reply — не молчание", async () => {
+    const ctx = setup({
+      sendTurn: vi.fn(async (request: ExchangeRequest) => {
+        request.events.delta("часть ответа");
+        return { reply: "", incoming: [] };
+      }),
+    });
+    await ctx.api.run(session(), agent(), "привет", [], history);
+
+    expect(ctx.appendMessage).toHaveBeenCalledTimes(1);
+    expect(ctx.error.value).toBe("");
+  });
+
+  it("карточки инструментов не считаются ответом", async () => {
+    const ctx = setup({
+      sendTurn: vi.fn(async (request: ExchangeRequest) => {
+        request.events.message({ id: "tool-1", kind: "tool_calls", content: "exec" });
+        return { reply: "", incoming: [] };
+      }),
+    });
+    await ctx.api.run(session(), agent(), "привет", [], history);
+
+    expect(ctx.error.value).toBe("chat.error.noAnswer");
+    expect(ctx.pumpQueue).toHaveBeenCalledWith("s1");
   });
 
   it("пул моделей не пишет вызов отдельно", async () => {

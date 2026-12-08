@@ -77,6 +77,37 @@ describe("useTurnListen", () => {
     expect(s.refreshUsage).toHaveBeenCalled();
   });
 
+  it("пустой ответ при догоне: «silent», пустой пузырь не рисуется", async () => {
+    const s = setup({
+      listen: vi.fn(async () => ({ reply: "  " })) as never,
+    });
+
+    const outcome = await s.api.listenTurn(session(), agent(), history, 1_000);
+
+    expect(outcome).toBe("silent");
+    expect(s.appendMessage).not.toHaveBeenCalled();
+    expect(s.recordCall).not.toHaveBeenCalled();
+  });
+
+  it("текст в кадрах при догоне: пустой reply — обычный ответ", async () => {
+    const s = setup({
+      listen: vi.fn(
+        async (
+          _agent: Agent,
+          _key: string,
+          request: { events?: { onDelta?: (id: string, chunk: string) => void } },
+        ) => {
+          request.events?.onDelta?.("srv-1", "кусок");
+          return { reply: "" };
+        },
+      ) as never,
+    });
+
+    const outcome = await s.api.listenTurn(session(), agent(), history, 1_000);
+
+    expect(outcome).toBe("answered");
+  });
+
   it("длительность считается от последней реплики пользователя", async () => {
     const s = setup();
     vi.useFakeTimers();

@@ -179,6 +179,7 @@ export const chatMessages = {
   "chat.regenerateConfirm": "返信とそれ以降のメッセージは削除されます。もう一度送信しますか？",
   "chat.showEarlier": "以前のメッセージを表示（{count}）",
   "chat.error.modelsExhausted": "Every model in the list has hit its limit for today.",
+  "chat.error.noAnswer": "ターンは回答なしで終了しました：モデルは応答しませんでした。",
   "chat.privacy.modelOn": "Server model data scan: on",
   "chat.privacy.modelFallback": "Model unavailable — local scanning only",
   "chat.privacy.auto": "データの自動検索",

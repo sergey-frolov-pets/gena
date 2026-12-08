@@ -179,6 +179,7 @@ export const chatMessages = {
   "chat.regenerateConfirm": "Die Antwort und alle folgenden Nachrichten werden gelöscht. Nachricht erneut senden?",
   "chat.showEarlier": "Frühere anzeigen ({count})",
   "chat.error.modelsExhausted": "Every model in the list has hit its limit for today.",
+  "chat.error.noAnswer": "Der Zug endete ohne Antwort: das Modell blieb stumm.",
   "chat.privacy.modelOn": "Server model data scan: on",
   "chat.privacy.modelFallback": "Model unavailable — local scanning only",
   "chat.privacy.auto": "Daten automatisch suchen",
