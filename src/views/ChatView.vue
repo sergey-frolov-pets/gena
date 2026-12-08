@@ -4,7 +4,7 @@
  * (toolbar → stage с пузырями → dock с композером), данные и транспорт — Gena.
  * Голос: диктовка (Web Speech) и озвучка ответов (Speech Synthesis).
  */
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from "vue";
 import {
   activeProjectId,
   activeServerId,
@@ -49,13 +49,9 @@ import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
 import { usePrivacyGuard } from "@/ui/composables/usePrivacyGuard";
 import { useDraftStorage } from "@/ui/composables/useDraftStorage";
 import { useConnection } from "@/ui/composables/useConnection";
-import { useSelectionBanner } from "@/ui/composables/useSelectionBanner";
-import { useChatPick } from "@/ui/composables/useChatPick";
 import { useFeedSelection } from "@/ui/composables/useFeedSelection";
 import { useExport } from "@/ui/composables/useExport";
 import { useFieldPick } from "@/ui/composables/useFieldPick";
-import { useSelectionGesture } from "@/ui/composables/useSelectionGesture";
-import { useOccurrences } from "@/ui/composables/useOccurrences";
 import { useFeedMeta } from "@/ui/composables/useFeedMeta";
 import { autoTokenIdsOfSession } from "@/domain/privacy/gc";
 import { composerHitAtCaret } from "@/domain/privacy/session-findings";
@@ -195,13 +191,10 @@ import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
 import { historyFor, visibleHistory } from "@/application/history";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
-import { useTokenMode } from "@/views/chat/useTokenMode";
-import { useOccurrenceReplace } from "@/views/chat/useOccurrenceReplace";
-import { useSelectionToken } from "@/views/chat/useSelectionToken";
-import { useTokenComposer } from "@/views/chat/useTokenComposer";
-import { useTokenHighlight } from "@/views/chat/useTokenHighlight";
 import PrivacyComposerChrome from "@/ui/components/PrivacyComposerChrome.vue";
 import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
+import ChatFeedSelection from "@/views/chat/ChatFeedSelection.vue";
+import ChatSelectionBanner from "@/views/chat/ChatSelectionBanner.vue";
 import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
@@ -224,6 +217,7 @@ import TextModal from "@/components/TextModal.vue";
 import SummaryModal from "@/components/SummaryModal.vue";
 import { agentId } from "@/lib/agent/active-agent";
 import { reportAgentUse } from "@/analytics/usage";
+import { useChatTokens } from "@/views/chat/useChatTokens";
 
 /**
  * Открытый диалог. Объявлен в самом начале намеренно: панель приватности и
@@ -449,38 +443,37 @@ const {
   t: (key) => t(key as Parameters<typeof t>[0]),
 });
 
+// Токен-подсистема целиком живёт в useChatTokens (срез 7e, поведение не менялось).
 const {
-  tokenLockOpen,
-  tokenLockText,
-  toggleTokenMode,
-  tokenSheetOpen,
-  tokenPickOpen,
-  tokenNames,
-  tokenTrigger,
-  tokenPickNames,
-  tokenPickVisible,
-  toggleTokenPick,
-  leaveTokenMode,
-} = useTokenMode({
-  busy: () => busy.value,
-  setError: (text) => {
-    error.value = text;
-  },
-  session: () => activeSession.value,
-  isTokenSession,
-  ensureTokens,
-  dialogTokenLinks,
-  agentTokenOnly: () => agentTokenOnly.value,
-  entries: () => tokenEntries.value,
-  visibleNames: () => visibleTokenNames.value,
-  setPendingTokenMode: (value) => {
-    pendingTokenMode.value = value;
-  },
-  setSessionTokenMode,
-  reloadMessages: loadMessages,
-  showNotice,
-  describeError: (e) => describeError(e, t),
-  t,
+  tokenLockOpen, tokenLockText, toggleTokenMode, tokenSheetOpen, tokenPickOpen, tokenNames,
+  tokenTrigger, tokenPickNames, tokenPickVisible, toggleTokenPick, leaveTokenMode, 
+  isPointerDown, onComposerPointerDown, onComposerPointerUp, onComposerSelectSoon, onComposerRelease, hideTokenPicks,
+  onDocSelectionChange, dismissSelection, disposeSelectionGesture, toVisibleOffset, insertTokenName, onComposerInput,
+  messageForms, markedContent, tokenForms, touchForms, spellingsOf, declinedEntries,
+  refusedOffers, offerKey, offerSpans, highlightParts, chatPick, chatPickAnchor,
+  chatPickBox, chatSpellings, placeChatPick, scheduleChatPickPlace, openChatMark, applyChatToken,
+  applyChatSpelling, dismissChatPick, occurrenceList, occurrenceIndex,
+  occurrenceNeedle, occurrenceToken, occurrenceMessageId, occurrencePicking, occurrenceTotal,
+  occurrenceBlockedHint, plainOccurrenceCount, refreshOccurrences, finishOccurrences,
+  stepOccurrence, selectionRange, selectionName, selectionCaseSensitive, selectionShared,
+  selectionSource, selectionConfirm, selectionForcedNew, selectionMatch, selectionAlreadyToken, selectionBanner,
+  bannerFragment, bannerToken, bannerScope, clearSelection, pendingReplaceAll, pendingReplaceAllCount,
+  tokenSessionNow, askReplaceAll, cancelReplaceAll, replaceAllOccurrences, onReplaceClick, 
+  sessionEntryByName, bindEntryToSession, applySelectionDialogName, confirmSelectionReplace, createTokenFromSelection,
+} = useChatTokens({
+  activeSession, agentTokenOnly, busy: { get value() { return busy.value; } },
+  clearFeedSelection: (...args: any[]) => (clearFeedSelection as any)(...args), commitDialogName, compact: { get value() { return compact.value; } },
+  composerEl: { get value() { return composerEl.value; } }, composerField: { get value() { return composerField.value; } }, composerMeasuring: { get value() { return composerMeasuring.value; } },
+  composerOpen: { get value() { return composerOpen.value; }, set value(v) { composerOpen.value = v; } }, dialogTokenLinks, dialogTokenLookup,
+  dismissFieldPick: (...args: any[]) => (dismissFieldPick as any)(...args), displayContent, displayValues: { get value() { return displayValues.value; } },
+  draft, ensureTokens, error,
+  holdVoiceSend: (...args: any[]) => (holdVoiceSend as any)(...args), isAutoToken, isSharedToken,
+  isTokenSession, keyboardBottom: { get value() { return keyboardBottom.value; } }, noteSessionToken,
+  notice, onComposerSelect: (...args: any[]) => (onComposerSelect as any)(...args), onFeedSelectSoon: (...args: any[]) => (onFeedSelectSoon as any)(...args),
+  pendingTokenMode, pendingTokenSend, privacyFindText: { get value() { return privacyFindText.value; } },
+  privacyHighlightFindings: { get value() { return privacyHighlightFindings.value; } }, scopeForNewToken, sessionEntries,
+  setDraftFromField, showNotice, syncComposerField: (...args: any[]) => (syncComposerField as any)(...args),
+  t, visibleTokenNames,
 });
 
 
@@ -490,30 +483,6 @@ const {
  * Механика — в `useSelectionGesture`. Что считать выделением, решает
  * `onComposerSelect` ниже: он смотрит в черновик и справочник.
  */
-const {
-  hasComposerSelection,
-  isPointerDown,
-  onPointerDown: onComposerPointerDown,
-  onPointerUp: onComposerPointerUp,
-  selectSoon: onComposerSelectSoon,
-  release: onComposerRelease,
-  hidePicks: hideTokenPicks,
-  onDocSelectionChange,
-  dismiss: dismissSelection,
-  dispose: disposeSelectionGesture,
-} = useSelectionGesture({
-  composerEl: () => composerEl.value,
-  measuring: () => composerMeasuring.value,
-  onSelect: () => onComposerSelect(),
-  onFeedSelect: () => onFeedSelectSoon(),
-  // Кликом мимо только прячем UI — closeFieldPick снимал бы токен обратно.
-  closeFieldPick: () => dismissFieldPick(),
-  closeChatPick: () => clearChatPick(),
-  clearSelection: () => clearSelection(),
-  clearFeedSelection: () => clearFeedSelection(),
-  finishOccurrences: () => finishOccurrences(),
-  holdVoiceSend: () => holdVoiceSend(),
-});
 
 /**
  * Поле ввода в режиме токенов: черновик, каретка, вставка `⟦имя⟧`.
@@ -521,40 +490,6 @@ const {
  * Зависимости — геттерами: поле, `composerField` и ширина панели объявлены
  * ниже по файлу, и прямая ссылка на них поймала бы TDZ.
  */
-const {
-  toVisibleOffset,
-  insertTokenName,
-  onComposerInput,
-} = useTokenComposer({
-  draft: () => draft.value,
-  composerEl: () => composerEl.value,
-  composerField: () => composerField.value,
-  displayValues: () => displayValues.value,
-  entries: () => sessionEntries.value,
-  tokenForms: () => tokenForms,
-  tokenLookup: dialogTokenLookup,
-  tokenTrigger: () => tokenTrigger.value,
-  tokenPickOpen: () => tokenPickOpen.value,
-  setDraft: (text) => {
-    draft.value = text;
-  },
-  setDraftFromField,
-  setTokenTrigger: (value) => {
-    tokenTrigger.value = value;
-  },
-  setTokenPickOpen: (value) => {
-    tokenPickOpen.value = value;
-  },
-  compact: () => compact.value,
-  composerOpen: () => composerOpen.value,
-  openComposer: () => {
-    composerOpen.value = true;
-  },
-  hasSelection: () => Boolean(selectionRange.value),
-  hasComposerSelection,
-  onComposerSelectSoon,
-  ensureTokens,
-});
 
 /**
  * «Другой» в облачке: выделение поставили мы сами, и плашка должна открыться
@@ -771,128 +706,8 @@ function openSelectionForRename(args: {
   if (at >= 0) occurrenceIndex.value = at;
 }
 
-const {
-  messageForms,
-  markedContent,
-  tokenForms,
-  touchForms,
-  spellingsOf,
-  declinedEntries,
-  refusedOffers,
-  offerKey,
-  offerSpans,
-  highlightParts,
-} = useTokenHighlight({
-  session: () => activeSession.value,
-  draft: () => draft.value,
-  displayValues: () => displayValues.value,
-  entries: () => sessionEntries.value,
-  privacyText: () => privacyFindText.value,
-  privacyFindings: () => privacyHighlightFindings.value,
-  isTokenSession,
-  displayContent,
-  tokenEntryByName,
-  dialogTokenLookup,
-  isAutoToken,
-  isSharedToken,
-});
-
-
-
-
-const {
-  chatPick,
-  chatPickAnchor,
-  chatPickBox,
-  chatSpellings,
-  placeChatPick,
-  scheduleChatPickPlace,
-  openChatMark,
-  applyChatToken,
-  applyChatSpelling,
-  dismissChatPick,
-  clearChatPick,
-  disposeChatPick,
-} = useChatPick({
-  messages,
-  messageForms,
-  keyboardBottom: () => keyboardBottom.value,
-  spellings: (name) => spellingsOf(name),
-  tokenEntryByName,
-  editMessage,
-});
-
-onBeforeUnmount(disposeChatPick);
 
 /* ── Вхождения значения: стрелки и «Заменить все» ─────────────────────── */
-
-const {
-  occurrenceList,
-  occurrenceIndex,
-  occurrenceNeedle,
-  occurrenceToken,
-  occurrenceMessageId,
-  occurrenceCaseSensitive,
-  occurrencePicking,
-  occurrenceTotal,
-  occurrenceCurrent,
-  occurrenceBlockedHint,
-  plainOccurrenceCount,
-  refreshOccurrences,
-  startOccurrences,
-  finishOccurrences,
-  stepOccurrence,
-  ensureOccurrenceState,
-} = useOccurrences({
-  draft,
-  messages,
-  tokenSession: () => isTokenSession(activeSession.value),
-  visibleOffset: (offset) =>
-    visibleOffsetForDraft(
-      draft.value,
-      offset,
-      displayValues.value,
-      formLookup(tokenForms),
-      dialogTokenLookup,
-    ),
-  composerEl: () => composerEl.value,
-  tokenEntryByName,
-  selection: () => {
-    const range = selectionRange.value;
-    const name = selectionMatch.value?.name ?? "";
-    return range && name ? { text: range.text, name } : null;
-  },
-  t,
-  onFinish: () => cancelReplaceAll(),
-});
-
-const {
-  selectionRange,
-  selectionName,
-  selectionCaseSensitive,
-  selectionShared,
-  selectionSource,
-  selectionConfirm,
-  selectionForcedNew,
-  selectionMatch,
-  selectionAlreadyToken,
-  selectionBanner,
-  bannerFragment,
-  bannerToken,
-  bannerScope,
-  clearSelection,
-} = useSelectionBanner({
-  entries: () => declinedEntries.value,
-  tokenSession: () => isTokenSession(activeSession.value),
-  pendingSend: pendingTokenSend,
-  occurrences: {
-    token: occurrenceToken,
-    needle: occurrenceNeedle,
-    total: occurrenceTotal,
-    current: occurrenceCurrent,
-  },
-  t: (key) => t(key),
-});
 // Сменили диалог — серия замен и плашка ленты относились к прежнему.
 watch(activeSessionId, () => {
   finishOccurrences();
@@ -905,38 +720,6 @@ watch(activeSessionId, () => {
  * Зависимости — ссылками и геттерами: `selectionMatch` объявлен выше,
  * `applySelectionToken` — в `useSelectionToken` ниже, вызывается позже.
  */
-const {
-  pendingReplaceAll,
-  pendingReplaceAllCount,
-  tokenSessionNow,
-  askReplaceAll,
-  cancelReplaceAll,
-  replaceAllOccurrences,
-  onReplaceClick,
-  settleOccurrences,
-} = useOccurrenceReplace({
-  draft,
-  messages,
-  tokenForms,
-  tokenSession: () => isTokenSession(activeSession.value),
-  series: {
-    current: occurrenceCurrent,
-    index: occurrenceIndex,
-    needle: occurrenceNeedle,
-    token: occurrenceToken,
-    total: occurrenceTotal,
-    caseSensitive: occurrenceCaseSensitive,
-    refresh: refreshOccurrences,
-    finish: finishOccurrences,
-    ensure: ensureOccurrenceState,
-  },
-  editMessage,
-  clearSelection,
-  selectionMatch: () => selectionMatch.value,
-  applySelectionToken: (name) => applySelectionToken(name),
-  notice,
-  t,
-});
 
 /**
  * Токен из выделения: вставить готовый, завести новый, дать имя этому диалогу.
@@ -944,43 +727,6 @@ const {
  * Зависимости — ссылками и геттерами: поле и `syncComposerField` объявлены
  * ниже по файлу, прямая ссылка поймала бы TDZ.
  */
-const {
-  sessionEntryByName,
-  bindEntryToSession,
-  applySelectionToken,
-  applySelectionDialogName,
-  confirmSelectionReplace,
-  createTokenFromSelection,
-} = useSelectionToken({
-  draft,
-  tokenForms,
-  sessionEntries: () => sessionEntries.value,
-  activeSessionId: () => activeSessionId.value,
-  selectionRange,
-  selectionName,
-  selectionCaseSensitive,
-  selectionShared,
-  selectionMatch: () => selectionMatch.value,
-  selectionConfirm,
-  clearSelection,
-  composerEl: () => composerEl.value,
-  syncComposerField: () => syncComposerField(),
-  toVisibleOffset,
-  startOccurrences,
-  settleOccurrences,
-  commitDialogName,
-  saveToken,
-  nextFreeTokenName,
-  scopeForNewToken,
-  noteSessionToken,
-  describeError: (failure) =>
-    failure instanceof TokenError
-      ? tokenErrorText(failure.code, t)
-      : t("tokens.error.save_failed"),
-  t: (key, params) => t(key as Parameters<typeof t>[0], params),
-  notice,
-  error,
-});
 
 /** Подтверждение первой отправки: дальше диалог помнит решение. */
 async function confirmTokenSend(): Promise<void> {
@@ -1114,8 +860,8 @@ const {
   onOther: (pick) => fieldPickOther(pick),
 });
 
-/** Поле имени в плашке: фокус после «Другого». */
-const selectionNameEl = ref<HTMLInputElement | null>(null);
+/** Плашка выделения: фокус в поле имени после «Другого». */
+const selectionBannerEl = ref<{ focusName(): void } | null>(null);
 
 /**
  * «Другой» в облачке: предложенное имя не подходит.
@@ -1143,7 +889,7 @@ function fieldPickOther(pick: FieldPick): void {
   area.setSelectionRange(start, end);
   onComposerSelect();
   void nextTick(() => {
-    selectionNameEl.value?.focus();
+    selectionBannerEl.value?.focusName();
   });
 }
 
@@ -2858,7 +2604,6 @@ watch(displayValues, () => {
 watch(fieldPick, () => void placeFieldPick(), { flush: "post" });
 
 /** Облачко ленты переезжает вместе с подсветкой и гаснет, если её больше нет. */
-watch(chatPick, () => void placeChatPick(), { flush: "post" });
 watch([displayValues, composerTall, composerCollapsed], () => {
   if (fieldPick.value) void placeFieldPick();
 }, { flush: "post" });
@@ -4338,123 +4083,21 @@ provideChatState({
             'is-float': compact && !composerOpen,
           }"
         >
-      <div
+      <ChatFeedSelection
         v-if="feedPanel && feedSelection"
-        class="chat-panel__selection is-feed"
-        role="group"
-        :aria-label="t('chat.tokens.selection')"
-      >
-        <span class="chat-panel__selection-text" :title="feedSelection.text">
-          «{{ feedSelection.text }}»
-        </span>
-          <template v-if="feedMatch && !feedAlreadyToken">
-          <span class="chat-panel__selection-target">⟦{{ feedMatch.name }}⟧</span>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.replaceSelection')"
-            :aria-label="t('chat.tokens.replaceSelection')"
-            @click="replaceSelectionInMessage()"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m5 13 4 4L19 7" />
-            </svg>
-          </button>
-        </template>
-        <template v-else-if="feedAlreadyToken">
-          <input
-            v-model="feedName"
-            class="chat-panel__selection-input"
-            type="text"
-            :placeholder="t('chat.tokens.dialogName')"
-            :aria-label="t('chat.tokens.dialogName')"
-            @keydown.enter.prevent="applyFeedDialogName()"
-          />
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.dialogName')"
-            :aria-label="t('chat.tokens.dialogName')"
-            :disabled="!feedName.trim()"
-            @click="applyFeedDialogName()"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m5 13 4 4L19 7" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.untokenize')"
-            :aria-label="t('chat.tokens.untokenize')"
-            @click="untokenizeSelectionInMessage"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </template>
-        <template v-else>
-          <input
-            v-model="feedName"
-            class="chat-panel__selection-input"
-            type="text"
-            :placeholder="t('tokens.name')"
-            :aria-label="t('tokens.name')"
-            @keydown.enter.prevent="createTokenFromFeed()"
-          />
-          <button
-            type="button"
-            class="chat-panel__token-btn is-icon"
-            v-tip="t('chat.tokens.makeToken')"
-            :aria-label="t('chat.tokens.makeToken')"
-            :disabled="!feedName.trim()"
-            @click="createTokenFromFeed"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-          <span
-            v-if="nameSuggestions.length > 0"
-            class="chat-panel__selection-suggest"
-          >
-            <button
-              v-for="name in nameSuggestionGroups.dictionary"
-              :key="`dict-${name}`"
-              type="button"
-              class="chat-panel__selection-sug"
-              @click="feedName = name"
-            >
-              ⟦{{ name }}⟧
-            </button>
-            <button
-              v-for="name in nameSuggestionGroups.dialog"
-              :key="`dialog-${name}`"
-              type="button"
-              class="chat-panel__selection-sug is-dialog"
-              @click="feedName = name"
-            >
-              ⟦{{ name }}⟧
-            </button>
-            </span>
-          <label class="chat-panel__selection-case">
-            <input v-model="feedShared" type="checkbox" />
-            <span>{{ t("tokens.shared") }}</span>
-          </label>
-        </template>
-        <button
-          type="button"
-          class="chat-panel__selection-close"
-          v-tip="t('chat.cancel')"
-          :aria-label="t('chat.cancel')"
-          @click="clearFeedSelection"
-        >
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
+        :selection="feedSelection"
+        :match="feedMatch"
+        :already-token="feedAlreadyToken"
+        v-model:name="feedName"
+        v-model:shared="feedShared"
+        :groups="nameSuggestionGroups"
+        :has-suggestions="nameSuggestions.length > 0"
+        @replace="replaceSelectionInMessage()"
+        @apply-dialog-name="applyFeedDialogName()"
+        @untokenize="untokenizeSelectionInMessage"
+        @create="createTokenFromFeed()"
+        @clear="clearFeedSelection"
+      />
 
       <p v-if="!online" class="chat-panel__warning" role="alert">{{ t("chat.offline") }}</p>
       <p v-if="dictationListening" class="chat-panel__recording" role="status" aria-live="polite">
@@ -4701,138 +4344,30 @@ provideChatState({
           </div>
         </div>
 
-        <div
+        <ChatSelectionBanner
           v-if="selectionBanner"
-          class="chat-panel__selection"
-          role="group"
-          :aria-label="t('chat.tokens.selection')"
-        >
-          <span class="chat-panel__selection-text" :title="bannerFragment">
-            «{{ bannerFragment }}»
-          </span>
-          <template v-if="(selectionMatch || occurrenceToken) && !selectionAlreadyToken">
-            <span class="chat-panel__selection-target">⟦{{ bannerToken }}⟧</span>
-            <span v-if="occurrenceTotal > 1" class="chat-panel__selection-nav">
-              <button
-                type="button"
-                class="chat-panel__selection-arrow"
-                v-tip="t('chat.tokens.prevOccurrence')"
-                :aria-label="t('chat.tokens.prevOccurrence')"
-                @click="stepOccurrence(-1)"
-              >
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m14 6-6 6 6 6" />
-                </svg>
-              </button>
-              <span class="chat-panel__selection-count">
-                {{ t("chat.tokens.occurrence", { index: occurrenceIndex + 1, total: occurrenceTotal }) }}
-              </span>
-              <button
-                type="button"
-                class="chat-panel__selection-arrow"
-                v-tip="t('chat.tokens.nextOccurrence')"
-                :aria-label="t('chat.tokens.nextOccurrence')"
-                @click="stepOccurrence(1)"
-              >
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m10 6 6 6-6 6" />
-                </svg>
-              </button>
-            </span>
-            <span v-if="bannerScope" class="chat-panel__selection-scope">{{ bannerScope }}</span>
-            <button
-              v-if="!selectionAlreadyToken"
-              type="button"
-              class="chat-panel__token-btn is-icon"
-              v-tip="t('chat.tokens.replaceSelection')"
-              :aria-label="t('chat.tokens.replaceSelection')"
-              @click="onReplaceClick"
-            >
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m5 13 4 4L19 7" />
-              </svg>
-            </button>
-            <button
-              v-if="occurrenceTotal > 1 && tokenSessionNow"
-              type="button"
-              class="chat-panel__token-btn chat-panel__selection-all"
-              @click="askReplaceAll"
-            >
-              {{ t("chat.tokens.replaceAll", { count: occurrenceTotal }) }}
-            </button>
-          </template>
-          <template v-else>
-            <input
-              ref="selectionNameEl"
-              v-model="selectionName"
-              class="chat-panel__selection-input"
-              type="text"
-              :placeholder="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('tokens.name')"
-              :aria-label="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('tokens.name')"
-              @keydown.enter.prevent="selectionAlreadyToken ? applySelectionDialogName() : createTokenFromSelection()"
-            />
-            <button
-              type="button"
-              class="chat-panel__token-btn is-icon"
-              v-tip="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('chat.tokens.makeToken')"
-              :aria-label="selectionAlreadyToken ? t('chat.tokens.dialogName') : t('chat.tokens.makeToken')"
-              :disabled="!selectionName.trim()"
-              @click="selectionAlreadyToken ? applySelectionDialogName() : createTokenFromSelection()"
-            >
-              <svg v-if="selectionAlreadyToken" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m5 13 4 4L19 7" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </button>
-            <span
-              v-if="nameSuggestions.length > 0"
-              class="chat-panel__selection-suggest"
-            >
-              <button
-                v-for="name in nameSuggestionGroups.dictionary"
-                :key="`dict-${name}`"
-                type="button"
-                class="chat-panel__selection-sug"
-                @click="selectionName = name"
-              >
-                ⟦{{ name }}⟧
-              </button>
-              <button
-                v-for="name in nameSuggestionGroups.dialog"
-                :key="`dialog-${name}`"
-                type="button"
-                class="chat-panel__selection-sug is-dialog"
-                @click="selectionName = name"
-              >
-                ⟦{{ name }}⟧
-              </button>
-            </span>
-            <label v-if="!selectionAlreadyToken" class="chat-panel__selection-case">
-              <input v-model="selectionCaseSensitive" type="checkbox" />
-              <span>{{ t("tokens.caseSensitive") }}</span>
-            </label>
-            <label v-if="!selectionAlreadyToken" class="chat-panel__selection-case">
-              <input v-model="selectionShared" type="checkbox" />
-              <span>{{ t("tokens.shared") }}</span>
-            </label>
-          </template>
-          <span v-if="occurrenceBlockedHint" class="chat-panel__selection-hint">
-            {{ occurrenceBlockedHint }}
-          </span>
-          <button
-            type="button"
-            class="chat-panel__selection-close"
-            v-tip="t('chat.cancel')"
-            :aria-label="t('chat.cancel')"
-            @click="dismissSelection"
-          >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </div>
+          ref="selectionBannerEl"
+          :fragment="bannerFragment"
+          :token="bannerToken"
+          :scope="bannerScope"
+          :has-match="!!selectionMatch || !!occurrenceToken"
+          :already-token="selectionAlreadyToken"
+          :occurrence-total="occurrenceTotal"
+          :occurrence-index="occurrenceIndex"
+          :token-session="tokenSessionNow"
+          v-model:name="selectionName"
+          v-model:case-sensitive="selectionCaseSensitive"
+          v-model:shared="selectionShared"
+          :groups="nameSuggestionGroups"
+          :has-suggestions="nameSuggestions.length > 0"
+          :blocked-hint="occurrenceBlockedHint"
+          @step="stepOccurrence($event)"
+          @replace="onReplaceClick"
+          @replace-all="askReplaceAll"
+          @apply-dialog-name="applySelectionDialogName()"
+          @create="createTokenFromSelection()"
+          @dismiss="dismissSelection"
+        />
       </form>
       <div v-if="stickBottom && composerOpen" class="chat-panel__footer">
         <AppFooter @about="emit('open-about')" />
@@ -5072,7 +4607,7 @@ provideChatState({
 <!-- стили разнесены по файлам 30.11.2026: shell / tokens / dock-modes (scoped),
      controls / markdown / server-sheet (глобальные). Порядок блоков сохраняет каскад. -->
 <style scoped src="../ui/styles/chat/shell.css"></style>
-<style scoped src="../ui/styles/chat/tokens.css"></style>
+<style src="../ui/styles/chat/tokens.css"></style>
 <style scoped src="../ui/styles/chat/pick.css"></style>
 <style scoped src="../ui/styles/chat/dock-modes.css"></style>
 <style src="../ui/styles/chat/controls.css"></style>
