@@ -82,4 +82,24 @@ describe("parseCommandButtons: фраза в хвосте абзаца", () => {
     const r = parseCommandButtons("Скажи да или нет, и я продолжу работу по плану.");
     expect(r.buttons).toEqual([]);
   });
+
+  it("правила задаются из настроек: своё правило матчится, отключённое дефолтное — нет", async () => {
+    const { resetCommandButtonsForTests } = await import("./command-buttons");
+    const { seedSettings } = await import("./command-buttons");
+    seedSettings({
+      enabled: true,
+      slashCommands: "/approve\n",
+      phrases: "делать\\s*[!?] = Делать?\n",
+    });
+    resetCommandButtonsForTests();
+    // /project есть в старом хардкоде, но не в настройках → кнопки нет.
+    const r1 = parseCommandButtons("/project abc\nПлан готов.");
+    expect(r1.buttons).toEqual([]);
+    // /approve задан как «сырая строка» → кнопка с raw-текстом как лейбл.
+    const r2 = parseCommandButtons("/approve 42\nГотово.");
+    expect(r2.buttons).toEqual([{ raw: "/approve 42", label: "/approve 42" }]);
+    // Своё фразовое правило работает.
+    const r3 = parseCommandButtons("План готов.\nДелать?");
+    expect(r3.buttons).toEqual([{ raw: "Делать?", label: "Делать?" }]);
+  });
 });

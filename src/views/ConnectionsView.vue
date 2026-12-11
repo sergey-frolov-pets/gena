@@ -1617,11 +1617,20 @@ function addMixRoute(): void {
     </label>
 
     <label class="field">
-      <span class="field-label">Дополнительные фразы (одна на строку: «текст = подпись»)</span>
+      <span class="field-label">Slash-команды (одна на строку: «/cmd = подпись», «%s» — аргумент; «/cmd <арг> = …» — с аргументом)</span>
       <textarea
-        v-model="commandButtonSettings.customPhrases"
-        rows="4"
-        placeholder="поехали = Поехали&#10;апрув = Подтвердить"
+        v-model="commandButtonSettings.slashCommands"
+        rows="6"
+        placeholder="/approve <арг> = Подтвердить %s&#10;/vault = Статус сейфа"
+      ></textarea>
+    </label>
+
+    <label class="field">
+      <span class="field-label">Фразы-подтверждения (одна на строку: «regex = подпись»)</span>
+      <textarea
+        v-model="commandButtonSettings.phrases"
+        rows="5"
+        placeholder="поехали = Поехали&#10;делать\s*[!?] = Делать?"
       ></textarea>
     </label>
 
