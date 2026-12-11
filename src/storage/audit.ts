@@ -13,6 +13,9 @@ import type { AuditEntry, PrivacyMode } from "@/storage/types";
 /** Сколько записей держим: журнал нужен недавний, а не вечный. */
 const AUDIT_LIMIT = 500;
 
+/** Последний выданный createdAt: гарантирует монотонность быстрых серий. */
+let lastCreatedAt = 0;
+
 export interface AuditInput {
   agentId: string;
   sessionId?: string;
@@ -36,19 +39,29 @@ export async function recordAudit(input: AuditInput): Promise<AuditEntry> {
     trusted: input.trusted,
     tokens: Math.max(0, Math.trunc(input.tokens ?? 0)),
     chars: Math.max(0, Math.trunc(input.chars ?? 0)),
-    createdAt: Date.now(),
+    // Монотонность: Date.now() даёт мс, серия быстрых записей получает равные
+    // времена, и обрезка по индексу может удалить свежую запись. Сдвигаем на 1.
+    createdAt: Math.max(Date.now(), lastCreatedAt + 1),
   };
+  lastCreatedAt = entry.createdAt;
   const db = await getDb();
   await db.put("audit", entry);
   await trimAudit(db);
   return entry;
 }
 
-/** Свежие записи первыми. */
+/** Свежие записи первыми. createdAt округляется до мс — при равных временах
+ * сортируем по id, чтобы порядок не зависел от капризов индекса. */
 export async function listAudit(limit = 100): Promise<AuditEntry[]> {
   const db = await getDb();
   const all = await db.getAllFromIndex("audit", "by-created-at");
-  return all.reverse().slice(0, Math.max(0, limit));
+  return all
+    .sort(
+      (a, b) =>
+        b.createdAt - a.createdAt ||
+        (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+    )
+    .slice(0, Math.max(0, limit));
 }
 
 export async function clearAudit(): Promise<void> {
