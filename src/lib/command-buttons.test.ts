@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { parseCommandButtons } from "./command-buttons";
 
@@ -78,9 +78,45 @@ describe("parseCommandButtons: команды ищутся по всему те�
     expect(r1.buttons).toEqual([]);
     // /approve задан как «сырая строка» → кнопка с raw-текстом как лейбл.
     const r2 = parseCommandButtons("/approve 42\nГотово.");
-    expect(r2.buttons).toEqual([{ raw: "/approve 42", label: "/approve 42" }]);
+    expect(r2.buttons).toEqual([{ raw: "/approve 42", label: "/approve 42", send: "/approve 42" }]);
     // Своё фразовое правило работает.
     const r3 = parseCommandButtons("План готов.\nДелать?");
-    expect(r3.buttons).toEqual([{ raw: "Делать?", label: "Делать?" }]);
+    expect(r3.buttons).toEqual([{ raw: "Делать?", label: "Делать?", send: "Делать?" }]);
+  });
+});
+
+describe("тройки: raw/label/send и markdown-триггеры", () => {
+  beforeEach(async () => {
+    const { resetCommandButtonsForTests, seedSettings } = await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({
+      enabled: true,
+      slashCommands: "/approve <арг> = Подтвердить %s = /approve %s\n",
+      phrases: "согласен[?!.]* = Да = Да\nделать\\s*[!?] = Делать?\n",
+    });
+  });
+
+  it("третье поле — что отправить при клике", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("План готов. Согласен?");
+    expect(r.buttons[0]).toEqual({ raw: "Согласен?", label: "Да", send: "Да" });
+  });
+
+  it("без третьего поля send = label", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("Ну что.\nДелать?");
+    expect(r.buttons[0]).toEqual({ raw: "Делать?", label: "Делать?", send: "Делать?" });
+  });
+
+  it("markdown-жирный триггер в отдельной строке матчится", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("Итого:\n**Согласен?**");
+    expect(r.buttons[0]?.label).toBe("Да");
+  });
+
+  it("слэш с аргументом: send подставляет %s", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("/approve 12345");
+    expect(r.buttons[0]).toEqual({ raw: "/approve 12345", label: "Подтвердить 12345", send: "/approve 12345" });
   });
 });
