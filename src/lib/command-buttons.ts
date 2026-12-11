@@ -195,7 +195,7 @@ function matchLine(
         const label = rule.label ? rule.label.replace("%s", arg) : trimmed;
         const send = rule.send
           ? rule.send.replace("%s", arg)
-          : label;
+          : trimmed;
         return { raw: trimmed, label, send };
       }
     }

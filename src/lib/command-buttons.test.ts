@@ -108,6 +108,23 @@ describe("тройки: raw/label/send и markdown-триггеры", () => {
     expect(r.buttons[0]).toEqual({ raw: "Делать?", label: "Делать?", send: "Делать?" });
   });
 
+  it("slash с лейблом без третьего поля: send = исходная строка, не лейбл", async () => {
+    const { parseCommandButtons, resetCommandButtonsForTests, seedSettings } =
+      await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({
+      enabled: true,
+      slashCommands: "/approve <арг> = Подтвердить #%s\n",
+      phrases: "",
+    });
+    const r = parseCommandButtons("/approve 12345");
+    expect(r.buttons[0]).toEqual({
+      raw: "/approve 12345",
+      label: "Подтвердить #12345",
+      send: "/approve 12345",
+    });
+  });
+
   it("markdown-жирный триггер в отдельной строке матчится", async () => {
     const { parseCommandButtons } = await import("./command-buttons");
     const r = parseCommandButtons("Итого:\n**Согласен?**");
