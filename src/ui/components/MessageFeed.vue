@@ -139,6 +139,7 @@ const emit = defineEmits<{
         @share-attachment="emit('share-attachment', $event)"
         @markdown-click="emit('markdown-click', $event)"
         @message-click="emit('message-click', $event, entry.message)"
+        @command-run="emit('command-run', $event)"
         @image-load="emit('image-load')"
       />
     </template>
