@@ -13,7 +13,7 @@ export const appMessages = {
   "app.font.mono": "等幅",
   "app.fontSize": "サイズ",
   "app.chatWidth": "対話の幅",
-  "app.nav.connections": "接続",
+  "app.nav.connections": "設定",
   "app.nav.chat": "チャット",
   "app.nav.sessions": "セッション",
   "app.nav.about": "について",

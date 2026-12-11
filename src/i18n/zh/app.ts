@@ -13,7 +13,7 @@ export const appMessages = {
   "app.font.mono": "等宽",
   "app.fontSize": "字号",
   "app.chatWidth": "对话宽度",
-  "app.nav.connections": "连接",
+  "app.nav.connections": "设置",
   "app.nav.chat": "聊天",
   "app.nav.sessions": "会话",
   "app.nav.about": "关于",
