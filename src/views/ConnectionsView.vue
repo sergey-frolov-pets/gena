@@ -1607,8 +1607,8 @@ function addMixRoute(): void {
     <h3 class="block-title">Кнопки команд</h3>
     <p class="small">
       Команды и короткие подтверждения в ответах ассистента превращаются в
-      кнопки: строка прячется из текста, клик отправляет её как обычное
-      сообщение.
+      кнопки. Формат — тройка: <b>что в чате = что на кнопке = что отправить</b>.
+      Третье поле необязательно: без него клик отправляет текст с кнопки.
     </p>
 
     <label class="check">
@@ -1617,20 +1617,20 @@ function addMixRoute(): void {
     </label>
 
     <label class="field">
-      <span class="field-label">Slash-команды (одна на строку: «/cmd = подпись», «%s» — аргумент; «/cmd <арг> = …» — с аргументом)</span>
+      <span class="field-label">Slash-команды (одна на строку: «/cmd = подпись = что отправить», «%s» — аргумент; третье поле необязательно)</span>
       <textarea
         v-model="commandButtonSettings.slashCommands"
         rows="6"
-        placeholder="/approve <арг> = Подтвердить %s&#10;/vault = Статус сейфа"
+        placeholder="/approve <арг> = Подтвердить %s = /approve %s&#10;/vault = Статус сейфа"
       ></textarea>
     </label>
 
     <label class="field">
-      <span class="field-label">Фразы-подтверждения (одна на строку: «regex = подпись»)</span>
+      <span class="field-label">Фразы-подтверждения (одна на строку: «regex = подпись = что отправить»; третье поле необязательно)</span>
       <textarea
         v-model="commandButtonSettings.phrases"
         rows="5"
-        placeholder="поехали = Поехали&#10;делать\s*[!?] = Делать?"
+        placeholder="согласен[?!.]* = Ответить «Да» = Да&#10;делать\s*[!?] = Делать?"
       ></textarea>
     </label>
 

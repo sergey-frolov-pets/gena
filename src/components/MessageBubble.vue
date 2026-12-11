@@ -121,7 +121,7 @@ const canExport = computed(
         :key="btn.raw"
         type="button"
         class="chat-panel__cmd-button"
-        @click.stop="emit('commandRun', btn.raw)"
+        @click.stop="emit('commandRun', btn.send)"
       >
         {{ btn.label }}
       </button>
