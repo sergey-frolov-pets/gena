@@ -13,7 +13,7 @@ export const appMessages = {
   "app.font.mono": "Моно",
   "app.fontSize": "Размер",
   "app.chatWidth": "Ширина диалога",
-  "app.nav.connections": "Подключения",
+  "app.nav.connections": "Настройки",
   "app.nav.chat": "Чат",
   "app.nav.sessions": "Сессии",
   "app.nav.about": "О программе",

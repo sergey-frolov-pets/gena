@@ -62,6 +62,7 @@ import {
 } from "@/lib/server/server-settings-file";
 import { newId } from "@/shared/id";
 import { notifyAnswer, type PermissionState } from "@/lib/ui/notifications";
+import { useCommandButtons } from "@/lib/command-buttons";
 import {
   fetchPushStatus,
   pushState,
@@ -76,6 +77,10 @@ import { useNotificationsState } from "@/ui/composables/useNotificationsState";
 import type { GenaServer } from "@/storage/types";
 
 const { t } = useLocale();
+
+// --- Кнопки команд ---
+// Словарь и persist — в `@/lib/command-buttons`; здесь переключатель и фразы.
+const { settings: commandButtonSettings } = useCommandButtons();
 
 // --- Уведомления ---
 // Политика показа — в `@/lib/notifications`; здесь переключатели и кнопки.
@@ -1597,6 +1602,28 @@ function addMixRoute(): void {
         </span>
       </div>
     </div>
+
+    <hr class="block-split" />
+    <h3 class="block-title">Кнопки команд</h3>
+    <p class="small">
+      Команды и короткие подтверждения в ответах ассистента превращаются в
+      кнопки: строка прячется из текста, клик отправляет её как обычное
+      сообщение.
+    </p>
+
+    <label class="check">
+      <input v-model="commandButtonSettings.enabled" type="checkbox" />
+      Показывать кнопки команд
+    </label>
+
+    <label class="field">
+      <span class="field-label">Дополнительные фразы (одна на строку: «текст = подпись»)</span>
+      <textarea
+        v-model="commandButtonSettings.customPhrases"
+        rows="4"
+        placeholder="поехали = Поехали&#10;апрув = Подтвердить"
+      ></textarea>
+    </label>
 
     <hr class="block-split" />
     <h3 class="block-title">{{ t("connections.notify.title") }}</h3>

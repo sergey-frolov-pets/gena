@@ -12,6 +12,7 @@ import { computed } from "vue";
 import AttachmentsBlock from "@/ui/components/AttachmentsBlock.vue";
 import { useLocale } from "@/i18n";
 import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
+import { parseCommandButtons } from "@/lib/command-buttons";
 import type { Message, MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(
@@ -71,6 +72,8 @@ const emit = defineEmits<{
   markdownClick: [event: MouseEvent];
   /** Клик по пузырю: свою реплику забираем в поле ввода. */
   messageClick: [event: MouseEvent];
+  /** Клик по кнопке команды — отправить её как обычное сообщение. */
+  commandRun: [raw: string];
   /** Картинка догрузилась — лента держит нижнюю границу. */
   imageLoad: [];
 }>();
@@ -78,7 +81,13 @@ const emit = defineEmits<{
 const { t } = useLocale();
 
 const labels = computed(() => markdownLabels(t));
-const html = computed(() => mdHtml(props.text, labels.value));
+// Кнопки команд: только у ответов ассистента, команда вырезается из текста.
+const parsed = computed(() =>
+  props.message.role === "assistant"
+    ? parseCommandButtons(props.text)
+    : { buttons: [], displayText: props.text },
+);
+const html = computed(() => mdHtml(parsed.value.displayText, labels.value));
 const editHtml = computed(() => props.editTexts.map((value) => mdHtml(value, labels.value)));
 const canExport = computed(
   () =>
@@ -101,11 +110,22 @@ const canExport = computed(
       <span v-if="elapsed" class="chat-panel__elapsed">{{ elapsed }}</span>
     </span>
     <div
-      v-if="text"
+      v-if="parsed.displayText"
       class="chat-panel__content md"
       @click="emit('markdownClick', $event)"
       v-html="html"
     ></div>
+    <div v-if="parsed.buttons.length" class="chat-panel__cmd-buttons">
+      <button
+        v-for="btn in parsed.buttons"
+        :key="btn.raw"
+        type="button"
+        class="chat-panel__cmd-button"
+        @click.stop="emit('commandRun', btn.raw)"
+      >
+        {{ btn.label }}
+      </button>
+    </div>
     <details v-if="editTexts.length" class="chat-panel__edits">
       <summary>{{ t("chat.edited") }}</summary>
       <div
@@ -303,6 +323,29 @@ const canExport = computed(
 
 .chat-panel__edits summary {
   cursor: pointer;
+}
+
+.chat-panel__cmd-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat-panel__cmd-button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.chat-panel__cmd-button:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: var(--accent);
 }
 
 .chat-panel__edits .chat-panel__content {
