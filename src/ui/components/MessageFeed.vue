@@ -86,6 +86,7 @@ const emit = defineEmits<{
   (e: "share-attachment", attachment: MessageAttachment): void;
   (e: "markdown-click", event: MouseEvent): void;
   (e: "message-click", event: MouseEvent, message: Message): void;
+  (e: "command-run", raw: string): void;
   (e: "image-load"): void;
 }>();
 </script>
@@ -106,6 +107,7 @@ const emit = defineEmits<{
         :label="t('chat.thought')"
         @tap="emit('thought-tap', $event, entry.message.id)"
         @toggle="emit('toggle-thought', entry.message.id)"
+        @command-run="emit('command-run', $event)"
       />
       <MessageBubble
         v-if="entry.message.kind !== 'thought'"
