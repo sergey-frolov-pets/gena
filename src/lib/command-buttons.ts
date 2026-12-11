@@ -32,7 +32,7 @@ const SLASH_RULES: { pattern: RegExp; label: (m: RegExpMatchArray) => string }[]
 /** Подтверждающие фразы без слэша: текст-триггер → лейбл (регистронезависимо). */
 const PHRASE_RULES: { pattern: RegExp; label: string }[] = [
   { pattern: /^\s*делать\s*\?\s*$/i, label: "Делать?" },
-  { pattern: /^\s*(?:да|ок|okay|хорошо|согласен|согласна|подтверждаю|годится)\s*[.!]?\s*$/i, label: "Ответить «Да»" },
+  { pattern: /^\s*(?:да|ок|okay|хорошо|согласен|согласна|подтверждаю|годится)\s*[.!?]?\s*$/i, label: "Ответить «Да»" },
   { pattern: /^\s*мерж(?:ить)?\s*[.!]?\s*$/i, label: "Мерж" },
   { pattern: /^\s*коммит(?:ить)?\s*[.!]?\s*$/i, label: "Коммит" },
   { pattern: /^\s*давай\s*[.!]?\s*$/i, label: "Давай" },
@@ -147,7 +147,23 @@ export function parseCommandButtons(
     bottom--;
   }
 
-  if (buttons.length === 0) return { buttons: [], displayText: text };
+  if (buttons.length === 0) {
+    // Фраза может стоять хвостом последнего абзаца: «…план готов. Делать?».
+    // Берём последнее короткое предложение (≤ 24 символов) и пробуем его.
+    const last = lines[lines.length - 1]?.trim() ?? "";
+    const tail = last.match(/([^.!\n]{1,24}[.!?]?)\s*$/);
+    const tailText = tail?.[1]?.trim() ?? "";
+    if (tailText && tailText.length < last.length) {
+      const btn = matchLine(tailText, rules);
+      if (btn) {
+        return {
+          buttons: [btn],
+          displayText: text.slice(0, text.lastIndexOf(tailText)).trimEnd(),
+        };
+      }
+    }
+    return { buttons: [], displayText: text };
+  }
   const displayText = lines.filter((_, i) => !consumed.has(i)).join("\n").trim();
   return { buttons, displayText };
 }
