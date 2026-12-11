@@ -64,3 +64,22 @@ describe("parseCommandButtons", () => {
     expect(r.displayText).toBe("Содержимое ответа.");
   });
 });
+
+describe("parseCommandButtons: фраза в хвосте абзаца", () => {
+  it("последнее короткое предложение абзаца «Делать?» → кнопка, из текста вырезано", () => {
+    const r = parseCommandButtons("План такой: раз, два, три. Делать?");
+    expect(r.buttons.map((b) => b.label)).toEqual(["Делать?"]);
+    expect(r.displayText).toBe("План такой: раз, два, три.");
+  });
+
+  it("да/ок в хвосте абзаца → кнопка «Ответить „Да“»", () => {
+    const r = parseCommandButtons("Готово, жду подтверждения. ок?");
+    expect(r.buttons.map((b) => b.label)).toEqual(["Ответить «Да»"]);
+    expect(r.displayText).toBe("Готово, жду подтверждения.");
+  });
+
+  it("длинное последнее предложение не триггерит", () => {
+    const r = parseCommandButtons("Скажи да или нет, и я продолжу работу по плану.");
+    expect(r.buttons).toEqual([]);
+  });
+});
