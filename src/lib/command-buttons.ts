@@ -183,8 +183,9 @@ function matchLine(
 }
 
 /**
- * Разбор текста ассистента: короткие строки-команды/фразы в начале или в
- * конце сообщения (максимум 3) превращаются в кнопки и вырезаются из текста.
+ * Разбор текста ассистента: команды и фразы-триггеры ищутся во ВСЕХ строках
+ * сообщения (до 3 кнопок, дубликаты схлопываются). Текст не изменяется —
+ * команды остаются в сообщении, кнопки выводятся под ним.
  */
 export function parseCommandButtons(
   text: string,
@@ -195,47 +196,29 @@ export function parseCommandButtons(
 
   const slash = parseSlashCommands(settings.value.slashCommands);
   const phrases = parsePhrases(settings.value.phrases);
-  const lines = text.split("\n");
   const buttons: CommandButton[] = [];
-  const consumed = new Set<number>();
+  const seen = new Set<string>();
 
-  // Команды обычно первой или последней строкой — идём с обоих краёв.
-  let top = 0;
-  while (top < lines.length && buttons.length < 3) {
-    const btn = matchLine(lines[top], slash, phrases);
-    if (!btn) break;
-    buttons.push(btn);
-    consumed.add(top);
-    if (lines[top + 1]?.trim() === "") consumed.add(top + 1);
-    top++;
-  }
-  let bottom = lines.length - 1;
-  while (bottom > top && buttons.length < 3) {
-    const btn = matchLine(lines[bottom], slash, phrases);
-    if (!btn) break;
-    buttons.push(btn);
-    consumed.add(bottom);
-    if (lines[bottom - 1]?.trim() === "") consumed.add(bottom - 1);
-    bottom--;
+  for (const line of text.split("\n")) {
+    if (buttons.length >= 3) break;
+    const btn = matchLine(line, slash, phrases);
+    if (btn && !seen.has(btn.raw)) {
+      seen.add(btn.raw);
+      buttons.push(btn);
+    }
   }
 
   if (buttons.length === 0) {
     // Фраза может стоять хвостом последнего абзаца: «…план готов. Делать?».
     // Берём последнее короткое предложение (≤ 24 символа) и пробуем его.
-    const last = lines[lines.length - 1]?.trim() ?? "";
+    const last = text.split("\n").pop()?.trim() ?? "";
     const tail = last.match(/([^.!\n]{1,24}[.!?]?)\s*$/);
     const tailText = tail?.[1]?.trim() ?? "";
     if (tailText && tailText.length < last.length) {
       const btn = matchLine(tailText, slash, phrases);
-      if (btn) {
-        return {
-          buttons: [btn],
-          displayText: text.slice(0, text.lastIndexOf(tailText)).trimEnd(),
-        };
-      }
+      if (btn) return { buttons: [btn], displayText: text };
     }
     return { buttons: [], displayText: text };
   }
-  const displayText = lines.filter((_, i) => !consumed.has(i)).join("\n").trim();
-  return { buttons, displayText };
+  return { buttons, displayText: text };
 }
