@@ -130,7 +130,11 @@ function splitFields(t: string): [string, string, string] {
 
 /** Убрать простые markdown-обёртки, чтобы триггер ловился в жирном/коде. */
 function stripMarkdown(s: string): string {
-  return s.replace(/^[*_`~]+|[*_`~]+$/g, "").trim();
+  return s
+    // Маркер списка: «- /approve …», «1. Делать?» — команды и фразы часто в списках.
+    .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, "")
+    .replace(/^[*_`~]+|[*_`~]+$/g, "")
+    .trim();
 }
 
 function parseSlashCommands(text: string): SlashRule[] {
@@ -192,11 +196,14 @@ function matchLine(
       const m = trimmed.match(rule.pattern);
       if (m) {
         const arg = m[1] ?? "";
-        const label = rule.label ? rule.label.replace("%s", arg) : trimmed;
+        // Сырая строка — совпавшая часть («/approve 562f39b2»), а не вся
+        // строка с хвостом «(10 мин)»: лишний текст в команду не попадает.
+        const matched = m[0].trim();
+        const label = rule.label ? rule.label.replace("%s", arg) : matched;
         const send = rule.send
           ? rule.send.replace("%s", arg)
-          : trimmed;
-        return { raw: trimmed, label, send };
+          : matched;
+        return { raw: matched, label, send };
       }
     }
     return null;

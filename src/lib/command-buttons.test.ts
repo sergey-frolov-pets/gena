@@ -137,3 +137,24 @@ describe("тройки: raw/label/send и markdown-триггеры", () => {
     expect(r.buttons[0]).toEqual({ raw: "/approve 12345", label: "Подтвердить 12345", send: "/approve 12345" });
   });
 });
+
+describe("команды в списках", () => {
+  it("маркированный список: «- /approve 562f39b2 (10 мин)» → кнопка с чистой командой", async () => {
+    const { parseCommandButtons, resetCommandButtonsForTests, seedSettings } =
+      await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({ enabled: true });
+    const r = parseCommandButtons("- /approve 562f39b2 (10 мин)");
+    expect(r.buttons[0]?.raw).toBe("/approve 562f39b2");
+    expect(r.buttons[0]?.label).toContain("562f39b2");
+  });
+
+  it("нумерованный список: команда на отдельной строке пункта", async () => {
+    const { parseCommandButtons, resetCommandButtonsForTests, seedSettings } =
+      await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({ enabled: true });
+    const r = parseCommandButtons("1. Шаг один\n2. /approve 562f39b2");
+    expect(r.buttons.map((b) => b.raw)).toContain("/approve 562f39b2");
+  });
+});
