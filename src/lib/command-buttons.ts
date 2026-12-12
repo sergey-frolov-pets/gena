@@ -19,6 +19,8 @@ export interface CommandButton {
   raw: string;
   /** Человекочитаемый лейбл кнопки. */
   label: string;
+  /** Что отправить при клике; по умолчанию — label. */
+  send: string;
 }
 
 /** Настройки: включение и все правила (по одной записи на строку). */
@@ -31,9 +33,11 @@ export interface CommandButtonSettings {
    *   «/approve <арг> = Подтвердить #»   — «#» заменяется аргументом,
    *   «/vault = Статус сейфа»            — без аргумента,
    *   «/custom»                          — лейбл = сама команда.
+   * Третье поле после второго «=» — что отправить при клике
+   * («/cmd = Лейбл = /cmd реальный»); нет — отправляется лейбл.
    */
   slashCommands: string;
-  /** Фразы (по одной на строку): «regex-префикс = лейбл». */
+  /** Фразы (по одной на строку): «regex = лейбл = что отправить». */
   phrases: string;
   /** Устаревшее: старые пользовательские фразы. Мигрируется в phrases. */
   customPhrases?: string;
@@ -53,7 +57,7 @@ const DEFAULT_SLASH = [
 
 const DEFAULT_PHRASES = [
   "делать\\s*[!?] = Делать?",
-  "(?:да|ок|okay|хорошо|согласен|согласна|подтверждаю|годится)[.!?]? = Ответить «Да»",
+  "(?:да|ок|okay|хорошо|согласен|согласна|подтверждаю|годится)[.!?]? = Да",
   "мерж(?:ить)?[.!]? = Мерж",
   "коммит(?:ить)?[.!]? = Коммит",
   "давай[.!]? = Давай",
@@ -114,6 +118,23 @@ interface SlashRule {
   pattern: RegExp;
   /** Лейбл; «%s» заменяется аргументом команды (если есть). */
   label: string;
+  /** Что отправить при клике; «%s» — аргумент; пусто — отправить label. */
+  send: string;
+}
+
+/** Разделение строки настройки на поля по «=» (до трёх). */
+function splitFields(t: string): [string, string, string] {
+  const parts = t.split("=").map((p) => p.trim());
+  return [parts[0] ?? "", parts[1] ?? "", parts[2] ?? ""];
+}
+
+/** Убрать простые markdown-обёртки, чтобы триггер ловился в жирном/коде. */
+function stripMarkdown(s: string): string {
+  return s
+    // Маркер списка: «- /approve …», «1. Делать?» — команды и фразы часто в списках.
+    .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, "")
+    .replace(/^[*_`~]+|[*_`~]+$/g, "")
+    .trim();
 }
 
 function parseSlashCommands(text: string): SlashRule[] {
@@ -121,9 +142,7 @@ function parseSlashCommands(text: string): SlashRule[] {
   for (const line of text.split("\n")) {
     const t = line.trim();
     if (!t) continue;
-    const eq = t.indexOf("=");
-    const cmd = (eq < 0 ? t : t.slice(0, eq)).trim();
-    const label = eq < 0 ? "" : t.slice(eq + 1).trim();
+    const [cmd, label, send] = splitFields(t);
     if (!cmd.startsWith("/")) continue;
     const parts = cmd.split(/\s+/);
     const prefix = parts[0];
@@ -132,7 +151,7 @@ function parseSlashCommands(text: string): SlashRule[] {
       const pattern = hasArg
         ? new RegExp(`^${prefix}\\s+(\\S+)`, "i")
         : new RegExp(`^${prefix}(\\s+\\S+)?`, "i");
-      rules.push({ pattern, label });
+      rules.push({ pattern, label, send });
     } catch {
       /* невалидная строка — пропускаем */
     }
@@ -140,16 +159,23 @@ function parseSlashCommands(text: string): SlashRule[] {
   return rules;
 }
 
-function parsePhrases(text: string): { pattern: RegExp; label: string }[] {
-  const rules: { pattern: RegExp; label: string }[] = [];
+interface PhraseRule {
+  pattern: RegExp;
+  label: string;
+  send: string;
+}
+
+function parsePhrases(text: string): PhraseRule[] {
+  const rules: PhraseRule[] = [];
   for (const line of text.split("\n")) {
-    const eq = line.indexOf("=");
-    if (eq < 1) continue;
-    const trigger = line.slice(0, eq).trim();
-    const label = line.slice(eq + 1).trim() || trigger;
+    const [trigger, label, send] = splitFields(line);
     if (!trigger) continue;
     try {
-      rules.push({ pattern: new RegExp(`^\\s*${trigger}\\s*$`, "i"), label });
+      rules.push({
+        pattern: new RegExp(`^\\s*${trigger}\\s*$`, "i"),
+        label: label || trigger,
+        send,
+      });
     } catch {
       /* невалидный regex от пользователя — строку пропускаем */
     }
@@ -161,23 +187,31 @@ function parsePhrases(text: string): { pattern: RegExp; label: string }[] {
 function matchLine(
   line: string,
   slash: SlashRule[],
-  phrases: { pattern: RegExp; label: string }[],
+  phrases: PhraseRule[],
 ): CommandButton | null {
-  const trimmed = line.trim();
+  const trimmed = stripMarkdown(line.trim());
   if (!trimmed) return null;
   if (trimmed.startsWith("/")) {
     for (const rule of slash) {
       const m = trimmed.match(rule.pattern);
       if (m) {
         const arg = m[1] ?? "";
-        const label = rule.label ? rule.label.replace("%s", arg) : trimmed;
-        return { raw: trimmed, label };
+        // Сырая строка — совпавшая часть («/approve 562f39b2»), а не вся
+        // строка с хвостом «(10 мин)»: лишний текст в команду не попадает.
+        const matched = m[0].trim();
+        const label = rule.label ? rule.label.replace("%s", arg) : matched;
+        const send = rule.send
+          ? rule.send.replace("%s", arg)
+          : matched;
+        return { raw: matched, label, send };
       }
     }
     return null;
   }
   for (const rule of phrases) {
-    if (rule.pattern.test(trimmed)) return { raw: trimmed, label: rule.label };
+    if (rule.pattern.test(trimmed)) {
+      return { raw: trimmed, label: rule.label, send: rule.send || rule.label };
+    }
   }
   return null;
 }
@@ -210,9 +244,9 @@ export function parseCommandButtons(
 
   if (buttons.length === 0) {
     // Фраза может стоять хвостом последнего абзаца: «…план готов. Делать?».
-    // Берём последнее короткое предложение (≤ 24 символа) и пробуем его.
+    // Берём последнее короткое предложение (≤ 40 символов) и пробуем его.
     const last = text.split("\n").pop()?.trim() ?? "";
-    const tail = last.match(/([^.!\n]{1,24}[.!?]?)\s*$/);
+    const tail = last.match(/([^.!\n]{1,40}[.!?]?)\s*$/);
     const tailText = tail?.[1]?.trim() ?? "";
     if (tailText && tailText.length < last.length) {
       const btn = matchLine(tailText, slash, phrases);
