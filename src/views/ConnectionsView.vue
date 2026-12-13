@@ -1611,7 +1611,7 @@ function addMixRoute(): void {
       Третье поле необязательно: без него клик отправляет текст с кнопки.
     </p>
 
-    <label class="check">
+    <label class="check check-lg">
       <input v-model="commandButtonSettings.enabled" type="checkbox" />
       Показывать кнопки команд
     </label>
@@ -1885,6 +1885,13 @@ function addMixRoute(): void {
   width: auto;
   flex: 0 0 auto;
   margin: 0;
+}
+/* Чекбокс «Кнопки команд»: подпись мельче окружающего текста и сливалась
+   с комментарием под ней — крупнее шрифт и отступ от комментария. */
+.check.check-lg {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 8px 0 4px;
 }
 .model-row .check-label {
   display: none;
