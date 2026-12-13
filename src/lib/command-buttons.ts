@@ -149,8 +149,8 @@ function parseSlashCommands(text: string): SlashRule[] {
     const hasArg = parts.length > 1;
     try {
       const pattern = hasArg
-        ? new RegExp(`^${prefix}\\s+(\\S+)`, "i")
-        : new RegExp(`^${prefix}(\\s+\\S+)?`, "i");
+        ? new RegExp(`${prefix}\\s+(\\S+)`, "i")
+        : new RegExp(`${prefix}(\\s+\\S+)?`, "i");
       rules.push({ pattern, label, send });
     } catch {
       /* невалидная строка — пропускаем */
@@ -172,7 +172,9 @@ function parsePhrases(text: string): PhraseRule[] {
     if (!trigger) continue;
     try {
       rules.push({
-        pattern: new RegExp(`^\\s*${trigger}\\s*$`, "i"),
+        // Якорь на весь сегмент: «да» в «когда» не сработает, а сегмент
+        // «Делать?» из «…план готов. Делать?» — да.
+        pattern: new RegExp(`^\\s*(?:${trigger})\\s*$`, "i"),
         label: label || trigger,
         send,
       });
@@ -183,17 +185,21 @@ function parsePhrases(text: string): PhraseRule[] {
   return rules;
 }
 
-/** Строка текста → кнопка, или null. */
+/** Строка текста → кнопка, или null. Совпадение ищется ВНУТРИ строки:
+ *  slash-команды — в любом месте строки; фразы — по предложениям строки
+ *  (сегмент «Делать?» из «…план готов. Делать?» ловится, а «да» внутри
+ *  «когда» — нет). */
 function matchLine(
   line: string,
   slash: SlashRule[],
   phrases: PhraseRule[],
 ): CommandButton | null {
-  const trimmed = stripMarkdown(line.trim());
-  if (!trimmed) return null;
-  if (trimmed.startsWith("/")) {
+  const stripped = stripMarkdown(line.trim());
+  if (!stripped) return null;
+
+  if (stripped.includes("/")) {
     for (const rule of slash) {
-      const m = trimmed.match(rule.pattern);
+      const m = stripped.match(rule.pattern);
       if (m) {
         const arg = m[1] ?? "";
         // Сырая строка — совпавшая часть («/approve 562f39b2»), а не вся
@@ -208,9 +214,15 @@ function matchLine(
     }
     return null;
   }
-  for (const rule of phrases) {
-    if (rule.pattern.test(trimmed)) {
-      return { raw: trimmed, label: rule.label, send: rule.send || rule.label };
+  // Фразы: матчим по предложениям строки — не по всей строке сразу.
+  // «да» совпадёт в «Да.» или «…готов. Да», но не внутри «когда».
+  for (const seg of stripped.split(/(?<=[.!?])\s+|—/)) {
+    const segTrim = stripMarkdown(seg);
+    if (!segTrim) continue;
+    for (const rule of phrases) {
+      if (rule.pattern.test(segTrim)) {
+        return { raw: segTrim, label: rule.label, send: rule.send || rule.label };
+      }
     }
   }
   return null;
@@ -237,8 +249,14 @@ export function parseCommandButtons(
     if (buttons.length >= 3) break;
     const btn = matchLine(line, slash, phrases);
     if (btn && !seen.has(btn.raw)) {
-      seen.add(btn.raw);
-      buttons.push(btn);
+      // Дедуп по команде без аргумента: «/reload сделай» и «/reload» —
+      // одна и та же команда, две кнопки не нужны.
+      const key = btn.raw.startsWith("/") ? btn.raw.split(/\s+/)[0] : btn.raw;
+      if (!seen.has(key)) {
+        seen.add(key);
+        seen.add(btn.raw);
+        buttons.push(btn);
+      }
     }
   }
 

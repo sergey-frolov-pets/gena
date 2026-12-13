@@ -158,3 +158,33 @@ describe("команды в списках", () => {
     expect(r.buttons.map((b) => b.raw)).toContain("/approve 562f39b2");
   });
 });
+
+describe("команды в любом месте строки", () => {
+  it("slash в середине строки матчится, raw — только команда с аргументом", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("Если готов — /approve 562f (10 мин), жму.");
+    expect(r.buttons[0]?.raw).toBe("/approve 562f");
+    expect(r.buttons[0]?.send).toBe("/approve 562f");
+  });
+
+  it("фраза в середине строки: сегмент после точки матчится", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("План собран и проверен. Делать?");
+    expect(r.buttons.map((b) => b.label)).toEqual(["Делать?"]);
+  });
+
+  it("«да» внутри слова «когда» не триггерит", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("Скажи, когда будет готово.");
+    expect(r.buttons).toEqual([]);
+  });
+
+  it("фраза-подтверждение в конце абзаца матчится", async () => {
+    const { parseCommandButtons, resetCommandButtonsForTests, seedSettings } =
+      await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({ enabled: true });
+    const r = parseCommandButtons("Всё собрано, тесты зелёные. Согласен?");
+    expect(r.buttons.map((b) => b.label)).toEqual(["Да"]);
+  });
+});
