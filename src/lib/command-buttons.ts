@@ -137,6 +137,18 @@ function stripMarkdown(s: string): string {
     .trim();
 }
 
+/** Почистить текст кнопки (label/send/raw): невидимые символы и типографика
+ *  из копипаста в отправляемую команду попадать не должны. */
+function sanitize(s: string): string {
+  return s
+    .replace(/[\u00A0\u2000-\u200B\u2028\u2029\uFEFF]/g, " ") // NBSP, zero-width, BOM
+    .replace(/[\u00AB\u00BB\u201C\u201D\u2018\u2019]/g, (c) =>
+      c === "\u2018" || c === "\u2019" ? "'" : '"',
+    ) // «ёлочки» и типографские кавычки → прямые
+    .replace(/^[*_`~]+|[*_`~]+$/g, "") // markdown-обёртки по краям
+    .trim();
+}
+
 function parseSlashCommands(text: string): SlashRule[] {
   const rules: SlashRule[] = [];
   for (const line of text.split("\n")) {
@@ -204,10 +216,11 @@ function matchLine(
         const arg = m[1] ?? "";
         // Сырая строка — совпавшая часть («/approve 562f39b2»), а не вся
         // строка с хвостом «(10 мин)»: лишний текст в команду не попадает.
-        const matched = m[0].trim();
-        const label = rule.label ? rule.label.replace("%s", arg) : matched;
+        const matched = sanitize(m[0].trim());
+        const argSan = sanitize(arg);
+        const label = sanitize(rule.label ? rule.label.replace("%s", argSan) : matched);
         const send = rule.send
-          ? rule.send.replace("%s", arg)
+          ? sanitize(rule.send.replace("%s", argSan))
           : matched;
         return { raw: matched, label, send };
       }
@@ -221,7 +234,7 @@ function matchLine(
     if (!segTrim) continue;
     for (const rule of phrases) {
       if (rule.pattern.test(segTrim)) {
-        return { raw: segTrim, label: rule.label, send: rule.send || rule.label };
+        return { raw: sanitize(segTrim), label: sanitize(rule.label), send: sanitize(rule.send || rule.label) };
       }
     }
   }

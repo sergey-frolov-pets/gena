@@ -188,3 +188,37 @@ describe("команды в любом месте строки", () => {
     expect(r.buttons.map((b) => b.label)).toEqual(["Да"]);
   });
 });
+
+describe("sanitize: мусор из копипаста не попадает в label/send", () => {
+  it("NBSP в аргументе команды вычищается", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("/approve\u00A0562f39b2");
+    expect(r.buttons[0]?.send).toBe("/approve 562f39b2");
+    expect(r.buttons[0]?.raw).not.toMatch(/\u00A0/);
+  });
+
+  it("markdown-обёртки в лейбле из настроек срезаются", async () => {
+    const { parseCommandButtons, resetCommandButtonsForTests, seedSettings } =
+      await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({ enabled: true, phrases: "да[.!]? = **Точно да**" });
+    const r = parseCommandButtons("Да.");
+    expect(r.buttons[0]?.label).toBe("Точно да");
+    expect(r.buttons[0]?.send).toBe("Точно да");
+  });
+
+  it("zero-width символ в slash-аргументе удаляется", async () => {
+    const { parseCommandButtons } = await import("./command-buttons");
+    const r = parseCommandButtons("/approve 562f\u200B39b2");
+    expect(r.buttons[0]?.send).toBe("/approve 562f 39b2");
+  });
+
+  it("типографские кавычки в лейбле нормализуются", async () => {
+    const { parseCommandButtons, resetCommandButtonsForTests, seedSettings } =
+      await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({ enabled: true, phrases: "статус[.!]? = Статус «сейфа»" });
+    const r = parseCommandButtons("Статус.");
+    expect(r.buttons[0]?.label).toBe('Статус "сейфа"');
+  });
+});
