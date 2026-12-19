@@ -10,7 +10,7 @@
  * (`deflate-raw`), без внешних библиотек и без хаков с `<input type=file>`.
  */
 
-export type DocumentKind = "text" | "pdf" | "docx" | "xlsx";
+export type DocumentKind = "text" | "pdf" | "docx" | "xlsx" | "epub" | "fb2";
 
 export type DocumentErrorCode = "unsupported" | "too_large" | "empty" | "read";
 
@@ -77,6 +77,8 @@ export function documentKindOf(file: { name: string; type?: string }): DocumentK
   if (ext === "pdf" || file.type === PDF_MIME) return "pdf";
   if (ext === "docx" || file.type === DOCX_MIME) return "docx";
   if (ext === "xlsx" || file.type === XLSX_MIME) return "xlsx";
+  if (ext === "epub" || file.type === "application/epub+zip") return "epub";
+  if (ext === "fb2" || ext === "fb2.zip") return "fb2";
   return null;
 }
 
@@ -304,6 +306,157 @@ async function pdfText(file: File): Promise<string> {
   return pages.join("\n\n");
 }
 
+// --- EPUB / FB2 ------------------------------------------------------------
+
+/** Заголовки-ориентиры для html-содержимого epub. */
+function htmlToText(html: string): string {
+  return nodeText(
+    html
+      .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level: string, body: string) => `\n\n${"#".repeat(Number(level))} ${nodeText(body).trim()}\n\n`)
+      .replace(/<(p|div|li|tr|br)[^>]*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|h[1-6]|table|blockquote)>/gi, "\n\n"),
+  )
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Порядок глав epub — из spine в OPF; путь OPF — из container.xml. */
+async function epubText(file: File): Promise<string> {
+  const zip = await readZip(await file.arrayBuffer());
+
+  const containerXml = zip.get("META-INF/container.xml");
+  let opfPath = "";
+  if (containerXml) {
+    const xml = new TextDecoder().decode(await containerXml.read());
+    opfPath = /full-path="([^"]+)"/.exec(xml)?.[1] ?? "";
+  }
+  if (!opfPath) {
+    opfPath = [...zip.keys()].find((name) => name.endsWith(".opf")) ?? "";
+  }
+  if (!opfPath) throw new DocumentError("read");
+
+  const opfDir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
+  const opf = new TextDecoder().decode(await (zip.get(opfPath) ?? (() => { throw new DocumentError("read"); })()).read());
+
+  // id -> href из manifest
+  const manifest = new Map<string, string>();
+  for (const tag of opf.match(/<item\b[^>]*>/g) ?? []) {
+    const id = /\bid="([^"]+)"/.exec(tag)?.[1];
+    const href = decodeXml(/href="([^"]+)"/.exec(tag)?.[1] ?? "");
+    if (id && href) manifest.set(id, href);
+  }
+  const spineIds = (opf.match(/<itemref\b[^>]*>/g) ?? [])
+    .map((tag) => /\bidref="([^"]+)"/.exec(tag)?.[1] ?? "")
+    .filter(Boolean);
+
+  const order = spineIds.length > 0 ? spineIds : [...manifest.keys()];
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+  for (const id of order) {
+    const href = manifest.get(id);
+    if (!href) continue;
+    // href в OPF относителен каталогу OPF; в zip-именах всегда "/"
+    const name = opfDir + decodeURIComponent(href).replace(/^\//, "").replace(/\//g, "/");
+    const entry = zip.get(name) ?? zip.get(name.replace(/^[./]+/, "")) ?? [...zip.values()].find((e) => e.name.endsWith(href.split("/").pop() ?? ""));
+    if (!entry) continue;
+    const html = decoder.decode(await entry.read());
+    const text = htmlToText(html);
+    if (text.trim()) parts.push(text.replace(/\n{3,}/g, "\n\n").trim());
+  }
+  if (parts.length === 0) throw new DocumentError("empty");
+  return parts.join("\n\n");
+}
+
+/** fb2 — XML: заголовки секций, стихи/цитаты/эпиграфы как blockquote, таблицы в markdown. */
+function fb2Text(xml: string): string {
+  const lines: string[] = [];
+  const push = (line: string): void => {
+    if (line.trim()) lines.push(line.trim());
+  };
+
+  const renderTable = (tableXml: string): void => {
+    const rows = (tableXml.match(/<tr[\s\S]*?<\/tr>/g) ?? []).map((tr) =>
+      (tr.match(/<t[dh][\s\S]*?<\/t[dh]>/g) ?? []).map((cell) =>
+        nodeText(cell).trim().replace(/\|/g, "\\|"),
+      ),
+    );
+    if (rows.length === 0) return;
+    const width = Math.max(...rows.map((r) => r.length));
+    const pad = (row: string[]) => [...row, ...Array(width - row.length).fill("")];
+    push(`| ${pad(rows[0]).join(" | ")} |`);
+    push(`| ${Array(width).fill("---").join(" | ")} |`);
+    for (const row of rows.slice(1)) push(`| ${pad(row).join(" | ")} |`);
+  };
+
+  const BLOCK = "section|poem|cite|epigraph|table|title";
+
+  /** Рекурсивный спуск: находим первый вложенный блок и обрабатываем его первым. */
+  const render = (node: string, depth: number): void => {
+    const openRe = new RegExp(`<(?:${BLOCK})(?=[\\s>])[^>]*>`, "gi");
+    let match: RegExpExecArray | null;
+    let cursor = 0;
+    const stack: { tag: string; start: number; bodyStart: number }[] = [];
+
+    while ((match = openRe.exec(node)) !== null) {
+      const tag = /^<([a-z]+)/i.exec(match[0])![1].toLowerCase();
+      stack.push({ tag, start: match.index, bodyStart: match.index + match[0].length });
+    }
+    if (stack.length === 0) {
+      const text = nodeText(node).replace(/[ \t]+/g, " ").trim();
+      if (text) push(text);
+      return;
+    }
+
+    // Закрывающие теги: каждому открытому — ближайший </tag> после bodyStart
+    const spans = stack
+      .map((item) => {
+        const close = node.toLowerCase().indexOf(`</${item.tag}>`, item.bodyStart);
+        return close === -1 ? null : { ...item, end: close };
+      })
+      .filter((item): item is typeof item & { end: number } => item !== null)
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+
+    // Незакрытый тег (нет </tag>) выпадает из spans; без этой проверки render
+    // вызывается с тем же узлом бесконечно → Maximum call stack.
+    if (!spans.length) {
+      const t = nodeText(node).replace(/[ \t]+/g, " ").trim();
+      if (t) push(t);
+      return;
+    }
+    let pos = 0;
+    for (const span of spans) {
+      if (span.start < pos) continue; // уже отрендерен вложенным вызовом
+      render(node.slice(pos, span.start), depth); // текст между блоками
+      const inner = node.slice(span.bodyStart, span.end);
+      if (span.tag === "table") {
+        renderTable(inner);
+      } else if (span.tag === "title") {
+        const title = (inner.match(/<p[^>]*>[\s\S]*?<\/p>/g) ?? [])
+          .map((p) => nodeText(p).trim())
+          .filter(Boolean)
+          .join(" ") || nodeText(inner).trim();
+        push(`${"#".repeat(Math.min(depth, 6))} ${title}`);
+      } else if (span.tag === "section") {
+        render(inner, depth + 1);
+      } else {
+        // poem/cite/epigraph -> blockquote построчно
+        const text = nodeText(inner).trim();
+        if (text) for (const line of text.split(/\n+/)) push(`> ${line.trim()}`);
+      }
+      pos = span.end + `</${span.tag}>`.length;
+    }
+    render(node.slice(pos), depth);
+  };
+
+  for (const bodyXml of xml.match(/<body[^>]*>[\s\S]*?<\/body>/g) ?? [xml]) {
+    render(bodyXml.replace(/^<body[^>]*>/i, "").replace(/<\/body>$/i, ""), 1);
+  }
+  const result = lines.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!result) throw new DocumentError("empty");
+  return result;
+}
+
 // --- Публичное API ---------------------------------------------------------
 
 export async function prepareDocument(file: File): Promise<PreparedDocument> {
@@ -316,6 +469,8 @@ export async function prepareDocument(file: File): Promise<PreparedDocument> {
     if (kind === "text") text = await file.text();
     else if (kind === "pdf") text = await pdfText(file);
     else if (kind === "docx") text = await docxText(file);
+    else if (kind === "epub") text = await epubText(file);
+    else if (kind === "fb2") text = fb2Text(new TextDecoder().decode(new Uint8Array(await file.arrayBuffer())));
     else text = await xlsxText(file);
   } catch (error) {
     if (error instanceof DocumentError) throw error;

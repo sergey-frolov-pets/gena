@@ -30,6 +30,12 @@ describe("documentKindOf", () => {
     expect(documentKindOf({ name: "doc.pdf" })).toBe("pdf");
     expect(documentKindOf({ name: "doc.docx" })).toBe("docx");
     expect(documentKindOf({ name: "sheET.xlsx" })).toBe("xlsx");
+    expect(documentKindOf({ name: "book.epub" })).toBe("epub");
+    expect(documentKindOf({ name: "book.fb2" })).toBe("fb2");
+  });
+
+  it("узнаёт epub по MIME без расширения", () => {
+    expect(documentKindOf({ name: "book", type: "application/epub+zip" })).toBe("epub");
   });
 
   it("узнаёт pdf/docx/xlsx по MIME без расширения", () => {
@@ -72,6 +78,40 @@ describe("prepareDocument", () => {
     expect(doc.text).toContain("SBER,270.5");
     expect(doc.text).toContain("# Итоги");
     expect(doc.text).toContain("Итог");
+  });
+
+  it("достаёт главы из epub (zip + spine)", async () => {
+    const doc = await prepareDocument(await fixtureFile("sample.epub", "application/epub+zip"));
+    expect(doc.kind).toBe("epub");
+    expect(doc.text).toContain("# Глава первая");
+    expect(doc.text).toContain("Привет, Gena & Pico");
+    expect(doc.text).toContain("## Глава вторая");
+    expect(doc.text).toContain("Финал");
+  });
+
+  it("достаёт текст из fb2 (заголовки, стихи, таблицы)", async () => {
+    const doc = await prepareDocument(await fixtureFile("sample.fb2"));
+    expect(doc.kind).toBe("fb2");
+    expect(doc.text).toContain("Первая глава");
+    expect(doc.text).toContain("Привет из fb2");
+    expect(doc.text).toContain("> Стих первая строка");
+    expect(doc.text).toContain("| Тикер | Цена |");
+    expect(doc.text).toContain("| SBER | 270.5 |");
+    expect(doc.text).toContain("Вложенный текст");
+  });
+
+  it("fb2 с незакрытым section — текст выводится, стек не падает", async () => {
+    const file = new File(
+      [new TextEncoder().encode(
+        '<body><section><title><p>Книга</p></title><section><title><p>Глава</p></title><p>Текст</p>',
+      )],
+      "bad.fb2",
+    );
+    const doc = await prepareDocument(file);
+    expect(doc.kind).toBe("fb2");
+    expect(doc.text).toContain("# Книга");
+    expect(doc.text).toContain("# Глава");
+    expect(doc.text).toContain("Текст");
   });
 
   it("пустой файл — ошибка empty", async () => {
