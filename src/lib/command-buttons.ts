@@ -214,10 +214,15 @@ function matchLine(
       const m = stripped.match(rule.pattern);
       if (m) {
         const arg = m[1] ?? "";
+        // Аргумент мог прийти с markdown-мусором («`423873d1`,»): срезаем
+        // обрамляющие `*_`~"'" и хвостовую пунктуацию, середину не трогаем.
+        const argClean = arg
+          .replace(/^[*_`~"']+|[*_`~"']+$/g, "")
+          .replace(/[.,;:!?)\]]+$/, "");
         // Сырая строка — совпавшая часть («/approve 562f39b2»), а не вся
         // строка с хвостом «(10 мин)»: лишний текст в команду не попадает.
-        const matched = sanitize(m[0].trim());
-        const argSan = sanitize(arg);
+        const matched = sanitize(m[0].trim().replace(arg, argClean));
+        const argSan = sanitize(argClean);
         const label = sanitize(rule.label ? rule.label.replace("%s", argSan) : matched);
         const send = rule.send
           ? sanitize(rule.send.replace("%s", argSan))

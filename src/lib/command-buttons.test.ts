@@ -50,6 +50,12 @@ describe("parseCommandButtons: команды ищутся по всему те�
     expect(r.buttons).toEqual([]);
   });
 
+  it("id в бэктиках/с пунктуацией — мусор срезается, raw чистый", () => {
+    const r = parseCommandButtons("/approve `423873d1`,\nтекст");
+    expect(r.buttons).toEqual([{ raw: "/approve 423873d1", label: "Подтвердить #423873d1", send: "/approve 423873d1" }]);
+    expect(r.displayText).toBe("/approve `423873d1`,\nтекст");
+  });
+
   it("фраза в хвосте абзаца → кнопка, текст не вырезается", () => {
     const r = parseCommandButtons("План такой: раз, два, три. Делать?");
     expect(r.buttons.map((b) => b.label)).toEqual(["Делать?"]);
