@@ -395,7 +395,6 @@ function fb2Text(xml: string): string {
   const render = (node: string, depth: number): void => {
     const openRe = new RegExp(`<(?:${BLOCK})(?=[\\s>])[^>]*>`, "gi");
     let match: RegExpExecArray | null;
-    let cursor = 0;
     const stack: { tag: string; start: number; bodyStart: number }[] = [];
 
     while ((match = openRe.exec(node)) !== null) {
