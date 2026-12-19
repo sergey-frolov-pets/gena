@@ -334,7 +334,7 @@ const canExport = computed(
 
 .chat-panel__cmd-button {
   padding: 5px 12px;
-  border: 1px solid var(--border);
+  border: 2px solid var(--border);
   border-radius: 999px;
   background: var(--panel);
   color: var(--fg);
