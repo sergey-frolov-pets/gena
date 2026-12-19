@@ -45,7 +45,7 @@ export interface CommandButtonSettings {
 
 /** Стартовый набор — только для первой инициализации настроек. */
 const DEFAULT_SLASH = [
-  "/approve <арг> = Подтвердить #%s",
+  "/approve <арг:^[a-f0-9]{8}$> = Подтвердить #%s",
   "/deny = Отклонить",
   "/unlock = Разблокировать сейф",
   "/lock = Заблокировать сейф",
@@ -120,6 +120,8 @@ interface SlashRule {
   label: string;
   /** Что отправить при клике; «%s» — аргумент; пусто — отправить label. */
   send: string;
+  /** Если задан — аргумент должен совпасть, иначе кнопка без аргумента. */
+  argPattern?: RegExp | null;
 }
 
 /** Разделение строки настройки на поля по «=» (до трёх). */
@@ -158,12 +160,28 @@ function parseSlashCommands(text: string): SlashRule[] {
     if (!cmd.startsWith("/")) continue;
     const parts = cmd.split(/\s+/);
     const prefix = parts[0];
-    const hasArg = parts.length > 1;
+    // Аргумент: «<арг>» — любой токен, «<арг:regex>» — аргумент должен
+    // совпасть с шаблоном, иначе кнопка создаётся БЕЗ аргумента (жадный
+    // \S+ не приклеит обычное слово из текста к команде).
+    let hasArg = false;
+    let argPattern: RegExp | null = null;
+    if (parts.length > 1 && /^<[^>]+>$/.test(parts[1])) {
+      hasArg = true;
+      const spec = parts[1].slice(1, -1);
+      const colon = spec.indexOf(":");
+      if (colon >= 0) {
+        try {
+          argPattern = new RegExp(spec.slice(colon + 1));
+        } catch {
+          argPattern = null; // невалидный шаблон — ведём себя как без него
+        }
+      }
+    }
     try {
       const pattern = hasArg
         ? new RegExp(`${prefix}\\s+(\\S+)`, "i")
         : new RegExp(`${prefix}(\\s+\\S+)?`, "i");
-      rules.push({ pattern, label, send });
+      rules.push({ pattern, label, send, argPattern });
     } catch {
       /* невалидная строка — пропускаем */
     }
@@ -218,12 +236,19 @@ function matchLine(
         // обрамляющие `*_`~"'" и хвостовую пунктуацию, середину не трогаем.
         const argClean = arg
           .replace(/^[*_`~"']+|[*_`~"']+$/g, "")
-          .replace(/[.,;:!?)\]]+$/, "");
+          .replace(/[.,;:!?)\]]+$/, "")
+          // Обрамление может быть двуслойным («`id`,» → «`id`»): дочищаем.
+          .replace(/^[*_`~"']+|[*_`~"']+$/g, "");
+        // Шаблон аргумента не совпал → аргумент отбрасывается: обычное
+        // слово из текста не приклеивается к команде (кнопка остаётся).
+        const argAccepted =
+          !rule.argPattern || rule.argPattern.test(argClean);
+        const argFinal = argAccepted ? argClean : "";
         // Сырая строка — совпавшая часть («/approve 562f39b2»), а не вся
         // строка с хвостом «(10 мин)»: лишний текст в команду не попадает.
-        const matched = sanitize(m[0].trim().replace(arg, argClean));
-        const argSan = sanitize(argClean);
-        const label = sanitize(rule.label ? rule.label.replace("%s", argSan) : matched);
+        const matched = sanitize(m[0].trim().replace(arg, argFinal));
+        const argSan = sanitize(argFinal);
+        const label = sanitize(rule.label ? rule.label.replace("%s", argSan).replace(/#\s*$/, "").trim() : matched);
         const send = rule.send
           ? sanitize(rule.send.replace("%s", argSan))
           : matched;

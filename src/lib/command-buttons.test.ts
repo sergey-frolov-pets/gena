@@ -14,9 +14,9 @@ describe("parseCommandButtons: команды ищутся по всему те�
   });
 
   it("команды по краям тоже находятся", () => {
-    const r = parseCommandButtons("/approve 12345\nДелаем? Скажи да или нет.\nок");
-    expect(r.buttons.map((b) => b.raw)).toEqual(["/approve 12345", "ок"]);
-    expect(r.displayText).toBe("/approve 12345\nДелаем? Скажи да или нет.\nок");
+    const r = parseCommandButtons("/approve 1234abcd\nДелаем? Скажи да или нет.\nок");
+    expect(r.buttons.map((b) => b.raw)).toEqual(["/approve 1234abcd", "ок"]);
+    expect(r.displayText).toBe("/approve 1234abcd\nДелаем? Скажи да или нет.\nок");
   });
 
   it("не более 3 кнопок на сообщение", () => {
@@ -56,10 +56,44 @@ describe("parseCommandButtons: команды ищутся по всему те�
     expect(r.displayText).toBe("/approve `423873d1`,\nтекст");
   });
 
+  it("аргумент не по шаблону настройки — кнопка без аргумента", async () => {
+    const { resetCommandButtonsForTests, seedSettings } = await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({
+      enabled: true,
+      slashCommands: "/approve <арг:^[a-f0-9]{8}$> = Подтвердить #%s\n",
+      phrases: "",
+    });
+    // «хотя» — обычное слово, к команде не приклеивается.
+    const r1 = parseCommandButtons("/approve хотя не надо");
+    expect(r1.buttons).toEqual([{ raw: "/approve", label: "Подтвердить", send: "/approve" }]);
+    // невалидный id тоже отсекается.
+    const r2 = parseCommandButtons("/approve 12345");
+    expect(r2.buttons).toEqual([{ raw: "/approve", label: "Подтвердить", send: "/approve" }]);
+    // валидный id проходит.
+    const r3 = parseCommandButtons("/approve `423873d1`,\nтекст");
+    expect(r3.buttons).toEqual([{ raw: "/approve 423873d1", label: "Подтвердить #423873d1", send: "/approve 423873d1" }]);
+    resetCommandButtonsForTests(); // не оставлять сид следующим тестам
+  });
+
+  it("без шаблона аргумента поведение прежнее (обратная совместимость)", async () => {
+    const { resetCommandButtonsForTests, seedSettings } = await import("./command-buttons");
+    resetCommandButtonsForTests();
+    seedSettings({ enabled: true, slashCommands: "/project <арг> = Проект: %s\n", phrases: "" });
+    const r = parseCommandButtons("/project abc\nПлан готов.");
+    expect(r.buttons).toEqual([{ raw: "/project abc", label: "Проект: abc", send: "/project abc" }]);
+    resetCommandButtonsForTests(); // не оставлять сид следующим тестам
+  });
+
   it("фраза в хвосте абзаца → кнопка, текст не вырезается", () => {
     const r = parseCommandButtons("План такой: раз, два, три. Делать?");
     expect(r.buttons.map((b) => b.label)).toEqual(["Делать?"]);
     expect(r.displayText).toBe("План такой: раз, два, три. Делать?");
+  });
+
+  it("displayText не подменяется лейблом", () => {
+    const r = parseCommandButtons("/approve 1234abcd\nДелаем? Скажи да или нет.\nок");
+    expect(r.displayText).toBe("/approve 1234abcd\nДелаем? Скажи да или нет.\nок");
   });
 
   it("выключенная настройка — кнопок нет", async () => {
@@ -123,11 +157,11 @@ describe("тройки: raw/label/send и markdown-триггеры", () => {
       slashCommands: "/approve <арг> = Подтвердить #%s\n",
       phrases: "",
     });
-    const r = parseCommandButtons("/approve 12345");
+    const r = parseCommandButtons("/approve 1234abcd");
     expect(r.buttons[0]).toEqual({
-      raw: "/approve 12345",
-      label: "Подтвердить #12345",
-      send: "/approve 12345",
+      raw: "/approve 1234abcd",
+      label: "Подтвердить #1234abcd",
+      send: "/approve 1234abcd",
     });
   });
 
@@ -139,8 +173,8 @@ describe("тройки: raw/label/send и markdown-триггеры", () => {
 
   it("слэш с аргументом: send подставляет %s", async () => {
     const { parseCommandButtons } = await import("./command-buttons");
-    const r = parseCommandButtons("/approve 12345");
-    expect(r.buttons[0]).toEqual({ raw: "/approve 12345", label: "Подтвердить 12345", send: "/approve 12345" });
+    const r = parseCommandButtons("/approve 1234abcd");
+    expect(r.buttons[0]).toEqual({ raw: "/approve 1234abcd", label: "Подтвердить 1234abcd", send: "/approve 1234abcd" });
   });
 });
 
