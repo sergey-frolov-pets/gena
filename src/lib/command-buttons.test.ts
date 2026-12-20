@@ -29,10 +29,11 @@ describe("parseCommandButtons", () => {
     expect(r.buttons.map((b) => b.label)).toEqual(["Мерж"]);
   });
 
-  it("команда в середине текста не превращается в кнопку", () => {
+  it("команда в середине текста превращается в кнопку", () => {
     const r = parseCommandButtons("Вот план:\n/lock\nостальное — потом");
-    expect(r.buttons).toEqual([]);
-    expect(r.displayText).toContain("/lock");
+    expect(r.buttons.length).toBe(1);
+    expect(r.buttons[0].raw).toBe("/lock");
+    expect(r.displayText).not.toContain("/lock");
   });
 
   it("не более 6 кнопок на сообщение", () => {

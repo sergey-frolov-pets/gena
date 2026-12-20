@@ -145,24 +145,12 @@ export function parseCommandButtons(
   const buttons: CommandButton[] = [];
   const consumed = new Set<number>();
 
-  // Команды обычно первой или последней строкой — идём с обоих краёв.
-  let top = 0;
-  while (top < lines.length && buttons.length < 6) {
-    const btn = matchLine(lines[top], rules);
-    if (!btn) break;
+  // Команды могут быть в любой строке сообщения, не только с краёв.
+  for (let i = 0; i < lines.length && buttons.length < 6; i++) {
+    const btn = matchLine(lines[i], rules);
+    if (!btn) continue;
     buttons.push(btn);
-    consumed.add(top);
-    if (lines[top + 1]?.trim() === "") consumed.add(top + 1);
-    top++;
-  }
-  let bottom = lines.length - 1;
-  while (bottom > top && buttons.length < 6) {
-    const btn = matchLine(lines[bottom], rules);
-    if (!btn) break;
-    buttons.push(btn);
-    consumed.add(bottom);
-    if (lines[bottom - 1]?.trim() === "") consumed.add(bottom - 1);
-    bottom--;
+    consumed.add(i);
   }
 
   if (buttons.length === 0) return { buttons: [], displayText: text };
