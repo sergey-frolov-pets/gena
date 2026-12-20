@@ -3804,7 +3804,7 @@ function useStarter(n: number): void {
 }
 
 /** Что принимает файловый input: документы + (для Pico) изображения. */
-const DOC_ACCEPT = ".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.log,.yml,.yaml";
+const DOC_ACCEPT = ".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.log,.yml,.yaml,.epub,.fb2";
 const DOC_ACCEPT_IMAGES = `image/*,${DOC_ACCEPT}`;
 
 /** Картинки и документы сообщения — для раздельной отрисовки в истории. */
