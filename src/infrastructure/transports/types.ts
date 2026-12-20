@@ -13,6 +13,13 @@ export interface TransportUpload {
   dataUrl: string;
   filename: string;
   contentType: string;
+  /** Поля нарезки большого файла; сервер по ним склеит части обратно. */
+  type?: "chunk";
+  uploadId?: string;
+  part?: number;
+  parts?: number;
+  totalSize?: number;
+  sha256?: string;
 }
 
 /** Запрос к агенту. `fetchImpl` нужен только для тестов (по умолчанию глобальный fetch). */

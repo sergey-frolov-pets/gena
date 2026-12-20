@@ -13,7 +13,7 @@
  */
 import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
-import { documentsToMessage, documentToUpload, type DocumentUpload } from "@/domain/documents";
+import { documentsToMessage, documentToUploads, type DocumentUpload } from "@/domain/documents";
 import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
 import { resolveContext, withContext } from "@/lib/context/context-resolve";
 import { mergeProjectPreamble } from "@/lib/project/project-preamble";
@@ -312,7 +312,8 @@ export function useChatSend(deps: ChatSendDeps) {
       .filter((m) => m.id !== replace?.id);
 
     // Файлы-вложения кодируем в base64 и шлём отдельным полем `attachments`.
-    const uploads = await Promise.all(payload.docs.map(documentToUpload));
+    // Большой файл нарезается на части — они раскладываются в плоский список.
+    const uploads = (await Promise.all(payload.docs.map(documentToUploads))).flat();
 
     await deps.exchange(
       session,

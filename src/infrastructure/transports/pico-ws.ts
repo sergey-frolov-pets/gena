@@ -903,6 +903,16 @@ function runTurn(
                       data_url: a.dataUrl,
                       filename: a.filename,
                       content_type: a.contentType,
+                      ...(a.type === "chunk"
+                        ? {
+                            type: a.type,
+                            upload_id: a.uploadId,
+                            part: a.part,
+                            parts: a.parts,
+                            total_size: a.totalSize,
+                            sha256: a.sha256,
+                          }
+                        : {}),
                     })),
                   }
                 : {}),

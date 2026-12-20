@@ -37,10 +37,17 @@ export interface PreparedDocument {
   data: Blob;
   /** MIME-тип файла, как его объявил браузер (`file.type`). */
   mime: string;
+  /**
+   * Файл больше {@link MAX_DOCUMENT_BYTES}: текст в браузере не извлекаем,
+   * он уйдёт на сервер частями, а сервер соберёт его и обработает.
+   */
+  large?: boolean;
 }
 
-/** Потолок вложения: сервер принимает файл до 20 МБ (декодированные байты). */
-export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+/** Потолок вложения: сервер принимает файл до 25 МБ (декодированные байты). */
+export const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+/** Максимум частей, на которые режем слишком большой файл: 10 × 25 МБ = 250 МБ. */
+export const MAX_DOCUMENT_CHUNKS = 10;
 /** Сколько символов из документа реально уходит агенту. */
 export const MAX_TEXT_CHARS = 40_000;
 const MAX_PDF_PAGES = 60;
@@ -468,7 +475,21 @@ function fb2Text(xml: string): string {
 export async function prepareDocument(file: File): Promise<PreparedDocument> {
   const kind = documentKindOf(file);
   if (!kind) throw new DocumentError("unsupported");
-  if (file.size > MAX_DOCUMENT_BYTES) throw new DocumentError("too_large");
+
+  // Слишком большой файл: текст в браузере не тянем (память, таймаут парсеров).
+  // Он уходит на сервер частями как kind "file", сервер соберёт и обработает.
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    return {
+      kind: "file",
+      name: file.name,
+      bytes: file.size,
+      text: "",
+      truncated: false,
+      data: file,
+      mime: file.type,
+      large: true,
+    };
+  }
 
   // Произвольный файл (zip, бинарные): текст не извлекаем — уходит целиком.
   if (kind === "file") {
@@ -535,6 +556,17 @@ export interface DocumentUpload {
   dataUrl: string;
   filename: string;
   contentType: string;
+  /**
+   * Поля нарезки — только у частей большого файла. Один файл = один `uploadId`,
+   * части нумеруются `part` от 1 до `parts`; `sha256`/`totalSize` описывают
+   * файл целиком, чтобы сервер проверил сборку.
+   */
+  type?: "chunk";
+  uploadId?: string;
+  part?: number;
+  parts?: number;
+  totalSize?: number;
+  sha256?: string;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -546,13 +578,54 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** Закодировать документ в base64 data-URL для отправки. */
-export async function documentToUpload(doc: PreparedDocument): Promise<DocumentUpload> {
+/** SHA-256 всего файла — hex-строка в нижнем регистре. */
+async function sha256Hex(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Закодировать документ для отправки: файл до {@link MAX_DOCUMENT_BYTES} —
+ * одним data-URL, больше — нарезанными частями по {@link MAX_DOCUMENT_BYTES}.
+ * Каждая часть несёт метаданные (`uploadId`, `part`, `parts`, `totalSize`,
+ * `sha256`), по которым сервер склеит файл обратно.
+ */
+export async function documentToUploads(doc: PreparedDocument): Promise<DocumentUpload[]> {
   const mime = doc.mime || doc.data.type || "application/octet-stream";
-  const bytes = new Uint8Array(await doc.data.arrayBuffer());
-  return {
-    dataUrl: `data:${mime};base64,${bytesToBase64(bytes)}`,
-    filename: doc.name,
-    contentType: mime,
-  };
+
+  if (doc.data.size <= MAX_DOCUMENT_BYTES) {
+    const bytes = new Uint8Array(await doc.data.arrayBuffer());
+    return [{
+      dataUrl: `data:${mime};base64,${bytesToBase64(bytes)}`,
+      filename: doc.name,
+      contentType: mime,
+    }];
+  }
+
+  const totalSize = doc.data.size;
+  const parts = Math.ceil(totalSize / MAX_DOCUMENT_BYTES);
+  if (parts > MAX_DOCUMENT_CHUNKS) throw new DocumentError("too_large");
+
+  const uploadId = crypto.randomUUID();
+  const sha256 = await sha256Hex(doc.data);
+
+  const uploads: DocumentUpload[] = [];
+  for (let i = 0; i < parts; i += 1) {
+    const start = i * MAX_DOCUMENT_BYTES;
+    const end = Math.min(start + MAX_DOCUMENT_BYTES, totalSize);
+    const slice = doc.data.slice(start, end, mime);
+    const bytes = new Uint8Array(await slice.arrayBuffer());
+    uploads.push({
+      dataUrl: `data:${mime};base64,${bytesToBase64(bytes)}`,
+      filename: doc.name,
+      contentType: mime,
+      type: "chunk",
+      uploadId,
+      part: i + 1,
+      parts,
+      totalSize,
+      sha256,
+    });
+  }
+  return uploads;
 }

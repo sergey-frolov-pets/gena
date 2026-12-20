@@ -201,6 +201,7 @@ import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
 import { useChatQueue } from "@/views/chat/useChatQueue";
 import { useChatSend, type ComposerPayload } from "@/views/chat/useChatSend";
+import { formatBytes, MAX_DOCUMENT_BYTES } from "@/domain/documents";
 import {
   RESUME_LISTEN_MAX_MS,
   RESUME_LISTEN_MS,
@@ -414,6 +415,16 @@ async function onTokensRemovedFromSheet(removed: TokenEntry[]): Promise<void> {
 const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
+/** Большой файл ждёт согласия на нарезку; resolve закрывает промис confirm/cancel. */
+const chunkConfirm = ref<null | { name: string; size: number; parts: number; count: number }>(null);
+let chunkConfirmResolve: ((ok: boolean) => void) | null = null;
+const chunkConfirmMessage = computed(() => {
+  const c = chunkConfirm.value;
+  if (!c) return "";
+  return c.count > 1
+    ? t("chat.chunkConfirm.many", { count: c.count, size: formatBytes(c.size), parts: c.parts })
+    : t("chat.chunkConfirm.one", { name: c.name, size: formatBytes(c.size), parts: c.parts });
+});
 const {
   pendingSessionTokenIds,
   pendingAliases,
@@ -2334,7 +2345,7 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
 
 const {
   dispatch,
-  sendNow: deliverSendNow,
+  sendNow: sendNowBase,
   sendQueuedNow,
   removeQueued,
 } = useChatSend({
@@ -2398,6 +2409,42 @@ const {
   newId,
   startSession,
 });
+
+/** Большой файл: сначала согласие на нарезку, потом отправка. */
+async function deliverSendNow(): Promise<void> {
+  const largeDocs = pendingDocs.value.filter((doc) => doc.large);
+  if (largeDocs.length === 0) {
+    await sendNowBase();
+    return;
+  }
+  const total = largeDocs.reduce((sum, doc) => sum + doc.bytes, 0);
+  const parts = largeDocs.reduce(
+    (sum, doc) => sum + Math.ceil(doc.bytes / MAX_DOCUMENT_BYTES),
+    0,
+  );
+  chunkConfirm.value = {
+    name: largeDocs[0].name,
+    size: total,
+    parts,
+    count: largeDocs.length,
+  };
+  const ok = await new Promise<boolean>((resolve) => {
+    chunkConfirmResolve = resolve;
+  });
+  if (ok) await sendNowBase();
+}
+
+function onChunkConfirm(): void {
+  chunkConfirm.value = null;
+  chunkConfirmResolve?.(true);
+  chunkConfirmResolve = null;
+}
+
+function onChunkCancel(): void {
+  chunkConfirm.value = null;
+  chunkConfirmResolve?.(false);
+  chunkConfirmResolve = null;
+}
 
 /** Свежий скан перед модалкой: после отмены находки остаются подсвеченными. */
 async function gatePrivacySend(): Promise<boolean> {
@@ -4481,6 +4528,17 @@ provideChatState({
       :cancel-label="t('chat.cancel')"
       @confirm="confirmSelectionReplace"
       @cancel="selectionConfirm = null"
+    />
+
+    <ConfirmModal
+      :open="chunkConfirm !== null"
+      :title="t('chat.chunkConfirm.title')"
+      :message="chunkConfirmMessage"
+      :confirm-label="t('chat.chunkConfirm.send')"
+      :cancel-label="t('chat.cancel')"
+      :danger="false"
+      @confirm="onChunkConfirm"
+      @cancel="onChunkCancel"
     />
 
     <ProjectModal
