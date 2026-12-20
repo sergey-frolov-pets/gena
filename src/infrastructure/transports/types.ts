@@ -8,6 +8,20 @@
 import type { Agent, Message } from "@/storage/types";
 import type { TransportCapabilities } from "@/domain/protocol";
 
+/** Файл, отправляемый агенту целиком (base64 data-URL + имя + MIME). */
+export interface TransportUpload {
+  dataUrl: string;
+  filename: string;
+  contentType: string;
+  /** Поля нарезки большого файла; сервер по ним склеит части обратно. */
+  type?: "chunk";
+  uploadId?: string;
+  part?: number;
+  parts?: number;
+  totalSize?: number;
+  sha256?: string;
+}
+
 /** Запрос к агенту. `fetchImpl` нужен только для тестов (по умолчанию глобальный fetch). */
 export interface TransportRequest {
   agent: Agent;
@@ -16,6 +30,8 @@ export interface TransportRequest {
   message: string;
   /** data-URL изображений (поддерживает только `pico_ws`). */
   media?: string[];
+  /** Файлы-вложения целиком (base64 data-URL); поддерживает только `pico_ws`. */
+  attachments?: TransportUpload[];
   history: Message[];
   signal: AbortSignal;
   fetchImpl?: typeof fetch;

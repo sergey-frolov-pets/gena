@@ -896,6 +896,26 @@ function runTurn(
             payload: {
               content: req.message,
               ...(req.media && req.media.length > 0 ? { media: req.media } : {}),
+              ...(req.attachments && req.attachments.length > 0
+                ? {
+                    // Сервер ждёт snake_case (см. pkg/channels/pico/attachments.go).
+                    attachments: req.attachments.map((a) => ({
+                      data_url: a.dataUrl,
+                      filename: a.filename,
+                      content_type: a.contentType,
+                      ...(a.type === "chunk"
+                        ? {
+                            type: a.type,
+                            upload_id: a.uploadId,
+                            part: a.part,
+                            parts: a.parts,
+                            total_size: a.totalSize,
+                            sha256: a.sha256,
+                          }
+                        : {}),
+                    })),
+                  }
+                : {}),
             },
           });
           sentAt = Date.now();

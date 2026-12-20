@@ -12,7 +12,10 @@ import type { Agent, Message, Session } from "@/storage/types";
 import type { ChatSendDeps, SendQueueItem } from "./useChatSend";
 
 vi.mock("@/lib/tokens/outgoing", () => ({ forAgent: (text: string) => text }));
-vi.mock("@/domain/documents", () => ({ documentsToMessage: (text: string) => text }));
+vi.mock("@/domain/documents", () => ({
+  documentsToMessage: (text: string) => text,
+  documentToUploads: async () => [{ dataUrl: "", filename: "", contentType: "" }],
+}));
 vi.mock("@/lib/context/context-resolve", () => ({
   withContext: (text: string, parts: unknown[]) =>
     parts && (parts as unknown[]).length > 0 ? `CTX(${(parts as unknown[]).length}):${text}` : text,
@@ -193,6 +196,7 @@ describe("useChatSend.dispatch", () => {
       "CTX(1):привет",
       [],
       expect.anything(),
+      [],
     );
   });
 
@@ -257,6 +261,8 @@ describe("useChatSend.dispatch", () => {
       text: "текст",
       kind: "docx" as const,
       truncated: false,
+      data: new Blob([new Uint8Array([1, 2, 3])]),
+      mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     };
     const image = {
       dataUrl: "data:image/png;base64,AA",
@@ -283,6 +289,7 @@ describe("useChatSend.dispatch", () => {
       expect.anything(),
       "смотри",
       ["data:image/png;base64,AA"],
+      expect.any(Array),
       expect.any(Array),
     );
   });

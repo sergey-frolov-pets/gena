@@ -10,7 +10,7 @@
  * (`deflate-raw`), без внешних библиотек и без хаков с `<input type=file>`.
  */
 
-export type DocumentKind = "text" | "pdf" | "docx" | "xlsx" | "epub" | "fb2";
+export type DocumentKind = "text" | "pdf" | "docx" | "xlsx" | "epub" | "fb2" | "file";
 
 export type DocumentErrorCode = "unsupported" | "too_large" | "empty" | "read";
 
@@ -33,10 +33,21 @@ export interface PreparedDocument {
   text: string;
   /** Текст обрезан — в сообщение добавлена пометка. */
   truncated: boolean;
+  /** Сам файл — уходит на сервер как attachment (base64). */
+  data: Blob;
+  /** MIME-тип файла, как его объявил браузер (`file.type`). */
+  mime: string;
+  /**
+   * Файл больше {@link MAX_DOCUMENT_BYTES}: текст в браузере не извлекаем,
+   * он уйдёт на сервер частями, а сервер соберёт его и обработает.
+   */
+  large?: boolean;
 }
 
-/** Больше — это уже не вложение, а база данных. */
+/** Потолок вложения: сервер принимает файл до 25 МБ (декодированные байты). */
 export const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+/** Максимум частей, на которые режем слишком большой файл: 10 × 25 МБ = 250 МБ. */
+export const MAX_DOCUMENT_CHUNKS = 10;
 /** Сколько символов из документа реально уходит агенту. */
 export const MAX_TEXT_CHARS = 40_000;
 const MAX_PDF_PAGES = 60;
@@ -70,8 +81,10 @@ function extensionOf(name: string): string {
   return match ? match[1].toLowerCase() : "";
 }
 
-/** Тип документа по расширению/типу. `null` — формат не поддержан. */
+/** Тип документа по расширению/типу. `null` — изображение (уходит в media). */
 export function documentKindOf(file: { name: string; type?: string }): DocumentKind | null {
+  // Картинки определяются MIME и идут отдельным путём (payload.media).
+  if (/^image\//i.test(file.type || "")) return null;
   const ext = extensionOf(file.name);
   if (TEXT_EXTENSIONS.has(ext)) return "text";
   if (ext === "pdf" || file.type === PDF_MIME) return "pdf";
@@ -79,7 +92,8 @@ export function documentKindOf(file: { name: string; type?: string }): DocumentK
   if (ext === "xlsx" || file.type === XLSX_MIME) return "xlsx";
   if (ext === "epub" || file.type === "application/epub+zip") return "epub";
   if (ext === "fb2" || ext === "fb2.zip") return "fb2";
-  return null;
+  // Всё прочее (zip, бинарные и т.п.) — файл целиком, текст не извлекаем.
+  return "file";
 }
 
 // --- ZIP (docx/xlsx) -------------------------------------------------------
@@ -461,7 +475,34 @@ function fb2Text(xml: string): string {
 export async function prepareDocument(file: File): Promise<PreparedDocument> {
   const kind = documentKindOf(file);
   if (!kind) throw new DocumentError("unsupported");
-  if (file.size > MAX_DOCUMENT_BYTES) throw new DocumentError("too_large");
+
+  // Слишком большой файл: текст в браузере не тянем (память, таймаут парсеров).
+  // Он уходит на сервер частями как kind "file", сервер соберёт и обработает.
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    return {
+      kind: "file",
+      name: file.name,
+      bytes: file.size,
+      text: "",
+      truncated: false,
+      data: file,
+      mime: file.type,
+      large: true,
+    };
+  }
+
+  // Произвольный файл (zip, бинарные): текст не извлекаем — уходит целиком.
+  if (kind === "file") {
+    return {
+      kind,
+      name: file.name,
+      bytes: file.size,
+      text: "",
+      truncated: false,
+      data: file,
+      mime: file.type,
+    };
+  }
 
   let text = "";
   try {
@@ -486,6 +527,8 @@ export async function prepareDocument(file: File): Promise<PreparedDocument> {
     bytes: file.size,
     text: truncated ? normalised.slice(0, MAX_TEXT_CHARS) : normalised,
     truncated,
+    data: file,
+    mime: file.type,
   };
 }
 
@@ -498,9 +541,91 @@ export function formatBytes(bytes: number): string {
 
 /** Сообщение агенту: текст пользователя + содержимое документов. */
 export function documentsToMessage(text: string, docs: PreparedDocument[]): string {
-  const blocks = docs.map((doc) => {
-    const tail = doc.truncated ? `\n…[обрезано: первые ${MAX_TEXT_CHARS} символов]` : "";
-    return `=== ${doc.name} · ${formatBytes(doc.bytes)} ===\n${doc.text}${tail}`;
-  });
+  const blocks = docs
+    // Файлы без извлечённого текста идут вложением — в сообщении их не дублируем.
+    .filter((doc) => doc.text.trim().length > 0)
+    .map((doc) => {
+      const tail = doc.truncated ? `\n…[обрезано: первые ${MAX_TEXT_CHARS} символов]` : "";
+      return `=== ${doc.name} · ${formatBytes(doc.bytes)} ===\n${doc.text}${tail}`;
+    });
   return [text.trim(), ...blocks].filter(Boolean).join("\n\n");
+}
+
+/** Файл в том виде, в котором его ждёт сервер (`payload.attachments`). */
+export interface DocumentUpload {
+  dataUrl: string;
+  filename: string;
+  contentType: string;
+  /**
+   * Поля нарезки — только у частей большого файла. Один файл = один `uploadId`,
+   * части нумеруются `part` от 1 до `parts`; `sha256`/`totalSize` описывают
+   * файл целиком, чтобы сервер проверил сборку.
+   */
+  type?: "chunk";
+  uploadId?: string;
+  part?: number;
+  parts?: number;
+  totalSize?: number;
+  sha256?: string;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** SHA-256 всего файла — hex-строка в нижнем регистре. */
+async function sha256Hex(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Закодировать документ для отправки: файл до {@link MAX_DOCUMENT_BYTES} —
+ * одним data-URL, больше — нарезанными частями по {@link MAX_DOCUMENT_BYTES}.
+ * Каждая часть несёт метаданные (`uploadId`, `part`, `parts`, `totalSize`,
+ * `sha256`), по которым сервер склеит файл обратно.
+ */
+export async function documentToUploads(doc: PreparedDocument): Promise<DocumentUpload[]> {
+  const mime = doc.mime || doc.data.type || "application/octet-stream";
+
+  if (doc.data.size <= MAX_DOCUMENT_BYTES) {
+    const bytes = new Uint8Array(await doc.data.arrayBuffer());
+    return [{
+      dataUrl: `data:${mime};base64,${bytesToBase64(bytes)}`,
+      filename: doc.name,
+      contentType: mime,
+    }];
+  }
+
+  const totalSize = doc.data.size;
+  const parts = Math.ceil(totalSize / MAX_DOCUMENT_BYTES);
+  if (parts > MAX_DOCUMENT_CHUNKS) throw new DocumentError("too_large");
+
+  const uploadId = crypto.randomUUID();
+  const sha256 = await sha256Hex(doc.data);
+
+  const uploads: DocumentUpload[] = [];
+  for (let i = 0; i < parts; i += 1) {
+    const start = i * MAX_DOCUMENT_BYTES;
+    const end = Math.min(start + MAX_DOCUMENT_BYTES, totalSize);
+    const slice = doc.data.slice(start, end, mime);
+    const bytes = new Uint8Array(await slice.arrayBuffer());
+    uploads.push({
+      dataUrl: `data:${mime};base64,${bytesToBase64(bytes)}`,
+      filename: doc.name,
+      contentType: mime,
+      type: "chunk",
+      uploadId,
+      part: i + 1,
+      parts,
+      totalSize,
+      sha256,
+    });
+  }
+  return uploads;
 }
