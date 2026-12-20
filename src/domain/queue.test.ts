@@ -17,7 +17,15 @@ import {
 import type { PreparedDocument } from "./documents";
 
 function doc(name: string): PreparedDocument {
-  return { kind: "text", name, bytes: 12, text: `текст ${name}`, truncated: false };
+  return {
+    kind: "text",
+    name,
+    bytes: 12,
+    text: `текст ${name}`,
+    truncated: false,
+    data: new Blob([new Uint8Array([1])]),
+    mime: "text/plain",
+  };
 }
 
 function source(overrides: Partial<QueueSource> = {}): QueueSource {

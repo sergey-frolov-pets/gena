@@ -22,6 +22,7 @@ import { idleTurn, stepTurn } from "@/domain/turn/machine";
 import { describeError } from "@/lib/app/errors";
 import type { LiveTurn } from "@/composables/useLiveTurns";
 import type { Agent, Message, MessageAttachment, MessageRole, MessageKind, Session } from "@/storage/types";
+import type { DocumentUpload } from "@/domain/documents";
 
 /** Кадр `message` от агента: текст ответа, вид и id на его стороне. */
 export interface IncomingFrame {
@@ -55,6 +56,8 @@ export interface ExchangeRequest {
   agent: Agent;
   text: string;
   media: string[];
+  /** Файлы-вложения (base64 data-URL), отправляемые агенту целиком. */
+  attachments: DocumentUpload[];
   history: Message[];
   signal: AbortSignal;
   events: ExchangeEvents;
@@ -171,6 +174,7 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
     text: string,
     media: string[],
     history: Message[],
+    attachments: DocumentUpload[] = [],
     allowResend = true,
   ): Promise<void> {
     stopDictation();
@@ -225,6 +229,7 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
         agent,
         text,
         media,
+        attachments,
         history,
         signal: controller.signal,
         events: {
@@ -343,7 +348,7 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
       if (session.id === activeSessionId.value) focusComposer()?.focus();
       if (resend) {
         // Повтор идёт с тем же текстом, но уже без права на ещё один повтор.
-        void run(session, agent, text, media, history, false);
+        void run(session, agent, text, media, history, attachments, false);
         return;
       }
       // «Отправить сейчас» важнее ошибки; иначе тянем следующую реплику этого диалога.

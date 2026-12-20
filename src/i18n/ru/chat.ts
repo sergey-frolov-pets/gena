@@ -118,7 +118,7 @@ export const chatMessages = {
   "chat.voice.preview": "Прослушать",
   "chat.voice.sample": "Здравствуйте. Это выбранный голос.",
   "chat.fileError.unsupported": "Формат файла не поддержан",
-  "chat.fileError.tooLarge": "Файл слишком большой (максимум 25 МБ)",
+  "chat.fileError.tooLarge": "Файл больше 20 МБ — сожми или отправь архивом по частям (до 20 МБ каждая)",
   "chat.fileError.empty": "В файле не найден текст",
   "chat.fileError.read": "Не удалось прочитать файл",
   "chat.attachError.size": "Файл больше 20 МБ",

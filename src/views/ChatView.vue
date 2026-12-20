@@ -2277,7 +2277,7 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
   appendStream,
   appendMessage,
   removeMessageByServerId,
-  sendTurn: async ({ session, agent, text, media, history, signal, events }) => {
+  sendTurn: async ({ session, agent, text, media, history, signal, events, attachments }) => {
     const key = await getAgentKey(agent);
     const response = await sendToAgent(
       agent,
@@ -2285,6 +2285,7 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
       {
         message: text,
         media,
+        attachments,
         sessionId: session.id,
         settings: agent.settings,
         history,

@@ -13,7 +13,7 @@
  */
 import type { Ref } from "vue";
 import type { TranslateFn } from "@/i18n/types";
-import { documentsToMessage } from "@/domain/documents";
+import { documentsToMessage, documentToUpload, type DocumentUpload } from "@/domain/documents";
 import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
 import { resolveContext, withContext } from "@/lib/context/context-resolve";
 import { mergeProjectPreamble } from "@/lib/project/project-preamble";
@@ -87,6 +87,7 @@ export interface ChatSendActions {
     text: string,
     media: string[],
     history: Message[],
+    attachments: DocumentUpload[],
   ) => Promise<void>;
   /** Поле ввода держит забранную из истории реплику — её надо отпустить. */
   lifted: Ref<{ message: Message } | null>;
@@ -310,12 +311,16 @@ export function useChatSend(deps: ChatSendDeps) {
       .visibleHistory(visible ? deps.messages.value : await deps.listMessages(session.id))
       .filter((m) => m.id !== replace?.id);
 
+    // Файлы-вложения кодируем в base64 и шлём отдельным полем `attachments`.
+    const uploads = await Promise.all(payload.docs.map(documentToUpload));
+
     await deps.exchange(
       session,
       agent,
       outgoing,
       payload.images.map((img) => img.dataUrl),
       deps.historyFor(history),
+      uploads,
     );
     return true;
   }

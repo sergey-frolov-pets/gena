@@ -10,7 +10,7 @@
  * (`deflate-raw`), без внешних библиотек и без хаков с `<input type=file>`.
  */
 
-export type DocumentKind = "text" | "pdf" | "docx" | "xlsx" | "epub" | "fb2";
+export type DocumentKind = "text" | "pdf" | "docx" | "xlsx" | "epub" | "fb2" | "file";
 
 export type DocumentErrorCode = "unsupported" | "too_large" | "empty" | "read";
 
@@ -33,10 +33,14 @@ export interface PreparedDocument {
   text: string;
   /** Текст обрезан — в сообщение добавлена пометка. */
   truncated: boolean;
+  /** Сам файл — уходит на сервер как attachment (base64). */
+  data: Blob;
+  /** MIME-тип файла, как его объявил браузер (`file.type`). */
+  mime: string;
 }
 
-/** Больше — это уже не вложение, а база данных. */
-export const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+/** Потолок вложения: сервер принимает файл до 20 МБ (декодированные байты). */
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 /** Сколько символов из документа реально уходит агенту. */
 export const MAX_TEXT_CHARS = 40_000;
 const MAX_PDF_PAGES = 60;
@@ -70,8 +74,10 @@ function extensionOf(name: string): string {
   return match ? match[1].toLowerCase() : "";
 }
 
-/** Тип документа по расширению/типу. `null` — формат не поддержан. */
+/** Тип документа по расширению/типу. `null` — изображение (уходит в media). */
 export function documentKindOf(file: { name: string; type?: string }): DocumentKind | null {
+  // Картинки определяются MIME и идут отдельным путём (payload.media).
+  if (/^image\//i.test(file.type || "")) return null;
   const ext = extensionOf(file.name);
   if (TEXT_EXTENSIONS.has(ext)) return "text";
   if (ext === "pdf" || file.type === PDF_MIME) return "pdf";
@@ -79,7 +85,8 @@ export function documentKindOf(file: { name: string; type?: string }): DocumentK
   if (ext === "xlsx" || file.type === XLSX_MIME) return "xlsx";
   if (ext === "epub" || file.type === "application/epub+zip") return "epub";
   if (ext === "fb2" || ext === "fb2.zip") return "fb2";
-  return null;
+  // Всё прочее (zip, бинарные и т.п.) — файл целиком, текст не извлекаем.
+  return "file";
 }
 
 // --- ZIP (docx/xlsx) -------------------------------------------------------
@@ -463,6 +470,19 @@ export async function prepareDocument(file: File): Promise<PreparedDocument> {
   if (!kind) throw new DocumentError("unsupported");
   if (file.size > MAX_DOCUMENT_BYTES) throw new DocumentError("too_large");
 
+  // Произвольный файл (zip, бинарные): текст не извлекаем — уходит целиком.
+  if (kind === "file") {
+    return {
+      kind,
+      name: file.name,
+      bytes: file.size,
+      text: "",
+      truncated: false,
+      data: file,
+      mime: file.type,
+    };
+  }
+
   let text = "";
   try {
     if (kind === "text") text = await file.text();
@@ -486,6 +506,8 @@ export async function prepareDocument(file: File): Promise<PreparedDocument> {
     bytes: file.size,
     text: truncated ? normalised.slice(0, MAX_TEXT_CHARS) : normalised,
     truncated,
+    data: file,
+    mime: file.type,
   };
 }
 
@@ -498,9 +520,39 @@ export function formatBytes(bytes: number): string {
 
 /** Сообщение агенту: текст пользователя + содержимое документов. */
 export function documentsToMessage(text: string, docs: PreparedDocument[]): string {
-  const blocks = docs.map((doc) => {
-    const tail = doc.truncated ? `\n…[обрезано: первые ${MAX_TEXT_CHARS} символов]` : "";
-    return `=== ${doc.name} · ${formatBytes(doc.bytes)} ===\n${doc.text}${tail}`;
-  });
+  const blocks = docs
+    // Файлы без извлечённого текста идут вложением — в сообщении их не дублируем.
+    .filter((doc) => doc.text.trim().length > 0)
+    .map((doc) => {
+      const tail = doc.truncated ? `\n…[обрезано: первые ${MAX_TEXT_CHARS} символов]` : "";
+      return `=== ${doc.name} · ${formatBytes(doc.bytes)} ===\n${doc.text}${tail}`;
+    });
   return [text.trim(), ...blocks].filter(Boolean).join("\n\n");
+}
+
+/** Файл в том виде, в котором его ждёт сервер (`payload.attachments`). */
+export interface DocumentUpload {
+  dataUrl: string;
+  filename: string;
+  contentType: string;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Закодировать документ в base64 data-URL для отправки. */
+export async function documentToUpload(doc: PreparedDocument): Promise<DocumentUpload> {
+  const mime = doc.mime || doc.data.type || "application/octet-stream";
+  const bytes = new Uint8Array(await doc.data.arrayBuffer());
+  return {
+    dataUrl: `data:${mime};base64,${bytesToBase64(bytes)}`,
+    filename: doc.name,
+    contentType: mime,
+  };
 }

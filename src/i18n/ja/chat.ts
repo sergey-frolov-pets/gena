@@ -118,7 +118,7 @@ export const chatMessages = {
   "chat.voice.preview": "試聴",
   "chat.voice.sample": "こんにちは。選択した音声です。",
   "chat.fileError.unsupported": "未対応のファイル形式です",
-  "chat.fileError.tooLarge": "ファイルが大きすぎます（最大 25 MB）",
+  "chat.fileError.tooLarge": "ファイルが大きすぎます（最大 20 MB）",
   "chat.fileError.empty": "ファイル内にテキストが見つかりません",
   "chat.fileError.read": "ファイルを読み込めませんでした",
   "chat.attachError.size": "ファイルが 20 MB を超えています",

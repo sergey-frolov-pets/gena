@@ -118,7 +118,7 @@ export const chatMessages = {
   "chat.voice.preview": "Ouvir",
   "chat.voice.sample": "Olá. Esta é a voz selecionada.",
   "chat.fileError.unsupported": "Tipo de arquivo não suportado",
-  "chat.fileError.tooLarge": "Arquivo muito grande (máx. 25 MB)",
+  "chat.fileError.tooLarge": "Arquivo muito grande (máx. 20 MB)",
   "chat.fileError.empty": "Nenhum texto encontrado no arquivo",
   "chat.fileError.read": "Não foi possível ler o arquivo",
   "chat.attachError.size": "O arquivo tem mais de 20 MB",

@@ -896,6 +896,16 @@ function runTurn(
             payload: {
               content: req.message,
               ...(req.media && req.media.length > 0 ? { media: req.media } : {}),
+              ...(req.attachments && req.attachments.length > 0
+                ? {
+                    // Сервер ждёт snake_case (см. pkg/channels/pico/attachments.go).
+                    attachments: req.attachments.map((a) => ({
+                      data_url: a.dataUrl,
+                      filename: a.filename,
+                      content_type: a.contentType,
+                    })),
+                  }
+                : {}),
             },
           });
           sentAt = Date.now();

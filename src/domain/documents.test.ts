@@ -7,7 +7,6 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  DocumentError,
   documentKindOf,
   documentsToMessage,
   formatBytes,
@@ -48,8 +47,9 @@ describe("documentKindOf", () => {
     ).toBe("docx");
   });
 
-  it("остальное — null", () => {
-    expect(documentKindOf({ name: "app.exe" })).toBeNull();
+  it("неподдержанный формат не существует — всё прочее это file", () => {
+    expect(documentKindOf({ name: "app.exe" })).toBe("file");
+    expect(documentKindOf({ name: "archive.zip" })).toBe("file");
     expect(documentKindOf({ name: "photo.png", type: "image/png" })).toBeNull();
   });
 });
@@ -119,15 +119,18 @@ describe("prepareDocument", () => {
     await expect(prepareDocument(empty)).rejects.toMatchObject({ code: "empty" });
   });
 
-  it("неподдержанный формат — ошибка unsupported", async () => {
-    const bad = new File(["bin"], "app.exe");
-    await expect(prepareDocument(bad)).rejects.toBeInstanceOf(DocumentError);
-    await expect(prepareDocument(bad)).rejects.toMatchObject({ code: "unsupported" });
+  it("произвольный файл — kind file, текст не извлекается, data заполнен", async () => {
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "архив.zip", { type: "application/zip" });
+    const doc = await prepareDocument(file);
+    expect(doc.kind).toBe("file");
+    expect(doc.text).toBe("");
+    expect(doc.data).toBe(file);
+    expect(doc.mime).toBe("application/zip");
   });
 
   it("слишком большой файл — ошибка too_large", async () => {
     const big = new File([new Uint8Array(10)], "big.txt", { type: "text/plain" });
-    Object.defineProperty(big, "size", { value: 26 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
     await expect(prepareDocument(big)).rejects.toMatchObject({ code: "too_large" });
   });
 });

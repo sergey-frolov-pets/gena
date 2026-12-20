@@ -118,7 +118,7 @@ export const chatMessages = {
   "chat.voice.preview": "استماع",
   "chat.voice.sample": "مرحبا. هذا هو الصوت المختار.",
   "chat.fileError.unsupported": "نوع الملف غير مدعوم",
-  "chat.fileError.tooLarge": "الملف كبير جدًا (25 م.ب كحد أقصى)",
+  "chat.fileError.tooLarge": "الملف كبير جدًا (20 م.ب كحد أقصى)",
   "chat.fileError.empty": "لا يوجد نص في الملف",
   "chat.fileError.read": "تعذّر قراءة الملف",
   "chat.attachError.size": "الملف أكبر من 20 ميجابايت",

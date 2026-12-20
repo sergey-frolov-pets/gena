@@ -9,7 +9,7 @@
 import type { Agent, AgentSettings, Message } from "@/storage/types";
 import { sendModelFallback } from "@/lib/agent/model-fallback";
 import { getTransport, type TransportEvents } from "@/infrastructure/transports";
-import type { TransportAttachment } from "@/infrastructure/transports/types";
+import type { TransportAttachment, TransportUpload } from "@/infrastructure/transports/types";
 import type { CancelResult } from "@/infrastructure/transports/types";
 import { trimHistory } from "@/infrastructure/transports/history";
 
@@ -17,6 +17,8 @@ export interface AgentRequest {
   message: string;
   /** data-URL изображений; сервер Pico принимает только изображения. */
   media?: string[];
+  /** Файлы-вложения целиком (base64 data-URL); поддерживает только `pico_ws`. */
+  attachments?: TransportUpload[];
   sessionId: string;
   settings: AgentSettings;
   /** Последние сообщения как контекст (обрезается по settings.contextSize). */
@@ -72,6 +74,7 @@ export async function sendToAgent(
       sessionId: request.sessionId,
       message: request.message,
       media: request.media,
+      attachments: request.attachments,
       history: request.history,
       signal: opts.signal ?? new AbortController().signal,
       fetchImpl: opts.fetchImpl ?? fetch,

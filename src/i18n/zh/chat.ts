@@ -118,7 +118,7 @@ export const chatMessages = {
   "chat.voice.preview": "试听",
   "chat.voice.sample": "你好。这是所选的声音。",
   "chat.fileError.unsupported": "不支持的文件类型",
-  "chat.fileError.tooLarge": "文件太大（最大 25 MB）",
+  "chat.fileError.tooLarge": "文件太大（最大 20 MB）",
   "chat.fileError.empty": "文件中没有文本",
   "chat.fileError.read": "无法读取文件",
   "chat.attachError.size": "文件超过 20 MB",
