@@ -29,6 +29,22 @@ describe("parseCommandButtons: команды ищутся по всему те�
     expect(r.buttons.length).toBe(1);
   });
 
+  it("одна команда с разными аргументами — разные кнопки", () => {
+    const r = parseCommandButtons(
+      "/approve 423873d1\n/approve a1b2c3d4\n/approve deadbeef",
+    );
+    expect(r.buttons.map((b) => b.raw)).toEqual([
+      "/approve 423873d1",
+      "/approve a1b2c3d4",
+      "/approve deadbeef",
+    ]);
+  });
+
+  it("одинаковые аргументы дедупятся в одну кнопку", () => {
+    const r = parseCommandButtons("/approve 423873d1\n/approve 423873d1");
+    expect(r.buttons.length).toBe(1);
+  });
+
   it("фраза «Делать?» распознаётся в середине", () => {
     const r = parseCommandButtons("План готов.\nДелать?\nЕсли да — начну.");
     expect(r.buttons.map((b) => b.label)).toEqual(["Делать?"]);
