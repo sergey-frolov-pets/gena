@@ -44,8 +44,22 @@ export interface CommandButtonSettings {
 }
 
 /** Стартовый набор — только для первой инициализации настроек. */
+// Дефолт до перехода на расширенный словарь (3 кнопки) — для миграции localStorage.
+// Старый дефолт (3 кнопки) мигрируется через isLegacySlash.
+
+/** Старый дефолт мог быть отредактирован (без :regex, другой шаблон) —
+ *  считаем legacy любой конфигурацию из ровно этих трёх команд с «Подтвердить #». */
+function isLegacySlash(v: string): boolean {
+  const lines = v.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length !== 3) return false;
+  return (
+    /^\/approve\s+<[^>]*>\s*=\s*Подтвердить #$/.test(lines[0]) ||
+    /^\/approve\s+<[^>]*>\s*=\s*Подтвердить #%s$/.test(lines[0])
+  ) && /^\/deny\s*=\s*Отклонить$/.test(lines[1]) && /^\/reload\s*=\s*Перезагрузить$/.test(lines[2]);
+}
+
 const DEFAULT_SLASH = [
-  "/approve <арг:^[a-f0-9]{8}$> = Подтвердить #%s",
+  "/approve <арг:^[a-f0-9]{8}$> = Подтвердить %s",
   "/deny = Отклонить",
   "/unlock = Разблокировать сейф",
   "/lock = Заблокировать сейф",
@@ -90,6 +104,8 @@ function loadSettings(): void {
       const parsed = JSON.parse(raw) as Partial<CommandButtonSettings>;
       // Миграция: старые настройки без словарей — сидируем недостающее.
       if (!parsed.slashCommands) parsed.slashCommands = DEFAULT_SLASH;
+      // Миграция: старый дефолт слэш-команд (3 кнопки, label с «#») — заменить на новый.
+      else if (isLegacySlash(parsed.slashCommands)) parsed.slashCommands = DEFAULT_SLASH;
       if (!parsed.phrases) {
         parsed.phrases = parsed.customPhrases
           ? `${parsed.customPhrases}\n${DEFAULT_PHRASES}`
@@ -273,7 +289,7 @@ function matchLine(
 
 /**
  * Разбор текста ассистента: команды и фразы-триггеры ищутся во ВСЕХ строках
- * сообщения (до 3 кнопок, дубликаты схлопываются). Текст не изменяется —
+ * сообщения (до 6 кнопок, дубликаты схлопываются). Текст не изменяется —
  * команды остаются в сообщении, кнопки выводятся под ним.
  */
 export function parseCommandButtons(
@@ -289,7 +305,7 @@ export function parseCommandButtons(
   const seen = new Set<string>();
 
   for (const line of text.split("\n")) {
-    if (buttons.length >= 3) break;
+    if (buttons.length >= 6) break;
     const btn = matchLine(line, slash, phrases);
     if (btn && !seen.has(btn.raw)) {
       // Дедуп по команде без аргумента: «/reload сделай» и «/reload» —
