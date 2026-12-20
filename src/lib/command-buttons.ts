@@ -239,7 +239,7 @@ function matchLine(
   line: string,
   slash: SlashRule[],
   phrases: PhraseRule[],
-): CommandButton | null {
+): { button: CommandButton; dedupKey: string } | null {
   const stripped = stripMarkdown(line.trim());
   if (!stripped) return null;
 
@@ -268,7 +268,16 @@ function matchLine(
         const send = rule.send
           ? sanitize(rule.send.replace("%s", argSan))
           : matched;
-        return { raw: matched, label, send };
+        // Аргумент значим (есть %s в label/send или шаблон argPattern) —
+        // дедуп по полному raw: «/approve <id1>» и «/approve <id2>» —
+        // разные кнопки. Иначе («/reload») аргумент декоративный —
+        // дедуп по префиксу команды.
+        const usesArg =
+          rule.argPattern !== null ||
+          rule.label.includes("%s") ||
+          rule.send.includes("%s");
+        const dedupKey = usesArg || !argFinal ? matched : matched.split(/\s+/)[0];
+        return { button: { raw: matched, label, send }, dedupKey };
       }
     }
     return null;
@@ -280,7 +289,8 @@ function matchLine(
     if (!segTrim) continue;
     for (const rule of phrases) {
       if (rule.pattern.test(segTrim)) {
-        return { raw: sanitize(segTrim), label: sanitize(rule.label), send: sanitize(rule.send || rule.label) };
+        const button = { raw: sanitize(segTrim), label: sanitize(rule.label), send: sanitize(rule.send || rule.label) };
+        return { button, dedupKey: button.raw };
       }
     }
   }
@@ -306,16 +316,10 @@ export function parseCommandButtons(
 
   for (const line of text.split("\n")) {
     if (buttons.length >= 6) break;
-    const btn = matchLine(line, slash, phrases);
-    if (btn && !seen.has(btn.raw)) {
-      // Дедуп по команде без аргумента: «/reload сделай» и «/reload» —
-      // одна и та же команда, две кнопки не нужны.
-      const key = btn.raw.startsWith("/") ? btn.raw.split(/\s+/)[0] : btn.raw;
-      if (!seen.has(key)) {
-        seen.add(key);
-        seen.add(btn.raw);
-        buttons.push(btn);
-      }
+    const m = matchLine(line, slash, phrases);
+    if (m && !seen.has(m.dedupKey)) {
+      seen.add(m.dedupKey);
+      buttons.push(m.button);
     }
   }
 
@@ -326,8 +330,8 @@ export function parseCommandButtons(
     const tail = last.match(/([^.!\n]{1,40}[.!?]?)\s*$/);
     const tailText = tail?.[1]?.trim() ?? "";
     if (tailText && tailText.length < last.length) {
-      const btn = matchLine(tailText, slash, phrases);
-      if (btn) return { buttons: [btn], displayText: text };
+      const m = matchLine(tailText, slash, phrases);
+      if (m) return { buttons: [m.button], displayText: text };
     }
     return { buttons: [], displayText: text };
   }
