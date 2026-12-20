@@ -15,38 +15,40 @@ export interface CommandButton {
   raw: string;
   /** Человекочитаемый лейбл кнопки. */
   label: string;
+  /** Что отправить в чат при клике (по умолчанию — raw). */
+  send: string;
 }
 
-/** Встроенный словарь slash-команд. Порядок = приоритет матчинга. */
-const SLASH_RULES: { pattern: RegExp; label: (m: RegExpMatchArray) => string }[] = [
-  { pattern: /^\/approve\s+(\S+)/i, label: (m) => `Подтвердить #${m[1]}` },
-  { pattern: /^\/deny\s+(\S+)/i, label: () => "Отклонить" },
-  { pattern: /^\/unlock\b/i, label: () => "Разблокировать сейф" },
-  { pattern: /^\/lock\b/i, label: () => "Заблокировать сейф" },
-  { pattern: /^\/recover\b/i, label: () => "Восстановление сейфа" },
-  { pattern: /^\/vault\b/i, label: () => "Статус сейфа" },
-  { pattern: /^\/project\s+(\S+)/i, label: (m) => `Проект: ${m[1]}` },
-  { pattern: /^\/reload\b/i, label: () => "Перезагрузить" },
-];
+/**
+ * Дефолт поля «Slash-команды» в настройках. Формат строки:
+ * «/команда %s = Подпись (%s — аргумент, опционален)». Третье поле
+ * «что отправить» необязательно — по умолчанию команда с аргументом.
+ */
+const DEFAULT_SLASH_COMMANDS = `/approve %s = Подтвердить #%s
+/deny %s = Отклонить
+/unlock = Разблокировать сейф
+/lock = Заблокировать сейф
+/recover = Восстановление сейфа
+/vault = Статус сейфа
+/project %s = Проект: %s
+/reload = Перезагрузить`;
 
-/** Подтверждающие фразы без слэша: текст-триггер → лейбл (регистронезависимо). */
-const PHRASE_RULES: { pattern: RegExp; label: string }[] = [
-  { pattern: /^\s*делать\s*\?\s*$/i, label: "Делать?" },
-  { pattern: /^\s*(?:да|ок|okay|хорошо|согласен|согласна|подтверждаю|годится)\s*[.!]?\s*$/i, label: "Ответить «Да»" },
-  { pattern: /^\s*мерж(?:ить)?\s*[.!]?\s*$/i, label: "Мерж" },
-  { pattern: /^\s*коммит(?:ить)?\s*[.!]?\s*$/i, label: "Коммит" },
-  { pattern: /^\s*давай\s*[.!]?\s*$/i, label: "Давай" },
-];
+/** Дефолт поля «Фразы-подтверждения»: «regex = подпись = что отправить». */
+const DEFAULT_PHRASES = `делать\\s*\\? = Делать?
+(да|ок|okay|хорошо|согласен|согласна|подтверждаю|годится)[.!]? = Ответить «Да»
+мерж(ить)?[.!]? = Мерж
+коммит(ить)?[.!]? = Коммит
+давай[.!]? = Давай`;
 
 /** Основные команды для панели кнопок в настройках (raw → клик отправит в чат). */
 export function builtinCommands(): CommandButton[] {
   return [
-    { raw: "/approve <id>", label: "Подтвердить…" },
-    { raw: "/deny <id>", label: "Отклонить…" },
-    { raw: "/project <имя>", label: "Проект…" },
-    { raw: "/vault", label: "Статус сейфа" },
-    { raw: "/lock", label: "Заблокировать сейф" },
-    { raw: "/reload", label: "Перезагрузить" },
+    { raw: "/approve <id>", label: "Подтвердить…", send: "/approve " },
+    { raw: "/deny <id>", label: "Отклонить…", send: "/deny " },
+    { raw: "/project <имя>", label: "Проект…", send: "/project " },
+    { raw: "/vault", label: "Статус сейфа", send: "/vault" },
+    { raw: "/lock", label: "Заблокировать сейф", send: "/lock" },
+    { raw: "/reload", label: "Перезагрузить", send: "/reload" },
   ];
 }
 
@@ -63,9 +65,18 @@ export interface CommandButtonSettings {
   enabled: boolean;
   /** Пользовательские фразы (по одной на строку): «текст = лейбл». */
   customPhrases: string;
+  /** Slash-команды (по одной на строку): «/cmd %s = подпись [= что отправить]». */
+  slashCommands: string;
+  /** Фразы-подтверждения (по одной на строку): «regex = подпись [= что отправить]». */
+  phrases: string;
 }
 
-const settings = ref<CommandButtonSettings>({ enabled: true, customPhrases: "" });
+const settings = ref<CommandButtonSettings>({
+  enabled: true,
+  customPhrases: "",
+  slashCommands: DEFAULT_SLASH_COMMANDS,
+  phrases: DEFAULT_PHRASES,
+});
 
 let loaded = false;
 
@@ -91,40 +102,91 @@ export function useCommandButtons() {
   return { settings };
 }
 
-/** Активные фразовые правила: пользовательские первыми, потом дефолт. */
-function phraseRules(): { pattern: RegExp; label: string }[] {
-  const custom: { pattern: RegExp; label: string }[] = [];
-  for (const line of settings.value.customPhrases.split("\n")) {
-    const eq = line.indexOf("=");
-    if (eq < 1) continue;
-    const trigger = line.slice(0, eq).trim();
-    const label = line.slice(eq + 1).trim() || trigger;
-    if (!trigger) continue;
-    try {
-      custom.push({ pattern: new RegExp(`^\\s*${trigger}\\s*[.!]?\\s*$`, "i"), label });
-    } catch {
-      /* невалидный regex от пользователя — строку пропускаем */
+/**
+ * Строка формата «a = b [= c]» → { trigger, label, send }, или null.
+ */
+function parseRuleLine(line: string): { trigger: string; label: string; send: string | null } | null {
+  const parts = line.split("=");
+  if (parts.length < 2) return null;
+  const trigger = parts[0].trim();
+  if (!trigger) return null;
+  const label = parts[1].trim() || trigger;
+  const send = parts.length > 2 && parts.slice(2).join("=").trim() ? parts.slice(2).join("=").trim() : null;
+  return { trigger, label, send };
+}
+
+/** Заменить %s в шаблоне на аргумент. */
+function fillPlaceholder(template: string, arg: string): string {
+  return template.includes("%s") ? template.replace("%s", arg) : template + " " + arg;
+}
+
+/** Активные slash-правила из настроек: [regex, label-шаблон, send-шаблон]. */
+function slashRules(): { pattern: RegExp; label: string; send: string }[] {
+  const out: { pattern: RegExp; label: string; send: string }[] = [];
+  const source = settings.value.slashCommands ?? DEFAULT_SLASH_COMMANDS;
+  for (const line of source.split("\n")) {
+    const cmd = line.trim();
+    if (!cmd || cmd.startsWith("#")) continue;
+    const parsed = parseRuleLine(cmd);
+    if (!parsed || !parsed.trigger.startsWith("/")) continue;
+    // «/approve %s» → regex «^\/approve(?:\s+(\S+))?»
+    const tokens = parsed.trigger.split(/\s+/);
+    const base = tokens[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const withArg = tokens.length > 1;
+    const argPart = withArg ? "(?:\\s+(\\S+))?" : "";
+    const pattern = new RegExp("^" + base + argPart, "i");
+    out.push({
+      pattern,
+      label: parsed.label,
+      send: parsed.send ?? parsed.trigger,
+    });
+  }
+  return out;
+}
+
+/** Активные фразовые правила: пользовательские (customPhrases + phrases), потом дефолт. */
+function phraseRules(): { pattern: RegExp; label: string; send: string | null }[] {
+  const custom: { pattern: RegExp; label: string; send: string | null }[] = [];
+  const sources = [settings.value.customPhrases, settings.value.phrases ?? DEFAULT_PHRASES];
+  for (const source of sources) {
+    for (const line of (source ?? "").split("\n")) {
+      const parsed = parseRuleLine(line);
+      if (!parsed) continue;
+      try {
+        custom.push({ pattern: new RegExp(`^\\s*${parsed.trigger}\\s*[.!]?\\s*$`, "i"), label: parsed.label, send: parsed.send });
+      } catch {
+        /* невалидный regex от пользователя — строку пропускаем */
+      }
     }
   }
-  return [...custom, ...PHRASE_RULES];
+  return custom;
 }
 
 /** Строка текста → кнопка, или null. */
 function matchLine(
   line: string,
-  rules: { pattern: RegExp; label: string }[],
+  rules: { pattern: RegExp; label: string; send: string | null }[],
 ): CommandButton | null {
   const trimmed = line.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith("/")) {
-    for (const rule of SLASH_RULES) {
+    for (const rule of slashRules()) {
       const m = trimmed.match(rule.pattern);
-      if (m) return { raw: trimmed, label: rule.label(m) };
+      if (m) {
+        const arg = m[1] ?? "";
+        return {
+          raw: trimmed,
+          label: arg ? fillPlaceholder(rule.label, arg) : rule.label,
+          send: arg ? fillPlaceholder(rule.send, arg) : rule.send,
+        };
+      }
     }
     return null;
   }
   for (const rule of rules) {
-    if (rule.pattern.test(trimmed)) return { raw: trimmed, label: rule.label };
+    if (rule.pattern.test(trimmed)) {
+      return { raw: trimmed, label: rule.label, send: rule.send ?? trimmed };
+    }
   }
   return null;
 }

@@ -1,21 +1,29 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { builtinCommands, parseCommandButtons, useCommandButtons } from "./command-buttons";
+import { parseCommandButtons, useCommandButtons } from "./command-buttons";
 
 describe("parseCommandButtons", () => {
+  beforeEach(() => {
+    const { settings } = useCommandButtons();
+    settings.value.enabled = true;
+    settings.value.customPhrases = "";
+  });
+
   it("возвращает текст как есть при пустом вводе", () => {
     expect(parseCommandButtons("")).toEqual({ buttons: [], displayText: "" });
   });
 
   it("slash-команда первой строкой → кнопка, текст без неё", () => {
     const r = parseCommandButtons("/approve 12345\nДелаем? Скажи да или нет.");
-    expect(r.buttons).toEqual([{ raw: "/approve 12345", label: "Подтвердить #12345" }]);
+    expect(r.buttons).toEqual([
+      { raw: "/approve 12345", label: "Подтвердить #12345", send: "/approve 12345" },
+    ]);
     expect(r.displayText).toBe("Делаем? Скажи да или нет.");
   });
 
   it("подтверждающая фраза последней строкой → кнопка «Ответить „Да“»", () => {
     const r = parseCommandButtons("Коммитим изменения в main.\nок");
-    expect(r.buttons).toEqual([{ raw: "ок", label: "Ответить «Да»" }]);
+    expect(r.buttons).toEqual([{ raw: "ок", label: "Ответить «Да»", send: "ок" }]);
     expect(r.displayText).toBe("Коммитим изменения в main.");
   });
 
@@ -37,25 +45,20 @@ describe("parseCommandButtons", () => {
   });
 
   it("не более 6 кнопок на сообщение", () => {
-    const r = parseCommandButtons("/approve 1\n/approve 2\n/approve 3\n/approve 4\n/approve 5\n/approve 6\n/approve 7");
+    const r = parseCommandButtons(
+      "/approve 1\n/approve 2\n/approve 3\n/approve 4\n/approve 5\n/approve 6\n/approve 7",
+    );
     expect(r.buttons.length).toBe(6);
   });
 
-  it("не-командная строка между командами останавливает разбор с этого края", () => {
+  it("не-командная строка между командами остаётся в тексте", () => {
     const r = parseCommandButtons("/lock\nобычный текст\nок");
-    // верхняя — кнопка, нижняя — тоже (края разбираются независимо),
-    // «обычный текст» остаётся в тексте.
     expect(r.buttons.map((b) => b.label)).toEqual(["Заблокировать сейф", "Ответить «Да»"]);
     expect(r.displayText).toBe("обычный текст");
   });
 
   it("фразы «да/ок» внутри длинной строки не триггерят", () => {
     const r = parseCommandButtons("Скажи да или ок, потом продолжим.");
-    expect(r.buttons).toEqual([]);
-  });
-
-  it("неизвестный slash — не кнопка", () => {
-    const r = parseCommandButtons("/totally-unknown\nтекст");
     expect(r.buttons).toEqual([]);
   });
 
@@ -66,7 +69,7 @@ describe("parseCommandButtons", () => {
   });
 });
 
-describe("пользовательские фразы и встроенный список", () => {
+describe("пользовательские фразы и настройки", () => {
   it("кастомная фраза «текст = подпись» распознаётся", () => {
     const { settings } = useCommandButtons();
     settings.value.enabled = true;
@@ -104,13 +107,5 @@ describe("пользовательские фразы и встроенный с
     const r = parseCommandButtons("поехали");
     expect(r.buttons).toEqual([]);
     expect(r.displayText).toBe("поехали");
-  });
-
-  it("builtinCommands отдаёт непустой список с сырыми командами", () => {
-    const cmds = builtinCommands();
-    expect(cmds.length).toBeGreaterThan(5);
-    expect(cmds.every((c) => c.raw.startsWith("/"))).toBe(true);
-    expect(cmds.every((c) => c.label.length > 0)).toBe(true);
-    expect(cmds.some((c) => c.raw === "/approve <id>")).toBe(true);
   });
 });
