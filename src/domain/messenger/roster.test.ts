@@ -23,6 +23,12 @@ describe("deviceActor", () => {
     expect(actorCanAddPerson(deviceActor({ placeIsLocal: false, serverRole: "owner" }))).toBe(true);
     expect(actorCanAddPerson(deviceActor({ placeIsLocal: false, serverRole: "guest" }))).toBe(false);
   });
+
+  it("админ места добавляет людей и по гостевому коду", () => {
+    const actor = deviceActor({ placeIsLocal: false, serverRole: "guest", peopleStatus: "admin" });
+    expect(actor.status).toBe("admin");
+    expect(actorCanAddPerson(actor)).toBe(true);
+  });
 });
 
 describe("buildRoster", () => {

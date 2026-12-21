@@ -64,6 +64,7 @@ export const chatMessages = {
   "chat.error.limitReached": "تم استنفاد الحد اليومي {limit} استدعاء. يُعاد ضبط العدّاد غدًا (UTC).",
   "chat.error.engageDenied": "هذا النموذج ليس في قائمة القناة.",
   "chat.error.roomCap": "بلغ حد القناة. الوكيل متوقف.",
+  "chat.autonomousContinue": "تابع المهمة. توقف عندما ينتهي العمل.",
   "chat.newDialogTitle": "حوار جديد",
   "chat.role.user": "المستخدم",
   "chat.role.assistant": "المساعد",

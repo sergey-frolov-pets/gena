@@ -18,6 +18,7 @@ import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
 import { resolveContext, withContext } from "@/lib/context/context-resolve";
 import { mergeProjectPreamble } from "@/lib/project/project-preamble";
 import { forAgent } from "@/lib/tokens/outgoing";
+import { AUTONOMOUS_TURN_LIMIT } from "@/domain/messenger/autonomous";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/domain/images";
 import type { PreparedDocument } from "@/domain/documents";
@@ -54,6 +55,8 @@ export interface ChatSendActions {
   loadTokens: () => Promise<unknown>;
   fixOutgoing: (text: string, sessionId: string | null) => Promise<{ ok: boolean; text: string }>;
   withinLimit: (agent: Agent) => Promise<boolean>;
+  /** Текст следующего самостоятельного хода. Нет текста — агент останавливается. */
+  continueAutonomous?: (agent: Agent, sessionId: string) => Promise<string | null>;
   createSession: (agentId: string, title: string, projectId?: string) => Promise<Session>;
   claimPendingTokens: (sessionId: string) => Promise<void>;
   applyPendingTokenMode: (sessionId: string, agent?: Agent | null) => Promise<void>;
@@ -323,7 +326,30 @@ export function useChatSend(deps: ChatSendDeps) {
       deps.historyFor(history),
       uploads,
     );
+    await continueAutonomousTurns(session, agent);
     return true;
+  }
+
+  /** Самостоятельные ходы после ответа. Каждый ход снова проходит потолок и forAgent. */
+  async function continueAutonomousTurns(session: Session, agent: Agent): Promise<void> {
+    if (!deps.continueAutonomous) return;
+    for (let turn = 0; turn < AUTONOMOUS_TURN_LIMIT; turn++) {
+      const prompt = await deps.continueAutonomous(agent, session.id);
+      if (!prompt) return;
+      if (!(await deps.withinLimit(agent))) return;
+      const stored = deps.storedContent(prompt, session);
+      await deps.appendMessage(session.id, "user", stored);
+      const visible = session.id === activeSessionId.value;
+      const nextHistory = deps.visibleHistory(visible ? deps.messages.value : await deps.listMessages(session.id));
+      await deps.exchange(
+        session,
+        agent,
+        forAgent(prompt, { agent, sessionId: session.id }),
+        [],
+        deps.historyFor(nextHistory),
+        [],
+      );
+    }
   }
 
   /**

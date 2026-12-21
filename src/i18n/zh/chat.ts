@@ -64,6 +64,7 @@ export const chatMessages = {
   "chat.error.limitReached": "每日 {limit} 次调用上限已用完。计数器将于明天（UTC）重置。",
   "chat.error.engageDenied": "这个模型不在频道名单里。",
   "chat.error.roomCap": "频道上限已用完，代理已暂停。",
+  "chat.autonomousContinue": "继续这项任务。工作完成后停止。",
   "chat.newDialogTitle": "新对话",
   "chat.role.user": "用户",
   "chat.role.assistant": "助手",

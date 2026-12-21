@@ -48,12 +48,25 @@ export function contactKindOf(protocol: Protocol | undefined): ContactKind {
 export function deviceActor(input: {
   placeIsLocal: boolean;
   serverRole?: "owner" | "guest";
+  /** Статус человека места. Админ места добавляет людей, даже если код гостевой. */
+  peopleStatus?: MemberStatus;
+  canAddOwnModel?: boolean;
 }): Pick<Membership, "memberKind" | "status" | "canAddOwnModel"> {
   const owner = input.placeIsLocal || input.serverRole === "owner";
+  if (owner) {
+    return { memberKind: "person", status: "owner", canAddOwnModel: true };
+  }
+  if (input.peopleStatus === "admin") {
+    return {
+      memberKind: "person",
+      status: "admin",
+      canAddOwnModel: input.canAddOwnModel !== false,
+    };
+  }
   return {
     memberKind: "person",
-    status: owner ? "owner" : "member",
-    canAddOwnModel: owner,
+    status: "member",
+    canAddOwnModel: input.canAddOwnModel === true,
   };
 }
 

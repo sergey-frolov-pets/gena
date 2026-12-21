@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { inviteCode, type Invite } from "@/domain/messenger/invite";
 import { closeDb, getAgent, putInvite } from "@/storage/db";
-import { acceptInviteCode, placeHasMember, previewInviteCode } from "./invite-accept";
+import { listMemberships } from "@/storage/db";
+import { acceptInviteCode, issueInvite, placeHasMember, previewInviteCode } from "./invite-accept";
 
 const DB_NAME = "gena";
 const owner = { memberKind: "person" as const, status: "owner" as const, canAddOwnModel: true };
@@ -58,5 +59,32 @@ describe("acceptInviteCode", () => {
     const rejected = await acceptInviteCode(inviteCode("inv-person"), member, 10);
     expect(rejected).toMatchObject({ ok: false, reason: "forbidden" });
     expect(await placeHasMember("local", "person-anna")).toBe(false);
+  });
+
+  it("владелец выпускает приглашение канала, участник после принятия входит в состав", async () => {
+    const issued = await issueInvite({
+      kind: "channel",
+      targetId: "channel-1",
+      placeId: "local",
+      createdBy: "person:local",
+      deviceLimit: 1,
+    }, owner, 10);
+    expect(issued.ok).toBe(true);
+    if (!issued.ok) return;
+    const denied = await issueInvite({
+      kind: "channel",
+      targetId: "channel-1",
+      placeId: "local",
+      createdBy: "person:member",
+    }, member, 10);
+    expect(denied).toMatchObject({ ok: false, reason: "forbidden" });
+
+    const accepted = await acceptInviteCode(issued.code, { ...owner, memberId: "person-guest" }, 10);
+    expect(accepted.ok).toBe(true);
+    const rows = await listMemberships("channel", "channel-1");
+    expect(rows.some((row) => row.memberId === "person-guest")).toBe(true);
+
+    const again = await acceptInviteCode(issued.code, { ...member, memberId: "person-other" }, 10);
+    expect(again).toMatchObject({ ok: false, reason: "exhausted" });
   });
 });

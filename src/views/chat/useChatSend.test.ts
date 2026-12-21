@@ -125,6 +125,17 @@ beforeEach(() => {
 });
 
 describe("useChatSend.dispatch", () => {
+  it("автономный ход останавливается, когда потолок уже выбран", async () => {
+    const withinLimit = vi.fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const continueAutonomous = vi.fn(async () => "continue");
+    const s = setup({ withinLimit, continueAutonomous });
+    await expect(s.api.dispatch(payload, true)).resolves.toBe(true);
+    expect(s.exchange).toHaveBeenCalledTimes(1);
+    expect(continueAutonomous).toHaveBeenCalledTimes(1);
+  });
+
   it("без подключения агента — ошибка и отказ", async () => {
     const s = setup({ agents: ref([]) });
 
