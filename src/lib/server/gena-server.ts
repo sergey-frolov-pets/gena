@@ -148,6 +148,21 @@ export interface ServerStatus {
   /** false — гость ограничен проектами из projectScope. */
   scopeAll?: boolean;
   projectScope?: string[];
+  /** Владелец видит файлы workspace агента на этой машине. */
+  workspace?: boolean;
+}
+
+export interface WorkspaceEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  bytes: number;
+}
+
+export interface WorkspaceFile {
+  path: string;
+  content: string;
+  encoding: "utf8" | "base64";
 }
 
 /** Сколько ждём ответ на проверку связи, прежде чем сказать «не ответил». */
@@ -630,6 +645,54 @@ export class GenaServerClient {
   /** Роль, подпись и права текущего токена. */
   status(): Promise<ServerStatus> {
     return request<ServerStatus>(this.url, this.token, "/api/server");
+  }
+
+  listWorkspace(path = ""): Promise<{ items: WorkspaceEntry[] }> {
+    const query = path ? "?path=" + encodeURIComponent(path) : "";
+    return request<{ items: WorkspaceEntry[] }>(this.url, this.token, "/api/workspace" + query);
+  }
+
+  getWorkspaceFile(path: string): Promise<WorkspaceFile> {
+    return request<WorkspaceFile>(
+      this.url,
+      this.token,
+      "/api/workspace/file?path=" + encodeURIComponent(path),
+    );
+  }
+
+  putWorkspaceFile(path: string, content: string, encoding: "utf8" | "base64" = "utf8"): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(this.url, this.token, "/api/workspace/file", {
+      method: "PUT",
+      body: JSON.stringify({ path, content, encoding }),
+    });
+  }
+
+  mkdirWorkspace(path: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(this.url, this.token, "/api/workspace/dir", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  }
+
+  renameWorkspace(path: string, to: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(this.url, this.token, "/api/workspace/rename", {
+      method: "POST",
+      body: JSON.stringify({ path, to }),
+    });
+  }
+
+  deleteWorkspace(path: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(this.url, this.token, "/api/workspace?path=" + encodeURIComponent(path), {
+      method: "DELETE",
+    });
+  }
+
+  async downloadWorkspace(path: string): Promise<Blob> {
+    const headers = new Headers();
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    const response = await fetch(this.url + "/api/workspace/download?path=" + encodeURIComponent(path), { headers });
+    if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
+    return response.blob();
   }
 
   /** Только владелец: список кодов. Гость получит 403. */

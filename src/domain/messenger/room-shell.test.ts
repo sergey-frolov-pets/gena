@@ -11,6 +11,8 @@ describe("tabsForRoom", () => {
     expect(tabsForRoom("quick")).toEqual(["chat"]);
     expect(tabsForRoom("chat")).toEqual(["chat"]);
     expect(tabsForRoom("channel")).toEqual(["chat"]);
+    expect(tabsForRoom("chat", true)).toEqual(["chat", "files"]);
+    expect(tabsForRoom("channel", true)).toEqual(["chat"]);
     expect(showsProjectPanels("quick")).toBe(false);
     expect(showsProjectPanels(null)).toBe(false);
   });
