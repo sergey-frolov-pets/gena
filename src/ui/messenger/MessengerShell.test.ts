@@ -118,6 +118,35 @@ describe("MessengerShell", () => {
     expect(wrapper.text()).toContain("feed");
   });
 
+  it("проект в месте показывает цветную метку и настройки", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    await putProject({
+      id: "proj-mark",
+      name: "Сад",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: [],
+      color: "#2f9e6e",
+    });
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    await openPlaces(wrapper);
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const project = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Сад"));
+    expect(project).toBeTruthy();
+    expect(project!.classes()).toContain("messenger__row--nested");
+    expect(project!.get(".messenger__dot").attributes("style")).toContain("rgb(47, 158, 110)");
+    const edit = wrapper.get(".messenger__project-edit");
+    expect(edit.attributes("aria-label")).toBe("Edit project");
+    await edit.trigger("click");
+    await flushPromises();
+    expect(wrapper.get(".messenger__path").text()).toContain("Сад");
+  });
+
   it("проект открывает вкладки чата, артефактов и файлов", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
