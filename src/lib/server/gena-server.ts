@@ -567,6 +567,25 @@ export class GenaServerClient {
     return request<{ files: string[] }>(this.url, this.token, this.path("/api/projects", projectId) + "/git");
   }
 
+  projectGitLog(projectId: string): Promise<{ items: ServerGitRevision[] }> {
+    return request<{ items: ServerGitRevision[] }>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/git/log",
+    );
+  }
+
+  /** Zip папки репозитория. Пустой path — весь проект. */
+  async fetchProjectGitZip(projectId: string, path = ""): Promise<Blob> {
+    const headers = new Headers();
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    let url = this.url + this.path("/api/projects", projectId) + "/git/zip";
+    if (path) url += "?path=" + encodeURIComponent(path);
+    const response = await fetch(url, { headers });
+    if (!response.ok) throw new GenaServerError(`код ${response.status}`, response.status);
+    return response.blob();
+  }
+
   getProjectGitFile(projectId: string, path: string, rev = ""): Promise<ServerGitFile> {
     const query = new URLSearchParams({ path });
     if (rev) query.set("rev", rev);

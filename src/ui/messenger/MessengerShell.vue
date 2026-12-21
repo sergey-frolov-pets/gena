@@ -1504,7 +1504,7 @@ async function onInviteAccepted(): Promise<void> {
           />
         </div>
         <div v-else-if="projectPanels && roomTab === 'files' && openProject" class="messenger__pane">
-          <RoomFiles :project="openProject" />
+          <RoomFiles :project="openProject" :can-write="canManageProject" />
         </div>
       </div>
       <div v-else-if="!narrow && !rosterSheet" class="messenger__hint">
