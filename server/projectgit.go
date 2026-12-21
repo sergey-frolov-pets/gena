@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -20,12 +23,17 @@ const (
 	maxGitPathRunes    = 240
 	maxGitMessageRunes = 200
 	maxGitFileBytes    = 20 << 20
+	// maxGitLog — сколько последних коммитов отдаём для диаграммы истории.
+	maxGitLog = 40
+	// maxGitZipBytes — потолок несжатого содержимого zip папки проекта.
+	maxGitZipBytes = 80 << 20
 )
 
 var (
 	ErrGitPath     = errors.New("путь артефакта недопустим")
 	ErrGitConflict = errors.New("файл успели изменить")
 	ErrGitMissing  = errors.New("ревизия не найдена")
+	ErrGitZipLarge = errors.New("архив папки больше предела")
 	gitLocks       sync.Map
 )
 
@@ -287,6 +295,143 @@ func restoreGitFile(dataDir, projectID, rawPath, rev, base, message, author stri
 		return GitFile{}, err
 	}
 	return saveGitFile(dataDir, projectID, rawPath, old.Content, base, message, author)
+}
+
+// cleanGitFolder принимает корень проекта (пустая строка) или путь папки внутри репозитория.
+func cleanGitFolder(raw string) (string, error) {
+	path := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	if path == "" || path == "." {
+		return "", nil
+	}
+	return cleanGitPath(path)
+}
+
+func gitPathKind(dir, folder string) (string, error) {
+	if folder == "" {
+		if !gitHeadExists(dir) {
+			return "", ErrGitMissing
+		}
+		return "tree", nil
+	}
+	out, err := runGit(dir, "cat-file", "-t", "HEAD:"+folder)
+	if err != nil {
+		return "", ErrGitMissing
+	}
+	return strings.TrimSpace(out), nil
+}
+
+func gitFolderBytes(dir, folder string) (int64, error) {
+	args := []string{"ls-tree", "-r", "-l", "HEAD"}
+	if folder != "" {
+		args = append(args, "--", folder)
+	}
+	out, err := runGit(dir, args...)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		size, err := strconv.ParseInt(fields[3], 10, 64)
+		if err != nil || size < 0 {
+			continue
+		}
+		total += size
+		if total > maxGitZipBytes {
+			return total, ErrGitZipLarge
+		}
+	}
+	return total, nil
+}
+
+// gitLog отдаёт последние коммиты репозитория, новые первыми.
+func gitLog(dataDir, projectID string) ([]GitRevision, error) {
+	lock := gitLock(projectID)
+	lock.Lock()
+	defer lock.Unlock()
+	dir, err := ensureProjectRepo(dataDir, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if !gitHeadExists(dir) {
+		return []GitRevision{}, nil
+	}
+	out, err := runGit(dir, "log", "-n", strconv.Itoa(maxGitLog), "--format=%H%x1f%an%x1f%at%x1f%s")
+	if err != nil {
+		return nil, err
+	}
+	items := make([]GitRevision, 0)
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\x1f", 4)
+		if len(parts) != 4 {
+			continue
+		}
+		var at int64
+		_, _ = fmt.Sscan(parts[2], &at)
+		items = append(items, GitRevision{Rev: parts[0], Author: parts[1], At: at * 1000, Message: parts[3]})
+	}
+	return items, nil
+}
+
+// prepareGitArchive проверяет папку и размер до того, как ответ уйдёт клиенту.
+func prepareGitArchive(dataDir, projectID, rawPath string) (string, error) {
+	folder, err := cleanGitFolder(rawPath)
+	if err != nil {
+		return "", err
+	}
+	lock := gitLock(projectID)
+	lock.Lock()
+	defer lock.Unlock()
+	dir, err := ensureProjectRepo(dataDir, projectID)
+	if err != nil {
+		return "", err
+	}
+	kind, err := gitPathKind(dir, folder)
+	if err != nil {
+		return "", err
+	}
+	if kind != "tree" {
+		return "", ErrGitPath
+	}
+	if _, err := gitFolderBytes(dir, folder); err != nil {
+		return "", err
+	}
+	return folder, nil
+}
+
+// writeGitArchive пишет zip папки из HEAD. Пустой folder — весь репозиторий.
+func writeGitArchive(w io.Writer, dataDir, projectID, folder string) error {
+	lock := gitLock(projectID)
+	lock.Lock()
+	defer lock.Unlock()
+	dir, err := ensureProjectRepo(dataDir, projectID)
+	if err != nil {
+		return err
+	}
+	args := []string{"archive", "--format=zip", "HEAD"}
+	if folder != "" {
+		args = append(args, "--", folder)
+	}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Stdout = w
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git archive: %s", strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func validGitRev(rev string) bool {

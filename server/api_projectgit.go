@@ -3,12 +3,15 @@ package main
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
 )
 
 func (a *API) projectGitRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/git", a.listProjectGit)
 	mux.HandleFunc("GET /api/projects/{id}/git/file", a.getProjectGitFile)
 	mux.HandleFunc("GET /api/projects/{id}/git/history", a.projectGitHistory)
+	mux.HandleFunc("GET /api/projects/{id}/git/log", a.projectGitLog)
+	mux.HandleFunc("GET /api/projects/{id}/git/zip", a.zipProjectGit)
 	mux.HandleFunc("POST /api/projects/{id}/git/file", a.saveProjectGitFile)
 	mux.HandleFunc("POST /api/projects/{id}/git/restore", a.restoreProjectGitFile)
 }
@@ -86,6 +89,40 @@ func (a *API) projectGitHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (a *API) projectGitLog(w http.ResponseWriter, r *http.Request) {
+	_, project, ok := a.projectGitAccess(w, r)
+	if !ok {
+		return
+	}
+	items, err := gitLog(a.store.DataDir(), project.ID)
+	if err != nil {
+		a.failProjectGit(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *API) zipProjectGit(w http.ResponseWriter, r *http.Request) {
+	_, project, ok := a.projectGitAccess(w, r)
+	if !ok {
+		return
+	}
+	folder, err := prepareGitArchive(a.store.DataDir(), project.ID, r.URL.Query().Get("path"))
+	if err != nil {
+		a.failProjectGit(w, err)
+		return
+	}
+	name := project.Name
+	if folder != "" {
+		name += "-" + filepath.Base(folder)
+	}
+	name += ".zip"
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", contentDisposition(name, false))
+	w.WriteHeader(http.StatusOK)
+	_ = writeGitArchive(w, a.store.DataDir(), project.ID, folder)
+}
+
 func (a *API) saveProjectGitFile(w http.ResponseWriter, r *http.Request) {
 	person, project, ok := a.projectGitAccess(w, r)
 	if !ok {
@@ -145,7 +182,7 @@ func (a *API) failProjectGit(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrGitMissing):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, ErrArtifactTooLarge):
+	case errors.Is(err, ErrArtifactTooLarge), errors.Is(err, ErrGitZipLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
 	default:
 		writeError(w, http.StatusBadRequest, err.Error())
