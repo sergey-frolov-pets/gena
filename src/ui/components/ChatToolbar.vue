@@ -59,6 +59,8 @@ defineProps<{
   canSummary?: boolean;
   /** Саммари диалога свежее — кнопка зелёная, клик только открывает. */
   summaryFresh?: boolean;
+  /** Быстрый вопрос и чат без проекта прячут чип проекта в шапке. */
+  hideProjectChip?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -94,7 +96,7 @@ defineExpose({ menuEl });
 
 <template>
   <!-- Чип проекта — первая строка шапки. -->
-  <Teleport to="#topbar-project" defer>
+  <Teleport v-if="!hideProjectChip" to="#topbar-project" defer>
     <div class="chat-panel__toolbar">
       <ProjectSwitcher
         :projects="projects"

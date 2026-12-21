@@ -991,8 +991,10 @@ const props = withDefaults(
     openSessionId?: string | null;
     startNew?: boolean;
     preferAgentId?: string | null;
+    /** Комната проекта показывает чип проекта. Быстрый вопрос и чат — нет. */
+    projectChrome?: boolean;
   }>(),
-  { openSessionId: null, startNew: false, preferAgentId: null },
+  { openSessionId: null, startNew: false, preferAgentId: null, projectChrome: true },
 );
 
 const composerGeom = useComposer({
@@ -3979,6 +3981,7 @@ provideChatState({
       :can-speak="messages.length > 0 || !!liveStreaming"
       :can-summary="Boolean(activeSession)"
       :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
+      :hide-project-chip="props.projectChrome === false"
       @new-session="newSession"
       @toggle-guest-mode="toggleGuestMode"
       @toggle-token-mode="onShieldClick"
