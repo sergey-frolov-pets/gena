@@ -64,6 +64,7 @@ export const chatMessages = {
   "chat.error.limitReached": "प्रति दिन {limit} कॉल की सीमा पूरी हो गई। काउंटर कल (UTC) रीसेट होगा।",
   "chat.error.engageDenied": "यह मॉडल चैनल की सूची में नहीं है।",
   "chat.error.roomCap": "चैनल की सीमा पूरी हो गई। एजेंट रोक दिया गया।",
+  "chat.autonomousContinue": "काम जारी रखें। काम पूरा होने पर रुक जाएँ।",
   "chat.newDialogTitle": "नया संवाद",
   "chat.role.user": "उपयोगकर्ता",
   "chat.role.assistant": "सहायक",

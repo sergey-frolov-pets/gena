@@ -41,6 +41,8 @@ import {
 import { newId } from "@/shared/id";
 import { shouldOpenLastSession } from "@/domain/session-open";
 import { SEARCH_FOCUS_RETRY_LIMIT, SEARCH_FOCUS_RETRY_MS } from "@/domain/messenger/search";
+import { shouldContinueAutonomous } from "@/domain/messenger/autonomous";
+import { ROLE_AUTONOMOUS } from "@/domain/messenger/member";
 import { draftProjectId } from "@/domain/draft-session";
 import { collectTags } from "@/lib/session/session-tags";
 import { composerButtonsSignature } from "@/domain/composerLayout";
@@ -1010,6 +1012,7 @@ const props = withDefaults(
       spentRoom: { tokens: number; money: number; calls: number };
       spentByMember: Record<string, { tokens: number; money: number; calls: number }>;
       moneyUnknown: boolean;
+      autonomousIds?: string[];
     } | null;
     /** Комната людей на сервере места. Нет поля — обычный чат с моделью. */
     peopleRoom?: { placeId: string; roomId: string } | null;
@@ -2424,6 +2427,18 @@ const {
   // Маскирование только из модалки («Скрыть и отправить»); иначе текст как есть.
   fixOutgoing: async (text) => ({ text, ok: true }),
   withinLimit,
+  continueAutonomous: async (agent, sessionId) => {
+    const gate = props.channelGate;
+    const role = gate?.autonomousIds?.includes(agent.id) ? ROLE_AUTONOMOUS : undefined;
+    const allowed = await withinLimit(agent);
+    if (!shouldContinueAutonomous({
+      role,
+      block: allowed ? null : "cap",
+      turnsDone: 0,
+      stopped: turnOf(sessionId)?.stoppedByUser === true,
+    })) return null;
+    return t("chat.autonomousContinue");
+  },
   createSession,
   claimPendingTokens,
   applyPendingTokenMode,

@@ -64,6 +64,7 @@ export const chatMessages = {
   "chat.error.limitReached": "1日の上限 {limit} 回に達しました。カウンターは明日（UTC）リセットされます。",
   "chat.error.engageDenied": "このモデルはチャンネルの一覧にありません。",
   "chat.error.roomCap": "チャンネルの上限に達したため、エージェントを停止しました。",
+  "chat.autonomousContinue": "作業を続けてください。終わったら停止してください。",
   "chat.newDialogTitle": "新しいダイアログ",
   "chat.role.user": "ユーザー",
   "chat.role.assistant": "アシスタント",

@@ -18,10 +18,14 @@ import {
 import type { Membership } from "@/domain/messenger/member";
 import { contactKindOf } from "@/domain/messenger/roster";
 import { DEFAULT_AGENT_SETTINGS } from "@/storage/types";
+import { canIssueInvite } from "@/domain/messenger/invite";
+import { LOCAL_PERSON_ID } from "@/domain/messenger/roster";
 import { getInvite, listMemberships, putAgent, putInvite, putMembership } from "@/storage/db";
 import { newId } from "@/shared/id";
 
-export type InviteActor = Pick<Membership, "memberKind" | "status" | "canAddOwnModel">;
+export type InviteActor = Pick<Membership, "memberKind" | "status" | "canAddOwnModel"> & {
+  memberId?: string;
+};
 
 export interface AcceptInviteResult {
   ok: boolean;
@@ -93,6 +97,21 @@ export async function acceptInviteCode(
     });
   }
 
+  if (invite.kind === "place" || invite.kind === "channel" || invite.kind === "chat" || invite.kind === "project") {
+    const scope = invite.kind === "place" ? "place" : invite.kind;
+    const scopeId = invite.kind === "place" ? placeId : invite.targetId;
+    contactId = actor.memberId?.trim() || LOCAL_PERSON_ID;
+    await putMembership({
+      id: newId("mem"),
+      scope,
+      scopeId,
+      memberId: contactId,
+      memberKind: "person",
+      status: "member",
+      canAddOwnModel: false,
+    });
+  }
+
   const next: Invite = {
     ...invite,
     code: invite.code || inviteCode(invite.id),
@@ -100,6 +119,47 @@ export async function acceptInviteCode(
   };
   await putInvite(next);
   return { ok: true, preview, contactId };
+}
+
+export interface IssueInviteInput {
+  kind: Invite["kind"];
+  targetId: string;
+  placeId: string;
+  createdBy: string;
+  expiresAt?: number;
+  deviceLimit?: number;
+  personName?: string;
+  contact?: Invite["contact"];
+}
+
+/** Выпустить приглашение. Экран выпуска этим не открывается. */
+export async function issueInvite(
+  input: IssueInviteInput,
+  actor: InviteActor,
+  now: number,
+): Promise<{ ok: true; invite: Invite; code: string } | { ok: false; reason: InviteReject }> {
+  if (!canIssueInvite(input.kind, actor)) return { ok: false, reason: "forbidden" };
+  if (!input.placeId.trim() || !input.targetId.trim()) return { ok: false, reason: "incomplete" };
+  if ((input.kind === "model" || input.kind === "agent") && !input.contact?.name.trim()) {
+    return { ok: false, reason: "incomplete" };
+  }
+  if (input.kind === "person" && !input.personName?.trim()) return { ok: false, reason: "incomplete" };
+  const invite: Invite = {
+    id: newId("inv"),
+    kind: input.kind,
+    targetId: input.targetId.trim(),
+    createdBy: input.createdBy,
+    placeId: input.placeId.trim(),
+    expiresAt: input.expiresAt,
+    deviceLimit: input.deviceLimit,
+    personName: input.personName,
+    contact: input.contact,
+    usedDevices: 0,
+    createdAt: now,
+  };
+  invite.code = inviteCode(invite.id);
+  await putInvite(invite);
+  return { ok: true, invite, code: invite.code };
 }
 
 /** Состав места после принятия: контакт должен быть в списке. */

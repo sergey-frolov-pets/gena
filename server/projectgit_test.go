@@ -102,4 +102,34 @@ func TestProjectGitRevisionHistoryAndConflict(t *testing.T) {
 	if code != http.StatusBadRequest {
 		t.Fatalf("справочник масок: код %d", code)
 	}
+
+	scopedAccess, scopedToken := issueScoped(t, srv, "Узкий", []string{project.ID})
+	scoped := addPerson(t, srv, "Узкий", scopedAccess, "member", false)
+	code, raw = do(t, srv, http.MethodGet, "/api/rooms", nil, "secret")
+	if code != http.StatusOK {
+		t.Fatalf("комнаты: код %d %s", code, raw)
+	}
+	var projectRoom PeopleRoom
+	for _, room := range decode[[]PeopleRoom](t, raw) {
+		if room.ProjectID == project.ID {
+			projectRoom = room
+		}
+	}
+	if projectRoom.ID == "" {
+		t.Fatal("комната проекта не найдена")
+	}
+	code, raw = do(t, srv, http.MethodPost, "/api/rooms/"+projectRoom.ID+"/members", map[string]any{
+		"personId": scoped.ID,
+	}, "secret")
+	if code != http.StatusCreated {
+		t.Fatalf("узкий участник: код %d %s", code, raw)
+	}
+	code, raw = do(t, srv, http.MethodGet, "/api/projects/"+project.ID+"/git/file?path="+url.QueryEscape("notes/plan.txt"), nil, scopedToken)
+	if code != http.StatusOK {
+		t.Fatalf("узкий гость читает свой проект: код %d %s", code, raw)
+	}
+	code, _ = saveGit(t, srv, scopedToken, project.ID, "notes/plan.txt", "нельзя", "", "без права записи")
+	if code != http.StatusForbidden {
+		t.Fatalf("сохранение без права записи: код %d", code)
+	}
 }

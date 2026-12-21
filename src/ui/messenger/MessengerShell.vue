@@ -14,6 +14,7 @@ import { clientFor } from "@/lib/server/gena-server";
 import type { ServerPeopleRoom, ServerPerson } from "@/lib/server/gena-server";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
+import { isAutonomousRole } from "@/domain/messenger/autonomous";
 import { newId } from "@/shared/id";
 import { LOCAL_PERSON_ID } from "@/domain/messenger/roster";
 import type { Message, Project, Session } from "@/storage/types";
@@ -68,6 +69,7 @@ const PEOPLE_ROOM_FALLBACK_AGENT = "people";
 const peopleRooms = ref<ServerPeopleRoom[]>([]);
 const roomModelIds = ref<string[] | null>(null);
 const localPersonNote = ref(false);
+const peopleSelf = ref<ServerPerson | null>(null);
 const peopleRoom = computed(() => {
   if (!path.value.roomId || path.value.placeId === LOCAL_PLACE_ID || path.value.level !== "room") return null;
   if (!peopleRooms.value.some((room) => room.id === path.value.roomId)) return null;
@@ -83,12 +85,38 @@ function peopleRoomTag(roomId: string): string {
   return `${PEOPLE_ROOM_TAG_PREFIX}${roomId}`;
 }
 
+async function loadPeopleSelf(): Promise<void> {
+  const placeId = path.value.placeId;
+  if (!placeId || placeId === LOCAL_PLACE_ID) {
+    peopleSelf.value = null;
+    return;
+  }
+  const server = servers.value.find((item) => item.id === placeId);
+  if (!server) {
+    peopleSelf.value = null;
+    return;
+  }
+  try {
+    const client = await clientFor(server);
+    const [status, people] = await Promise.all([client.status(), client.listPeople()]);
+    if (path.value.placeId !== placeId) return;
+    peopleSelf.value =
+      status.role === "owner"
+        ? people.find((person) => person.id === "person:owner") ?? null
+        : people.find((person) => person.accessId && person.accessId === status.accessId) ?? null;
+  } catch {
+    if (path.value.placeId === placeId) peopleSelf.value = null;
+  }
+}
+
 async function loadPeopleRooms(): Promise<void> {
   const placeId = path.value.placeId;
   if (!placeId || placeId === LOCAL_PLACE_ID || path.value.level === "home") {
     peopleRooms.value = [];
+    peopleSelf.value = null;
     return;
   }
+  void loadPeopleSelf();
   const server = servers.value.find((item) => item.id === placeId);
   if (!server) {
     peopleRooms.value = [];
@@ -271,7 +299,12 @@ const actor = computed(() => {
   const placeId = path.value.placeId;
   if (!placeId || placeId === LOCAL_PLACE_ID) return deviceActor({ placeIsLocal: true });
   const role = servers.value.find((server) => server.id === placeId)?.lastCheck?.role;
-  return deviceActor({ placeIsLocal: false, serverRole: role });
+  return deviceActor({
+    placeIsLocal: false,
+    serverRole: role,
+    peopleStatus: peopleSelf.value?.status,
+    canAddOwnModel: peopleSelf.value?.canAddOwnModel,
+  });
 });
 
 const rosterRows = computed(() =>
@@ -348,6 +381,7 @@ function choosePlace(placeId: string): void {
   query.value = "";
   resetRoomChrome();
   void reloadShell().then(() => loadPeopleRooms());
+  void loadPeopleSelf();
   void loadMemberships();
 }
 
@@ -525,6 +559,9 @@ const channelGate = computed(() => {
     spentRoom: spend.room,
     spentByMember: spend.byMember,
     moneyUnknown: spend.moneyUnknown,
+    autonomousIds: memberships.value
+      .filter((item) => isAutonomousRole(item.role))
+      .map((item) => item.memberId),
   };
 });
 

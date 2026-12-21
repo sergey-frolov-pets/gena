@@ -64,6 +64,7 @@ export const chatMessages = {
   "chat.error.limitReached": "Se agotó el límite diario de {limit} llamadas. El contador se reinicia mañana (UTC).",
   "chat.error.engageDenied": "Este modelo no está en la lista del canal.",
   "chat.error.roomCap": "Se alcanzó el límite del canal. El agente está en pausa.",
+  "chat.autonomousContinue": "Continúa la tarea. Detente cuando el trabajo termine.",
   "chat.newDialogTitle": "Nuevo diálogo",
   "chat.role.user": "usuario",
   "chat.role.assistant": "asistente",

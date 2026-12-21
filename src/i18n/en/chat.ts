@@ -64,6 +64,7 @@ export const chatMessages = {
   "chat.error.limitReached": "Daily limit of {limit} calls is exhausted. The counter resets tomorrow (UTC).",
   "chat.error.engageDenied": "This model is not on the channel list.",
   "chat.error.roomCap": "The channel limit is reached. The agent is paused.",
+  "chat.autonomousContinue": "Continue the task. Stop when the work is finished.",
   "chat.newDialogTitle": "New dialog",
   "chat.role.user": "user",
   "chat.role.assistant": "assistant",

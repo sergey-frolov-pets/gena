@@ -91,6 +91,9 @@ func (a *API) saveProjectGitFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.requireProjectWrite(w, r) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxGitFileBytes+1<<20)
 	var body struct {
 		Path    string `json:"path"`
@@ -112,6 +115,9 @@ func (a *API) saveProjectGitFile(w http.ResponseWriter, r *http.Request) {
 func (a *API) restoreProjectGitFile(w http.ResponseWriter, r *http.Request) {
 	person, project, ok := a.projectGitAccess(w, r)
 	if !ok {
+		return
+	}
+	if !a.requireProjectWrite(w, r) {
 		return
 	}
 	var body struct {
