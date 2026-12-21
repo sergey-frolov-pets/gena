@@ -1,0 +1,34 @@
+/**
+ * Путь оболочки: последние, место, комната.
+ * Стрелка назад поднимает на один уровень. С последних подниматься некуда.
+ */
+
+export type ShellLevel = "home" | "place" | "room";
+
+export interface ShellPath {
+  level: ShellLevel;
+  placeId: string | null;
+  sessionId: string | null;
+  roomTitle: string;
+}
+
+export const HOME_PATH: ShellPath = {
+  level: "home",
+  placeId: null,
+  sessionId: null,
+  roomTitle: "",
+};
+
+export function openPlace(placeId: string): ShellPath {
+  return { level: "place", placeId, sessionId: null, roomTitle: "" };
+}
+
+export function openRoom(placeId: string, sessionId: string | null, roomTitle: string): ShellPath {
+  return { level: "room", placeId, sessionId, roomTitle };
+}
+
+export function shellBack(path: ShellPath): ShellPath {
+  if (path.level === "room" && path.placeId) return openPlace(path.placeId);
+  if (path.level === "place" || path.level === "room") return { ...HOME_PATH };
+  return path;
+}
