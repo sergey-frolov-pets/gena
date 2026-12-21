@@ -112,7 +112,11 @@ async function issue(): Promise<void> {
       return;
     }
     code.value = result.code;
-    qrUrl.value = await QRCode.toDataURL(result.code, { margin: 1, width: 180 });
+    try {
+      qrUrl.value = await QRCode.toDataURL(result.code, { margin: 1, width: 180 });
+    } catch {
+      qrUrl.value = "";
+    }
   } catch {
     error.value = t("messenger.inviteIncomplete");
   } finally {
