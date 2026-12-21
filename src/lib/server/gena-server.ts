@@ -41,6 +41,55 @@ export interface ServerAccess {
   scope?: "" | "pii";
 }
 
+/** Человек серверного места. Код доступа в списке не отдаётся целиком. */
+export interface ServerPerson {
+  id: string;
+  name: string;
+  accessId?: string;
+  status: "owner" | "admin" | "member";
+  canAddOwnModel?: boolean;
+  createdAt: number;
+}
+
+export interface ServerPeopleRoom {
+  id: string;
+  kind: "chat" | "project" | "channel" | "dm";
+  title: string;
+  projectId?: string;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  models?: ServerRoomModel[];
+}
+
+export interface ServerRoomModel {
+  memberId: string;
+  name: string;
+  addedBy: string;
+}
+
+export interface ServerRoomMember {
+  roomId: string;
+  personId: string;
+  status: "owner" | "admin" | "member";
+  canAddOwnModel?: boolean;
+}
+
+export interface ServerPersonMessage {
+  id: string;
+  roomId: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: number;
+}
+
+export interface ServerPeopleRoomPayload {
+  room: ServerPeopleRoom;
+  members: ServerRoomMember[];
+  messages: ServerPersonMessage[];
+}
+
 /** Ответ `/api/pii/health`: сервис ПД поднят и назвал загруженную модель. */
 export interface PiiHealth {
   status?: string;
@@ -392,6 +441,65 @@ export class GenaServerClient {
     return request<ServerSession>(this.url, this.token, this.path("/api/sessions", id), {
       method: "PATCH",
       body: JSON.stringify(body),
+    });
+  }
+
+  // ---------- Люди и комнаты места ----------
+
+  listPeople(): Promise<ServerPerson[]> {
+    return request<ServerPerson[]>(this.url, this.token, "/api/people");
+  }
+
+  addPerson(body: {
+    name: string;
+    accessId: string;
+    status?: "admin" | "member";
+    canAddOwnModel?: boolean;
+  }): Promise<ServerPerson> {
+    return request<ServerPerson>(this.url, this.token, "/api/people", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  listPeopleRooms(): Promise<ServerPeopleRoom[]> {
+    return request<ServerPeopleRoom[]>(this.url, this.token, "/api/rooms");
+  }
+
+  createPeopleRoom(body: {
+    kind: "chat" | "project" | "channel" | "dm";
+    title: string;
+    projectId?: string;
+    memberIds?: string[];
+  }): Promise<ServerPeopleRoom> {
+    return request<ServerPeopleRoom>(this.url, this.token, "/api/rooms", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  getPeopleRoom(id: string): Promise<ServerPeopleRoomPayload> {
+    return request<ServerPeopleRoomPayload>(this.url, this.token, this.path("/api/rooms", id));
+  }
+
+  addPeopleRoomMember(id: string, personId: string, status?: "admin" | "member"): Promise<ServerRoomMember> {
+    return request<ServerRoomMember>(this.url, this.token, this.path("/api/rooms", id) + "/members", {
+      method: "POST",
+      body: JSON.stringify({ personId, status }),
+    });
+  }
+
+  postPersonMessage(id: string, content: string): Promise<ServerPersonMessage> {
+    return request<ServerPersonMessage>(this.url, this.token, this.path("/api/rooms", id) + "/messages", {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    });
+  }
+
+  addPeopleRoomModel(id: string, memberId: string, name: string): Promise<ServerRoomModel> {
+    return request<ServerRoomModel>(this.url, this.token, this.path("/api/rooms", id) + "/models", {
+      method: "POST",
+      body: JSON.stringify({ memberId, name }),
     });
   }
 

@@ -102,6 +102,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("коды доступа: %v", err)
 	}
+	people, err := NewPeopleStore(*dataDir)
+	if err != nil {
+		log.Fatalf("люди места: %v", err)
+	}
 	pushStore, err := NewPushStore(*dataDir)
 	if err != nil {
 		log.Fatalf("подписки push: %v", err)
@@ -127,6 +131,7 @@ func main() {
 	api := &API{
 		store:       store,
 		access:      access,
+		people:      people,
 		push:        pushStore,
 		pusher:      pusher,
 		name:        *name,

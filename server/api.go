@@ -27,6 +27,8 @@ type API struct {
 	// token — мастер-токен сервера. Нужен /api/health: эндпоинт открыт всем,
 	// но счётчики в нём считаем только для тех, кто прислал токен.
 	token string
+	// people — люди места, комнаты и сообщения человека; nil в тестах без этого слоя.
+	people *PeopleStore
 	// push — подписки браузеров; nil, если push не подключён (например, в тестах).
 	push *PushStore
 	// pusher — отправка уведомлений через VAPID. Ключей нет — push выключен.
@@ -51,6 +53,7 @@ func (a *API) routes(mux *http.ServeMux) {
 	a.projectRoutes(mux)
 	a.artifactRoutes(mux)
 	a.accessRoutes(mux)
+	a.peopleRoutes(mux)
 	a.piiRoutes(mux)
 	a.routesPush(mux)
 }
