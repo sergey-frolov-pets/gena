@@ -20,6 +20,10 @@ import {
 } from "@/domain/provider-account";
 import { capabilitiesOfProtocol, modelSourceOf } from "@/domain/protocol";
 import { reportSiteClick } from "@/analytics/usage";
+import { listSubscriptionRemainders } from "@/application/subscription-spend";
+import type { ManualSubscription, SubscriptionKind } from "@/domain/messenger/subscription";
+import { putSubscription } from "@/storage/db";
+import { newId } from "@/shared/id";
 
 const { t, locale } = useLocale();
 
@@ -28,11 +32,22 @@ const prices = ref<Record<string, string>>({});
 const pricesUpdatedAt = ref(0);
 const busy = ref(false);
 const error = ref("");
+const manuals = ref<Array<ManualSubscription & { remaining: number }>>([]);
+const manualTitle = ref("");
+const manualKind = ref<SubscriptionKind>("vps");
+const manualUnit = ref<ManualSubscription["unit"]>("money");
+const manualRemaining = ref(0);
+const manualExpires = ref("");
+
+async function reloadManuals(): Promise<void> {
+  manuals.value = await listSubscriptionRemainders(prices.value);
+}
 
 onMounted(() => {
   accounts.value = readSnapshots();
   prices.value = readModelPrices();
   pricesUpdatedAt.value = readModelPricesAt();
+  void reloadManuals();
 });
 
 /** Провайдеры, у которых есть ключ и адрес: только у них бывает баланс. */
@@ -138,13 +153,41 @@ async function refreshBudget(): Promise<void> {
   } finally {
     busy.value = false;
   }
+  await reloadManuals();
+}
+
+async function addManual(): Promise<void> {
+  const title = manualTitle.value.trim();
+  if (!title || !(manualRemaining.value >= 0)) return;
+  const now = Date.now();
+  const expiresAt = manualExpires.value ? Date.parse(manualExpires.value) : undefined;
+  await putSubscription({
+    id: newId("sub"),
+    kind: manualKind.value,
+    title,
+    unit: manualUnit.value,
+    baselineRemaining: manualRemaining.value,
+    baselineAt: now,
+    expiresAt: Number.isFinite(expiresAt) ? expiresAt : undefined,
+    updatedAt: now,
+  });
+  manualTitle.value = "";
+  manualRemaining.value = 0;
+  manualExpires.value = "";
+  await reloadManuals();
+}
+
+function manualRemainLabel(row: ManualSubscription & { remaining: number }): string {
+  if (row.unit === "tokens") return `${row.remaining} ${t("subscriptions.unitTokens")}`;
+  if (row.unit === "days") return `${row.remaining} ${t("subscriptions.unitDays")}`;
+  return `${row.remaining}${row.currency ? ` ${row.currency}` : ""}`;
 }
 </script>
 
 <template>
   <section>
-    <h2>{{ t("balances.title") }}</h2>
-    <p class="muted">{{ t("balances.lead") }}</p>
+    <h2>{{ t("subscriptions.title") }}</h2>
+    <p class="muted">{{ t("subscriptions.lead") }}</p>
 
     <div class="agent-head">
       <h3 class="block-title">{{ t("connections.block.prices") }}</h3>
@@ -244,11 +287,57 @@ async function refreshBudget(): Promise<void> {
       </div>
     </div>
 
+    <div class="card">
+      <h3>{{ t("subscriptions.manual") }}</h3>
+      <p v-if="manuals.length === 0" class="muted">{{ t("subscriptions.manualEmpty") }}</p>
+      <div v-else class="sheet-wrap">
+        <table class="sheet">
+          <thead>
+            <tr>
+              <th>{{ t("subscriptions.row") }}</th>
+              <th>{{ t("subscriptions.kind") }}</th>
+              <th>{{ t("subscriptions.remaining") }}</th>
+              <th>{{ t("subscriptions.expires") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in manuals" :key="row.id">
+              <td>{{ row.title }}</td>
+              <td>{{ row.kind === "vps" ? t("subscriptions.kindVps") : t("subscriptions.kindProvider") }}</td>
+              <td>{{ manualRemainLabel(row) }}</td>
+              <td>{{ row.expiresAt ? new Date(row.expiresAt).toLocaleString() : t("messenger.inviteNoExpiry") }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <form class="manual-form" @submit.prevent="addManual">
+        <input v-model="manualTitle" type="text" :placeholder="t('subscriptions.row')" />
+        <select v-model="manualKind">
+          <option value="provider">{{ t("subscriptions.kindProvider") }}</option>
+          <option value="vps">{{ t("subscriptions.kindVps") }}</option>
+        </select>
+        <select v-model="manualUnit">
+          <option value="money">{{ t("subscriptions.unitMoney") }}</option>
+          <option value="tokens">{{ t("subscriptions.unitTokens") }}</option>
+          <option value="days">{{ t("subscriptions.unitDays") }}</option>
+        </select>
+        <input v-model.number="manualRemaining" type="number" min="0" step="0.01" :placeholder="t('subscriptions.remaining')" />
+        <input v-model="manualExpires" type="datetime-local" :aria-label="t('subscriptions.expires')" />
+        <button type="submit">{{ t("subscriptions.add") }}</button>
+      </form>
+    </div>
+
     <p class="muted small">{{ t("balances.note") }}</p>
   </section>
 </template>
 
 <style scoped>
+.manual-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
 .card {
   background: var(--panel);
   border: 1px solid var(--border);

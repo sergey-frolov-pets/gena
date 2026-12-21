@@ -16,6 +16,8 @@ func (a *API) peopleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/rooms/{id}/members", a.addPeopleRoomMember)
 	mux.HandleFunc("POST /api/rooms/{id}/messages", a.postPeopleMessage)
 	mux.HandleFunc("POST /api/rooms/{id}/models", a.addPeopleRoomModel)
+	mux.HandleFunc("PATCH /api/rooms/{id}", a.patchPeopleRoom)
+	mux.HandleFunc("PATCH /api/rooms/{id}/members/{personId}", a.patchPeopleRoomMember)
 }
 
 func (a *API) peopleReady(w http.ResponseWriter) bool {
@@ -147,10 +149,6 @@ func (a *API) createPeopleRoom(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !placeManages(person) {
-		writeError(w, http.StatusForbidden, "комнату создаёт владелец или админ места")
-		return
-	}
 	var body struct {
 		Kind      string   `json:"kind"`
 		Title     string   `json:"title"`
@@ -158,6 +156,28 @@ func (a *API) createPeopleRoom(w http.ResponseWriter, r *http.Request) {
 		MemberIDs []string `json:"memberIds"`
 	}
 	if !decodeBody(w, r, &body) {
+		return
+	}
+	if body.Kind == "dm" {
+		other := ""
+		for _, id := range body.MemberIDs {
+			id = strings.TrimSpace(id)
+			if id != "" && id != person.ID {
+				other = id
+				break
+			}
+		}
+		if other == "" {
+			writeError(w, http.StatusBadRequest, "личный чат — ровно два человека")
+			return
+		}
+		if existing, found := a.people.FindDM(person.ID, other); found {
+			writeJSON(w, http.StatusOK, existing)
+			return
+		}
+		body.MemberIDs = []string{other}
+	} else if !placeManages(person) {
+		writeError(w, http.StatusForbidden, "комнату создаёт владелец или админ места")
 		return
 	}
 	if body.Kind == "project" {
@@ -264,6 +284,54 @@ func (a *API) canAddRoomModel(person Person, room PeopleRoom) bool {
 	}
 	member, ok := a.people.Member(room.ID, person.ID)
 	return ok && member.CanAddOwnModel
+}
+
+func (a *API) patchPeopleRoom(w http.ResponseWriter, r *http.Request) {
+	person, room, ok := a.visibleRoom(w, r)
+	if !ok {
+		return
+	}
+	if !a.canManageRoom(person, room) {
+		writeError(w, http.StatusForbidden, "перечень комнаты меняет владелец или админ")
+		return
+	}
+	var body struct {
+		Engage    []RoomEngage `json:"engage"`
+		CapTokens float64      `json:"capTokens"`
+		CapMoney  float64      `json:"capMoney"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	updated, err := a.people.PatchRoomLimits(room.ID, body.Engage, body.CapTokens, body.CapMoney)
+	if err != nil {
+		a.failPeople(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (a *API) patchPeopleRoomMember(w http.ResponseWriter, r *http.Request) {
+	person, room, ok := a.visibleRoom(w, r)
+	if !ok {
+		return
+	}
+	if !a.canManageRoom(person, room) {
+		writeError(w, http.StatusForbidden, "роль меняет владелец или админ")
+		return
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	member, err := a.people.PatchMemberRole(room.ID, r.PathValue("personId"), body.Role)
+	if err != nil {
+		a.failPeople(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, member)
 }
 
 func (a *API) addPeopleRoomModel(w http.ResponseWriter, r *http.Request) {

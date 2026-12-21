@@ -16,13 +16,11 @@ import {
   clearMessages,
   createSession,
   deleteMessagesFrom,
-  duplicateSession,
   editMessage,
   getAgentKey,
   loadMessages,
   loadSessions,
   messages,
-  pinSession,
   setActiveProject,
   setActiveServer,
   setSessionTags,
@@ -77,7 +75,6 @@ import { peopleMessagesToAdd } from "@/application/people-sync";
 import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
-import HistorySheet from "@/components/HistorySheet.vue";
 import ChatToolbar from "@/ui/components/ChatToolbar.vue";
 import { channelBlock, memberCapOf } from "@/domain/messenger/channel-gate";
 import ServerSheet from "@/ui/components/ServerSheet.vue";
@@ -1905,62 +1902,6 @@ async function summarizeActiveProject(): Promise<void> {
   } catch (e) {
     summaryModalOpen.value = false;
     summaryModalBusy.value = false;
-    error.value = describeError(e, t);
-  }
-}
-
-/**
- * Отправка локального диалога на сервер: появляется на других устройствах.
- * В защищённом режиме текста на сервер не кладём — там только токены и
- * расшифровать их нечем.
- */
-async function sendDialogToServer(session: Session): Promise<void> {
-  if (isTokenSession(session)) {
-    error.value = t("chat.ctx.serverTokenMode");
-    return;
-  }
-  try {
-    const servers = await listServers();
-    if (servers.length === 0) {
-      error.value = t("chat.ctx.noServer");
-      return;
-    }
-    const server = servers[0];
-    const client = await clientFor(server);
-    const list = session.id === activeSessionId.value ? messages.value : await listMessages(session.id);
-    // Диалога на сервере ещё не было — после отправки инициатор здесь мы.
-    const wasLocal = !session.serverId;
-    const remoteId = session.serverId || (await client.create(session.title, session.agentId ?? "")).id;
-    await client.importSession(
-      remoteId,
-      {
-        title: session.title,
-        agentId: session.agentId,
-        pinned: session.pinned,
-        tags: session.tags,
-        tokenMode: session.tokenMode,
-        summary: session.summary
-          ? { text: session.summary.text, model: session.summary.model, updatedAt: session.summary.updatedAt }
-          : null,
-      },
-      list.map((message) => ({
-        id: message.id,
-        role: message.role,
-        content: message.content,
-        createdAt: message.createdAt,
-        kind: message.kind,
-      })),
-    );
-    await putSession({
-      ...session,
-      serverId: remoteId,
-      serverRef: server.id,
-      // Локальный диалог отправили на сервер — значит, инициатор здесь мы.
-      ...(wasLocal ? { serverOwned: true } : {}),
-    });
-    await loadSessions();
-    showNotice(t("chat.ctx.sentToServer"), 4000);
-  } catch (e) {
     error.value = describeError(e, t);
   }
 }
@@ -3828,10 +3769,6 @@ async function toggleGuestMode(): Promise<void> {
   }
 }
 
-async function togglePin(session: Session): Promise<void> {
-  await pinSession(session.id, !session.pinned);
-}
-
 /** Диалог, у которого сейчас правят теги; null — окно закрыто. */
 const tagsTarget = ref<Session | null>(null);
 
@@ -3843,11 +3780,6 @@ async function saveTags(tags: string[]): Promise<void> {
   tagsTarget.value = null;
   if (!target) return;
   await setSessionTags(target.id, tags);
-}
-
-async function duplicate(session: Session): Promise<void> {
-  const copy = await duplicateSession(session.id);
-  if (copy) await openSession(copy.id);
 }
 
 async function removeDialog(sessionId: string): Promise<void> {
@@ -4308,6 +4240,7 @@ provideChatState({
       :can-summary="Boolean(activeSession)"
       :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
       :hide-project-chip="props.projectChrome === false"
+      :hide-history="true"
       @new-session="newSession"
       @toggle-guest-mode="toggleGuestMode"
       @toggle-token-mode="onShieldClick"
@@ -4367,29 +4300,6 @@ provideChatState({
         @create-project="newContextProject"
         @delete-project="dropContextProject"
       />
-      <HistorySheet
-        :open="historyOpen"
-        :sessions="sessions"
-        :agents="agents"
-        :servers="servers"
-        :active-id="activeSessionId"
-        :busy-ids="busySessionIds"
-        :projects="headerProjects"
-        :active-project-id="activeProjectId"
-        @close="historyOpen = false"
-        @create-project="openProjectCreate"
-        @edit-project="openProjectEditById"
-        @pick="onTabClick"
-        @pin="togglePin"
-        @duplicate="duplicate"
-        @delete="confirmDeleteId = $event"
-        @title="showTitle"
-        @summary="summarizeDialog"
-        @upload="sendDialogToServer"
-        @tags="tagsTarget = $event"
-        @move-project="moveDialogToProject"
-      />
-
       <div
         ref="messagesEl"
         class="chat-panel__messages"

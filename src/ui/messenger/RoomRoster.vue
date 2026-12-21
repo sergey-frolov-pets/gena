@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Состав места или комнаты: люди, модели и агенты.
- * Человека добавляет только владелец или админ. Переписка с людьми ещё не открыта.
+ * Человека добавляет только владелец или админ.
  */
 import { computed, ref } from "vue";
 import { useLocale } from "@/i18n";
@@ -19,19 +19,26 @@ const props = defineProps<{
   roomCapTokens?: number;
   roomCapMoney?: number;
   localPeople?: boolean;
+  serverPeople?: boolean;
+  canAddOwnModel?: boolean;
+  ownModels?: { id: string; name: string }[];
+  needAccess?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
-  "add-person": [name: string];
-  "open-person": [name: string];
+  "add-person": [name: string, accessId: string];
+  "open-person": [id: string, name: string];
   "toggle-engage": [memberId: string];
   "set-role": [memberId: string, role: string];
   "set-limit": [memberId: string, field: "limitTokens" | "limitMoney", value: string];
+  "add-own-model": [memberId: string];
 }>();
 
 const { t } = useLocale();
 const personName = ref("");
+const personAccess = ref("");
+const ownModelId = ref("");
 
 const people = computed(() => props.rows.filter((row) => row.kind === "person"));
 const models = computed(() => props.rows.filter((row) => row.kind === "model"));
@@ -58,11 +65,23 @@ function engageOf(id: string): EngageEntry | undefined {
   return (props.engage ?? []).find((item) => item.memberId === id);
 }
 
+function personOpens(id: string): boolean {
+  return id !== LOCAL_PERSON_ID && Boolean(props.localPeople || props.serverPeople);
+}
+
 function submitPerson(): void {
   const name = personName.value.trim();
   if (!name) return;
-  emit("add-person", name);
+  if (props.needAccess && !personAccess.value.trim()) return;
+  emit("add-person", name, personAccess.value.trim());
   personName.value = "";
+  personAccess.value = "";
+}
+
+function submitOwnModel(): void {
+  if (!ownModelId.value) return;
+  emit("add-own-model", ownModelId.value);
+  ownModelId.value = "";
 }
 </script>
 
@@ -84,10 +103,10 @@ function submitPerson(): void {
     <p class="roster__label">{{ t("messenger.people") }}</p>
     <div v-for="row in people" :key="row.id" class="roster__row">
       <button
-        v-if="localPeople && row.id !== LOCAL_PERSON_ID"
+        v-if="personOpens(row.id)"
         type="button"
         class="roster__person"
-        @click="emit('open-person', row.name)"
+        @click="emit('open-person', row.id, row.name)"
       >
         {{ row.name }}
       </button>
@@ -105,13 +124,17 @@ function submitPerson(): void {
         <option :value="ROLE_AUTONOMOUS">{{ t("messenger.roleAutonomous") }}</option>
       </select>
     </div>
-    <form v-if="channel && canAddPerson" class="roster__add" @submit.prevent="submitPerson">
+    <form v-if="canAddPerson" class="roster__add" @submit.prevent="submitPerson">
       <input v-model="personName" type="text" :placeholder="t('messenger.personName')" />
+      <input
+        v-if="needAccess"
+        v-model="personAccess"
+        type="text"
+        :placeholder="t('messenger.personAccess')"
+      />
       <button type="submit">{{ t("messenger.addPerson") }}</button>
     </form>
-    <p v-else class="roster__note">
-      {{ localPeople ? t("messenger.peopleLocalOnly") : canAddPerson ? t("messenger.peopleLater") : t("messenger.peopleOwnerOnly") }}
-    </p>
+    <p v-else class="roster__note">{{ t("messenger.peopleOwnerOnly") }}</p>
 
     <p class="roster__label">{{ t("messenger.models") }}</p>
     <p v-if="models.length === 0" class="roster__note">{{ t("messenger.rosterEmpty") }}</p>
@@ -198,6 +221,14 @@ function submitPerson(): void {
         <option :value="ROLE_AUTONOMOUS">{{ t("messenger.roleAutonomous") }}</option>
       </select>
     </div>
+
+    <form v-if="canAddOwnModel && (ownModels?.length ?? 0) > 0" class="roster__add" @submit.prevent="submitOwnModel">
+      <select v-model="ownModelId" :aria-label="t('messenger.addOwnModel')">
+        <option value="">{{ t("messenger.addOwnModel") }}</option>
+        <option v-for="item in ownModels" :key="item.id" :value="item.id">{{ item.name }}</option>
+      </select>
+      <button type="submit">{{ t("messenger.addOwnModel") }}</button>
+    </form>
   </aside>
 </template>
 

@@ -238,3 +238,48 @@ func TestScopedGuestDoesNotSeeRootChannel(t *testing.T) {
 		t.Fatalf("канал без проекта виден ограниченному гостю: код %d", code)
 	}
 }
+
+func TestRoomLimitsAndMemberDM(t *testing.T) {
+	srv, _ := newAuthServer(t)
+	annaAccess, annaToken := issueCode(t, srv, "Анна")
+	anna := addPerson(t, srv, "Анна", annaAccess, "member", true)
+	room := createRoom(t, srv, "secret", "channel", "Смена", "", []string{anna.ID})
+
+	code, raw := do(t, srv, http.MethodPatch, "/api/rooms/"+room.ID, map[string]any{
+		"engage":    []map[string]any{{"memberId": "agent-1", "limitTokens": 1200}},
+		"capTokens": 4000,
+		"capMoney":  2.5,
+	}, "secret")
+	if code != http.StatusOK {
+		t.Fatalf("потолок канала: код %d %s", code, raw)
+	}
+	updated := decode[PeopleRoom](t, raw)
+	if updated.CapTokens != 4000 || len(updated.Engage) != 1 || updated.Engage[0].MemberID != "agent-1" {
+		t.Fatalf("канал не сохранил перечень: %+v", updated)
+	}
+
+	code, _ = do(t, srv, http.MethodPatch, "/api/rooms/"+room.ID, map[string]any{
+		"engage": []map[string]any{},
+	}, annaToken)
+	if code != http.StatusForbidden {
+		t.Fatalf("участник сменил перечень: код %d", code)
+	}
+
+	code, raw = do(t, srv, http.MethodPost, "/api/rooms", map[string]any{
+		"kind": "dm", "title": "Анна", "memberIds": []string{anna.ID},
+	}, "secret")
+	if code != http.StatusCreated {
+		t.Fatalf("личный чат владельца: код %d %s", code, raw)
+	}
+	dm := decode[PeopleRoom](t, raw)
+	code, raw = do(t, srv, http.MethodPost, "/api/rooms", map[string]any{
+		"kind": "dm", "title": "Владелец", "memberIds": []string{"person:owner"},
+	}, annaToken)
+	if code != http.StatusOK {
+		t.Fatalf("повторный личный чат: код %d %s", code, raw)
+	}
+	again := decode[PeopleRoom](t, raw)
+	if again.ID != dm.ID {
+		t.Fatalf("личный чат создан заново: %s и %s", dm.ID, again.ID)
+	}
+}

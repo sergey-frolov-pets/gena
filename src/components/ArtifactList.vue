@@ -27,6 +27,7 @@ import {
   saveArtifact,
   saveProjectLimits,
   updateArtifactMeta,
+  isServerProject,
 } from "@/lib/app/artifacts";
 import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactSource, type ArtifactStats } from "@/domain/artifact";
 import type { Project } from "@/storage/types";
@@ -40,6 +41,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** Открыть диалог-источник артефакта (и подсветить сообщение). */
   (e: "open-source", target: ArtifactSource): void;
+  /** Серверный проект: открыть доработку файла вместо просмотрщика. */
+  (e: "open-git", path: string): void;
 }>();
 
 const { t } = useLocale();
@@ -312,6 +315,10 @@ onBeforeUnmount(() => {
  * Поведение то же, что у вложений в ленте чата.
  */
 async function openArtifact(item: Artifact): Promise<void> {
+  if (isServerProject(props.project)) {
+    emit("open-git", item.name);
+    return;
+  }
   const kind = viewerKindOf(item.name, item.mime);
   if (!kind) {
     if (artifactKind(item.kind, item.mime, item.name) === "image") {
