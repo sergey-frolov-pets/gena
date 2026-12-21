@@ -52,6 +52,7 @@ func (a *API) routes(mux *http.ServeMux) {
 
 	a.projectRoutes(mux)
 	a.artifactRoutes(mux)
+	a.projectGitRoutes(mux)
 	a.accessRoutes(mux)
 	a.peopleRoutes(mux)
 	a.piiRoutes(mux)

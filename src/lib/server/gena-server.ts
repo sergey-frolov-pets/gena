@@ -90,6 +90,19 @@ export interface ServerPeopleRoomPayload {
   messages: ServerPersonMessage[];
 }
 
+export interface ServerGitFile {
+  path: string;
+  rev: string;
+  content: string;
+}
+
+export interface ServerGitRevision {
+  rev: string;
+  author: string;
+  at: number;
+  message: string;
+}
+
 /** Ответ `/api/pii/health`: сервис ПД поднят и назвал загруженную модель. */
 export interface PiiHealth {
   status?: string;
@@ -500,6 +513,51 @@ export class GenaServerClient {
     return request<ServerRoomModel>(this.url, this.token, this.path("/api/rooms", id) + "/models", {
       method: "POST",
       body: JSON.stringify({ memberId, name }),
+    });
+  }
+
+  // ---------- Git артефактов серверного проекта ----------
+
+  listProjectGit(projectId: string): Promise<{ files: string[] }> {
+    return request<{ files: string[] }>(this.url, this.token, this.path("/api/projects", projectId) + "/git");
+  }
+
+  getProjectGitFile(projectId: string, path: string, rev = ""): Promise<ServerGitFile> {
+    const query = new URLSearchParams({ path });
+    if (rev) query.set("rev", rev);
+    return request<ServerGitFile>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/git/file?" + query.toString(),
+    );
+  }
+
+  projectGitHistory(projectId: string, path: string): Promise<{ items: ServerGitRevision[] }> {
+    const query = new URLSearchParams({ path });
+    return request<{ items: ServerGitRevision[] }>(
+      this.url,
+      this.token,
+      this.path("/api/projects", projectId) + "/git/history?" + query.toString(),
+    );
+  }
+
+  saveProjectGitFile(
+    projectId: string,
+    body: { path: string; content: string; base: string; message: string },
+  ): Promise<ServerGitFile> {
+    return request<ServerGitFile>(this.url, this.token, this.path("/api/projects", projectId) + "/git/file", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  restoreProjectGitFile(
+    projectId: string,
+    body: { path: string; rev: string; base: string; message: string },
+  ): Promise<ServerGitFile> {
+    return request<ServerGitFile>(this.url, this.token, this.path("/api/projects", projectId) + "/git/restore", {
+      method: "POST",
+      body: JSON.stringify(body),
     });
   }
 

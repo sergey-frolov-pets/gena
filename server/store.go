@@ -148,6 +148,9 @@ func NewStore(dir string) (*Store, error) {
 
 func (s *Store) dirSessions() string { return filepath.Join(s.dir, "sessions") }
 
+// DataDir — каталог данных сервера. Репозиторий проекта лежит внутри него.
+func (s *Store) DataDir() string { return s.dir }
+
 // List отдаёт копии сессий: закреплённые сверху, дальше по времени правки.
 func (s *Store) List() []Session {
 	s.mu.RLock()
