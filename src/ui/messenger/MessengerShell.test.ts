@@ -2,7 +2,8 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, putProject } from "@/storage/db";
+import { closeDb, putInvite, putProject } from "@/storage/db";
+import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import MessengerShell from "./MessengerShell.vue";
 
@@ -182,6 +183,43 @@ describe("MessengerShell", () => {
     await wrapper.get(".roster__add input").setValue("Anna");
     await wrapper.get(".roster__add").trigger("submit");
     await expect.poll(() => wrapper.text()).toContain("Anna");
+  });
+
+  it("приглашение модели показывает карточку и добавляет контакт", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [];
+    await putInvite({
+      id: "inv-helper",
+      kind: "model",
+      targetId: "draft",
+      createdBy: "person:local",
+      placeId: "local",
+      code: inviteCode("inv-helper"),
+      contact: {
+        name: "Invited",
+        address: "http://127.0.0.1:9",
+        protocol: "openai",
+        sealedKey: "enc:v1:secret",
+      },
+    });
+    const wrapper = mountShell();
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const open = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Accept invite"));
+    await open!.trigger("click");
+    await wrapper.get(".invite input").setValue(inviteCode("inv-helper"));
+    await wrapper.get(".invite__form").trigger("submit");
+    await expect.poll(() => wrapper.find(".invite__card").exists()).toBe(true);
+    expect(wrapper.get(".invite__card").text()).toContain("Invited");
+    expect(wrapper.get(".invite__card").text()).toContain("Present, hidden");
+    expect(wrapper.text()).not.toContain("enc:v1:secret");
+    const accept = wrapper.findAll(".invite__card button").find((button) => button.text() === "Accept");
+    await accept!.trigger("click");
+    await expect.poll(() => wrapper.find(".invite").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Invited");
   });
 
   it("состав показывает вас и модель места", async () => {

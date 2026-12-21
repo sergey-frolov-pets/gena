@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import ArtifactList from "@/components/ArtifactList.vue";
-import { activeProjectId, activeSessionId, agents, clearMessages, createSession, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
+import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
 import { projectScope } from "@/lib/project/project-scope";
 import { listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom } from "@/storage/db";
 import { readModelPrices } from "@/domain/provider-account";
@@ -26,6 +26,7 @@ import { showsProjectPanels, tabsForRoom, type RoomTab } from "@/domain/messenge
 import { buildRoster, contactKindOf, deviceActor, actorCanAddPerson } from "@/domain/messenger/roster";
 import type { ArtifactSource } from "@/domain/artifact";
 import { useLocale } from "@/i18n";
+import InviteAccept from "./InviteAccept.vue";
 import RoomFiles from "./RoomFiles.vue";
 import RoomRoster from "./RoomRoster.vue";
 
@@ -53,6 +54,7 @@ const channelPicked = ref<string[]>([]);
 const channelCapTokens = ref(0);
 const channelCapMoney = ref(0);
 const channelError = ref("");
+const inviteOpen = ref(false);
 
 let narrowQuery: MediaQueryList | null = null;
 
@@ -210,6 +212,7 @@ function goBack(): void {
     rosterOpen.value = false;
     return;
   }
+  inviteOpen.value = false;
   path.value = shellBack(path.value);
   startNew.value = false;
   preferAgentId.value = null;
@@ -220,6 +223,7 @@ function goBack(): void {
 
 function choosePlace(placeId: string): void {
   path.value = openPlace(placeId);
+  inviteOpen.value = false;
   query.value = "";
   resetRoomChrome();
   void reloadShell();
@@ -584,6 +588,17 @@ function toggleRoster(): void {
   rosterOpen.value = !rosterOpen.value;
   if (rosterOpen.value) void loadMemberships();
 }
+
+function placeTitleOf(placeId: string): string {
+  if (!placeId || placeId === LOCAL_PLACE_ID) return t("messenger.localPlace");
+  return servers.value.find((server) => server.id === placeId)?.name || t("messenger.placeUnknown");
+}
+
+async function onInviteAccepted(): Promise<void> {
+  inviteOpen.value = false;
+  await loadAgents();
+  await loadMemberships();
+}
 </script>
 
 <template>
@@ -699,6 +714,19 @@ function toggleRoster(): void {
         </template>
 
         <template v-else>
+          <template v-if="path.level === 'place'">
+            <button type="button" class="messenger__row" @click="inviteOpen = !inviteOpen">
+              <span>{{ t("messenger.acceptInvite") }}</span>
+            </button>
+            <InviteAccept
+              v-if="inviteOpen"
+              :actor="actor"
+              :place-title="placeTitleOf"
+              @close="inviteOpen = false"
+              @accepted="onInviteAccepted"
+            />
+          </template>
+
           <p class="messenger__label">{{ t("messenger.channels") }}</p>
           <button
             v-for="room in placeChannels"

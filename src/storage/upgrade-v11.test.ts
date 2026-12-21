@@ -1,7 +1,7 @@
 /**
  * Обновление с текущей базы v11 не должно терять диалоги.
  *
- * Снимок собирается руками: к моменту теста список ступеней уже включает v12,
+ * Снимок собирается руками: к моменту теста список ступеней уже включает v13,
  * поэтому открыть «базу 11» через `getDb` нельзя.
  */
 import { afterEach, describe, expect, it } from "vitest";
@@ -88,7 +88,8 @@ describe("обновление базы 11 → 12", () => {
     old.close();
 
     const db = await getDb();
-    expect(db.version).toBe(12);
+    expect(db.version).toBe(13);
+    expect(db.objectStoreNames.contains("invites")).toBe(true);
     expect(db.objectStoreNames.contains("rooms")).toBe(true);
     expect(db.objectStoreNames.contains("memberships")).toBe(true);
     expect(db.objectStoreNames.contains("subscriptions")).toBe(true);
