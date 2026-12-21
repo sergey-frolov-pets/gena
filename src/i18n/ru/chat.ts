@@ -61,6 +61,8 @@ export const chatMessages = {
   "chat.error.agentNotFound": "Агент сессии не найден",
   "chat.error.noKey": "У агента не задан ключ. Введите его в разделе «Подключения».",
   "chat.error.limitReached": "Дневной лимит {limit} вызовов исчерпан. Счётчик обнулится завтра (UTC).",
+  "chat.error.engageDenied": "Этой модели нет в перечне канала.",
+  "chat.error.roomCap": "Потолок канала выбран. Агент остановлен.",
   "chat.newDialogTitle": "Новый диалог",
   "chat.role.user": "вы",
   "chat.role.assistant": "агент",

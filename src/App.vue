@@ -347,13 +347,14 @@ onBeforeUnmount(() => {
       </div>
       <ConnectionsView v-if="tab === 'connections'" />
       <MessengerShell v-else-if="tab === 'chat'">
-        <template #chat="{ sessionId, startNew, agentId, chatKey, projectChrome }">
+        <template #chat="{ sessionId, startNew, agentId, chatKey, projectChrome, channelGate }">
           <div :key="chatKey" class="messenger-chat-host">
             <ChatView
               :open-session-id="sessionId"
               :start-new="startNew"
               :prefer-agent-id="agentId"
               :project-chrome="projectChrome"
+              :channel-gate="channelGate"
               @open-tokens="openTab('tokens')"
               @open-about="openTab('about')"
             />

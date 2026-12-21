@@ -62,6 +62,8 @@ defineProps<{
     project: { name: string; color: string } | null;
     server: string | null;
   };
+  /** Скрыть подпись проекта. Канал и быстрый вопрос её не показывают. */
+  hideEmptyProject?: boolean;
 
   occurrenceMessageId: string | null;
   copiedId: string | null;
@@ -174,7 +176,7 @@ const emit = defineEmits<{
       v-if="total === 0 && !liveTyping && !liveStreaming"
       class="chat-panel__empty"
     >
-      <p class="chat-panel__empty-project">
+      <p v-if="!hideEmptyProject" class="chat-panel__empty-project">
         <span
           v-if="emptyContext.project"
           class="chat-panel__empty-dot"

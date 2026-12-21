@@ -68,6 +68,7 @@ import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import HistorySheet from "@/components/HistorySheet.vue";
 import ChatToolbar from "@/ui/components/ChatToolbar.vue";
+import { channelBlock, memberCapOf } from "@/domain/messenger/channel-gate";
 import ServerSheet from "@/ui/components/ServerSheet.vue";
 
 import SessionTagsDialog from "@/components/SessionTagsDialog.vue";
@@ -993,8 +994,16 @@ const props = withDefaults(
     preferAgentId?: string | null;
     /** Комната проекта показывает чип проекта. Быстрый вопрос и чат — нет. */
     projectChrome?: boolean;
+    /** Канал: перечень вовлечения и уже потраченные потолки. */
+    channelGate?: {
+      engage: { memberId: string; limitTokens?: number; limitMoney?: number }[];
+      roomCap: { tokens?: number; money?: number; calls?: number };
+      spentRoom: { tokens: number; money: number; calls: number };
+      spentByMember: Record<string, { tokens: number; money: number; calls: number }>;
+      moneyUnknown: boolean;
+    } | null;
   }>(),
-  { openSessionId: null, startNew: false, preferAgentId: null, projectChrome: true },
+  { openSessionId: null, startNew: false, preferAgentId: null, projectChrome: true, channelGate: null },
 );
 
 const composerGeom = useComposer({
@@ -1464,6 +1473,10 @@ function toggleAgentMenu(): void {
 /** Агент сессии: следующие ответы и стандартные сообщения — от него. */
 async function chooseAgent(id: string): Promise<void> {
   agentMenuOpen.value = false;
+  if (props.channelGate && !props.channelGate.engage.some((entry) => entry.memberId === id)) {
+    error.value = t("chat.error.engageDenied");
+    return;
+  }
   const session = activeSession.value;
   if (session && session.agentId !== id) {
     const previous = session.agentId;
@@ -2604,6 +2617,14 @@ const canSend = computed(
 /** Композер активен, как только есть хотя бы один агент. */
 const composerDisabled = computed(() => agents.value.length === 0);
 
+/** В канале композер предлагает только модели из перечня вовлечения. */
+const composerAgents = computed(() => {
+  const gate = props.channelGate;
+  if (!gate) return agents.value;
+  const allowed = new Set(gate.engage.map((entry) => entry.memberId));
+  return agents.value.filter((agent) => allowed.has(agent.id));
+});
+
 const dictationMessage = computed(() => {
   if (!dictationError.value) return "";
   if (
@@ -2734,6 +2755,7 @@ async function openSession(id: string): Promise<void> {
   // сообщения должны показывать его агента, а не выбранного ранее.
   const target = sessions.value.find((s) => s.id === id);
   if (target && target.agentId !== agentId.value) agentId.value = target.agentId;
+  else if (!target && props.preferAgentId) agentId.value = props.preferAgentId;
   // Активный проект следует за открытым диалогом: шапка и «+» показывают,
   // где мы находимся, а диалог без проекта честно переключает на «Без проекта».
   if (target) {
@@ -2939,6 +2961,7 @@ watch(
     }
     if (startNew) newSession();
   },
+  { immediate: true },
 );
 
 // Открытый диалог попадает в полоску вкладок над чатом.
@@ -3089,6 +3112,28 @@ async function editQueued(id: string): Promise<void> {
 
 /** Проверка дневного лимита вызовов; false — отправлять нельзя. */
 async function withinLimit(agent: Agent): Promise<boolean> {
+  const gate = props.channelGate;
+  if (gate) {
+    const spentMember = gate.spentByMember[agent.id] ?? { tokens: 0, money: 0, calls: 0 };
+    const entry = gate.engage.find((item) => item.memberId === agent.id);
+    const block = channelBlock({
+      engage: gate.engage,
+      agentId: agent.id,
+      roomCap: gate.roomCap,
+      memberCap: memberCapOf(entry, agent.settings.callLimit),
+      spentRoom: gate.spentRoom,
+      spentMember,
+      moneyUnknown: gate.moneyUnknown,
+    });
+    if (block === "engage") {
+      error.value = t("chat.error.engageDenied");
+      return false;
+    }
+    if (block === "cap") {
+      error.value = t("chat.error.roomCap");
+      return false;
+    }
+  }
   if (agent.protocol === "model_pool" || agent.protocol === "model_mix") {
     if (await hasOpenSlot(agent, agents.value)) return true;
     error.value = t("chat.error.modelsExhausted");
@@ -3864,7 +3909,7 @@ provideChatState({
   // контекст сессии и токенов
   activeSession,
   agentId,
-  agents,
+  agents: composerAgents,
   isTokenSession,
   busy,
   // поле и черновик
@@ -4108,6 +4153,7 @@ provideChatState({
           :typing-label="typingLabel"
           :composer-disabled="composerDisabled"
           :empty-context="emptyContext"
+          :hide-empty-project="props.projectChrome === false"
           :occurrence-message-id="occurrenceMessageId"
           :copied-id="copiedId"
           :speaking-id="speakingId"

@@ -80,7 +80,7 @@ export function placesOf(servers: readonly { id: string; name: string }[], local
   ];
 }
 
-/** Избранное и недавнее. Канал не дублирует сессию с тем же id. */
+/** Избранное и недавнее. Сессия канала показывается строкой канала, не чатом. */
 export function recentFeed(
   sessions: readonly RecentSession[],
   rooms: readonly Room[],
@@ -88,7 +88,14 @@ export function recentFeed(
   localTitle: string,
 ): RecentFeed {
   const sessionIds = new Set(sessions.map((session) => session.id));
-  const rows: RecentRow[] = sessions.map(sessionRow);
+  const channelSessionIds = new Set(
+    rooms
+      .filter((room) => room.kind === "channel" && room.sessionId)
+      .map((room) => room.sessionId as string),
+  );
+  const rows: RecentRow[] = sessions
+    .filter((session) => !channelSessionIds.has(session.id))
+    .map(sessionRow);
   for (const room of rooms) {
     if (room.kind !== "channel") continue;
     if (sessionIds.has(room.id)) continue;
