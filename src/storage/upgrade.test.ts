@@ -85,12 +85,15 @@ describe("обновление базы 3 → 5", () => {
     old.close();
 
     const db = await getDb();
-    expect(db.version).toBe(11);
+    expect(db.version).toBe(12);
     expect(db.objectStoreNames.contains("audit")).toBe(true);
     expect(db.objectStoreNames.contains("servers")).toBe(true);
     expect(db.objectStoreNames.contains("projects")).toBe(true);
     expect(db.objectStoreNames.contains("artifacts")).toBe(true);
     expect(db.objectStoreNames.contains("artifactBlobs")).toBe(true);
+    expect(db.objectStoreNames.contains("rooms")).toBe(true);
+    expect(db.objectStoreNames.contains("memberships")).toBe(true);
+    expect(db.objectStoreNames.contains("subscriptions")).toBe(true);
     expect(db.objectStoreNames.contains("tokens")).toBe(true);
     expect(db.objectStoreNames.contains("morph")).toBe(true);
     // v6: индексы типа и канонизации появляются на существующем сторе.

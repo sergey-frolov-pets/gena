@@ -18,6 +18,9 @@
  *   projects (keyPath id, index by-updated)     — проекты: группы сессий + саммари
  *   artifacts (keyPath id, index by-project)    — артефакты проекта: описания
  *   artifactBlobs (keyPath id)                  — содержимое артефактов (Blob)
+ *   rooms (keyPath id, index by-place, by-updated) — комнаты мессенджера
+ *   memberships (keyPath id, index by-scope)    — состав места и комнаты
+ *   subscriptions (keyPath id, index by-kind)   — ручные остатки и сроки
  *
  * Все функции тонкие; бизнес-логика (шифрование, бэкап, очистка) — выше.
  * Схема описана ступенями в `migrations/vN.ts`: каждая добавляет сторы и
@@ -42,6 +45,9 @@ import {
 } from "./types";
 import type { QueuedRecord } from "./queue";
 import type { Artifact, ArtifactBlobRecord } from "@/domain/artifact";
+import { membershipScopeKey, type Membership } from "@/domain/messenger/member";
+import type { Room } from "@/domain/messenger/room";
+import type { ManualSubscription } from "@/domain/messenger/subscription";
 
 const DB_NAME = "gena";
 
@@ -74,6 +80,30 @@ export interface GenaDB extends DBSchema {
   artifactBlobs: {
     key: string;
     value: ArtifactBlobRecord;
+  };
+  /** Явно сохранённые комнаты. Старые чаты сюда не копируются. */
+  rooms: {
+    key: string;
+    value: Room;
+    indexes: {
+      "by-place": string;
+      "by-updated": number;
+    };
+  };
+  memberships: {
+    key: string;
+    value: Membership & { scopeKey: string };
+    indexes: {
+      "by-scope": string;
+    };
+  };
+  /** Ручные остатки подписок и сроки VPS. Ключей провайдера здесь нет. */
+  subscriptions: {
+    key: string;
+    value: ManualSubscription;
+    indexes: {
+      "by-kind": string;
+    };
   };
   sessions: {
     key: string;
@@ -443,4 +473,60 @@ export async function listServers(): Promise<GenaServer[]> {
 export async function deleteServer(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("servers", id);
+}
+
+// ---------- Комнаты, состав, ручные подписки ----------
+
+export async function putRoom(room: Room): Promise<void> {
+  const db = await getDb();
+  await db.put("rooms", cloneForDb(room));
+}
+
+export async function getRoom(id: string): Promise<Room | undefined> {
+  const db = await getDb();
+  return db.get("rooms", id);
+}
+
+export async function listRoomsByPlace(placeId: string): Promise<Room[]> {
+  const db = await getDb();
+  return db.getAllFromIndex("rooms", "by-place", placeId);
+}
+
+export async function deleteRoom(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("rooms", id);
+}
+
+export async function putMembership(membership: Membership): Promise<void> {
+  const db = await getDb();
+  await db.put("memberships", {
+    ...cloneForDb(membership),
+    scopeKey: membershipScopeKey(membership.scope, membership.scopeId),
+  });
+}
+
+export async function listMemberships(scope: Membership["scope"], scopeId: string): Promise<Membership[]> {
+  const db = await getDb();
+  const rows = await db.getAllFromIndex("memberships", "by-scope", membershipScopeKey(scope, scopeId));
+  return rows.map(({ scopeKey: _scopeKey, ...membership }) => membership);
+}
+
+export async function deleteMembership(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("memberships", id);
+}
+
+export async function putSubscription(subscription: ManualSubscription): Promise<void> {
+  const db = await getDb();
+  await db.put("subscriptions", cloneForDb(subscription));
+}
+
+export async function listSubscriptions(): Promise<ManualSubscription[]> {
+  const db = await getDb();
+  return db.getAll("subscriptions");
+}
+
+export async function deleteSubscription(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("subscriptions", id);
 }
