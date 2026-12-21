@@ -5,7 +5,7 @@
  */
 import { computed, ref } from "vue";
 import { useLocale } from "@/i18n";
-import type { RosterRow } from "@/domain/messenger/roster";
+import { LOCAL_PERSON_ID, type RosterRow } from "@/domain/messenger/roster";
 import type { EngageEntry } from "@/domain/messenger/room";
 import { ROLE_AUTONOMOUS, ROLE_CODE, type MemberStatus } from "@/domain/messenger/member";
 
@@ -18,11 +18,13 @@ const props = defineProps<{
   canManage?: boolean;
   roomCapTokens?: number;
   roomCapMoney?: number;
+  localPeople?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
   "add-person": [name: string];
+  "open-person": [name: string];
   "toggle-engage": [memberId: string];
   "set-role": [memberId: string, role: string];
   "set-limit": [memberId: string, field: "limitTokens" | "limitMoney", value: string];
@@ -81,7 +83,15 @@ function submitPerson(): void {
 
     <p class="roster__label">{{ t("messenger.people") }}</p>
     <div v-for="row in people" :key="row.id" class="roster__row">
-      <span>{{ row.name }}</span>
+      <button
+        v-if="localPeople && row.id !== LOCAL_PERSON_ID"
+        type="button"
+        class="roster__person"
+        @click="emit('open-person', row.name)"
+      >
+        {{ row.name }}
+      </button>
+      <span v-else>{{ row.name }}</span>
       <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ roleLabel(row.role) }}</template></small>
       <select
         v-if="channel && canManage"
@@ -100,7 +110,7 @@ function submitPerson(): void {
       <button type="submit">{{ t("messenger.addPerson") }}</button>
     </form>
     <p v-else class="roster__note">
-      {{ canAddPerson ? t("messenger.peopleLater") : t("messenger.peopleOwnerOnly") }}
+      {{ localPeople ? t("messenger.peopleLocalOnly") : canAddPerson ? t("messenger.peopleLater") : t("messenger.peopleOwnerOnly") }}
     </p>
 
     <p class="roster__label">{{ t("messenger.models") }}</p>
@@ -217,6 +227,13 @@ function submitPerson(): void {
   margin: 8px 4px 0;
   color: var(--muted);
   font-size: 12px;
+}
+.roster__person {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
 }
 .roster__row {
   display: flex;

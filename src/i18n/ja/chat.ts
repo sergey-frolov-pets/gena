@@ -54,6 +54,7 @@ export const chatMessages = {
   "chat.messagesEmpty": "メッセージはまだありません。",
   "chat.composerPlaceholder": "{name}…（Shift+Enter で送信）",
   "chat.send": "送信",
+  "chat.mentionList": "この部屋の人、モデル、エージェント",
   "chat.usage": "本日 {used} / {limit} 回呼び出し",
   "chat.remaining": "本日の残り呼び出し回数: {remaining}",
   "chat.error.chooseAgent": "エージェントを選択してください",

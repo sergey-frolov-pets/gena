@@ -183,6 +183,9 @@ describe("MessengerShell", () => {
     await wrapper.get(".roster__add input").setValue("Anna");
     await wrapper.get(".roster__add").trigger("submit");
     await expect.poll(() => wrapper.text()).toContain("Anna");
+    await wrapper.get(".roster__person").trigger("click");
+    await expect.poll(() => wrapper.text()).toContain("There is no conversation until this person joins the server.");
+    expect(wrapper.get(".messenger__chat").attributes("style")).toContain("display: none");
   });
 
   it("приглашение модели показывает карточку и добавляет контакт", async () => {

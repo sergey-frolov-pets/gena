@@ -5,9 +5,11 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import ArtifactList from "@/components/ArtifactList.vue";
-import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
+import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
 import { projectScope } from "@/lib/project/project-scope";
-import { listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom } from "@/storage/db";
+import { listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom, putSession } from "@/storage/db";
+import { clientFor } from "@/lib/server/gena-server";
+import type { ServerPeopleRoom, ServerPerson } from "@/lib/server/gena-server";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
 import { newId } from "@/shared/id";
@@ -55,6 +57,74 @@ const channelCapTokens = ref(0);
 const channelCapMoney = ref(0);
 const channelError = ref("");
 const inviteOpen = ref(false);
+const PEOPLE_ROOM_TAG_PREFIX = "people-room:";
+const PEOPLE_ROOM_FALLBACK_AGENT = "people";
+const peopleRooms = ref<ServerPeopleRoom[]>([]);
+const roomModelIds = ref<string[] | null>(null);
+const localPersonNote = ref(false);
+const peopleRoom = computed(() => {
+  if (!path.value.roomId || path.value.placeId === LOCAL_PLACE_ID || path.value.level !== "room") return null;
+  if (!peopleRooms.value.some((room) => room.id === path.value.roomId)) return null;
+  return { placeId: path.value.placeId!, roomId: path.value.roomId };
+});
+const mentionPeople = computed(() =>
+  memberships.value
+    .filter((item) => item.memberKind === "person")
+    .map((item) => ({ id: item.memberId, name: item.name || item.memberId })),
+);
+
+function peopleRoomTag(roomId: string): string {
+  return `${PEOPLE_ROOM_TAG_PREFIX}${roomId}`;
+}
+
+async function loadPeopleRooms(): Promise<void> {
+  const placeId = path.value.placeId;
+  if (!placeId || placeId === LOCAL_PLACE_ID || path.value.level === "home") {
+    peopleRooms.value = [];
+    return;
+  }
+  const server = servers.value.find((item) => item.id === placeId);
+  if (!server) {
+    peopleRooms.value = [];
+    return;
+  }
+  try {
+    const client = await clientFor(server);
+    const rooms = await client.listPeopleRooms();
+    if (path.value.placeId !== placeId) return;
+    peopleRooms.value = rooms;
+  } catch {
+    if (path.value.placeId === placeId) peopleRooms.value = [];
+  }
+}
+
+async function refreshPeopleMemberships(roomId: string): Promise<void> {
+  const placeId = path.value.placeId;
+  const server = placeId ? servers.value.find((item) => item.id === placeId) : undefined;
+  if (!server) return;
+  try {
+    const client = await clientFor(server);
+    const [payload, people] = await Promise.all([client.getPeopleRoom(roomId), client.listPeople()]);
+    if (path.value.roomId !== roomId) return;
+    const names = new Map<string, string>(people.map((person: ServerPerson) => [person.id, person.name]));
+    memberships.value = payload.members.map((member) => ({
+      id: `${member.roomId}:${member.personId}`,
+      scope: "chat",
+      scopeId: roomId,
+      memberId: member.personId,
+      memberKind: "person",
+      status: member.status,
+      canAddOwnModel: Boolean(member.canAddOwnModel),
+      name: names.get(member.personId) || member.personId,
+    }));
+    roomModelIds.value = (payload.room.models ?? []).map((model) => model.memberId);
+  } catch {
+    if (path.value.roomId === roomId) {
+      memberships.value = [];
+      roomModelIds.value = [];
+    }
+  }
+}
 
 let narrowQuery: MediaQueryList | null = null;
 
@@ -213,6 +283,8 @@ function goBack(): void {
     return;
   }
   inviteOpen.value = false;
+  localPersonNote.value = false;
+  roomModelIds.value = null;
   path.value = shellBack(path.value);
   startNew.value = false;
   preferAgentId.value = null;
@@ -224,9 +296,11 @@ function goBack(): void {
 function choosePlace(placeId: string): void {
   path.value = openPlace(placeId);
   inviteOpen.value = false;
+  localPersonNote.value = false;
+  roomModelIds.value = null;
   query.value = "";
   resetRoomChrome();
-  void reloadShell();
+  void reloadShell().then(() => loadPeopleRooms());
   void loadMemberships();
 }
 
@@ -234,6 +308,10 @@ async function loadMemberships(): Promise<void> {
   const placeId = path.value.placeId;
   if (!placeId || path.value.level === "home") {
     memberships.value = [];
+    return;
+  }
+  if (peopleRoom.value) {
+    await refreshPeopleMemberships(peopleRoom.value.roomId);
     return;
   }
   if (path.value.level === "room" && path.value.roomKind === "project" && path.value.projectId) {
@@ -259,6 +337,8 @@ function chooseSession(session: Session): void {
     : undefined;
   setActiveServer(session.serverRef ?? null);
   setActiveProject(room.projectId);
+  localPersonNote.value = false;
+  roomModelIds.value = null;
   startNew.value = false;
   preferAgentId.value = session.agentId;
   chatInstance.value += 1;
@@ -309,6 +389,8 @@ function startChat(agentId: string | null, projectId: string | null = null): voi
   const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
   setActiveServer(placeId === LOCAL_PLACE_ID ? null : placeId);
   setActiveProject(projectId);
+  localPersonNote.value = false;
+  roomModelIds.value = null;
   startNew.value = true;
   preferAgentId.value = agentId;
   chatInstance.value += 1;
@@ -358,6 +440,39 @@ const channelGate = computed(() => {
   };
 });
 
+async function openPeopleRoom(room: ServerPeopleRoom): Promise<void> {
+  const placeId = path.value.placeId;
+  if (!placeId || placeId === LOCAL_PLACE_ID) return;
+  const tag = peopleRoomTag(room.id);
+  let session = sessions.value.find((item) => item.tags?.includes(tag) && item.serverRef === placeId);
+  if (!session) {
+    session = await createSession(agents.value[0]?.id ?? PEOPLE_ROOM_FALLBACK_AGENT, room.title);
+    session.tags = [tag];
+    session.serverRef = placeId;
+    await putSession(session);
+    await loadSessions();
+  }
+  setActiveServer(placeId);
+  setActiveProject(null);
+  startNew.value = false;
+  preferAgentId.value = session.agentId;
+  chatInstance.value += 1;
+  localPersonNote.value = false;
+  resetRoomChrome();
+  path.value = openRoom(placeId, session.id, room.title, { kind: "chat", roomId: room.id });
+  await refreshPeopleMemberships(room.id);
+}
+
+function openLocalPerson(name: string): void {
+  if (path.value.placeId !== LOCAL_PLACE_ID) return;
+  localPersonNote.value = true;
+  roomModelIds.value = null;
+  startNew.value = false;
+  chatInstance.value += 1;
+  resetRoomChrome();
+  path.value = openRoom(LOCAL_PLACE_ID, null, name, { kind: "chat" });
+}
+
 async function openChannel(room: Room): Promise<void> {
   const session = room.sessionId
     ? sessions.value.find((item) => item.id === room.sessionId)
@@ -368,6 +483,8 @@ async function openChannel(room: Room): Promise<void> {
   startNew.value = false;
   preferAgentId.value = session.agentId;
   chatInstance.value += 1;
+  localPersonNote.value = false;
+  roomModelIds.value = null;
   resetRoomChrome();
   path.value = openRoom(room.placeId, session.id, room.title, {
     kind: "channel",
@@ -510,6 +627,10 @@ function syncOpenSession(): void {
   if (!id || path.value.level !== "room") return;
   const session = sessions.value.find((item) => item.id === id);
   if (!session) return;
+  if (path.value.roomId && peopleRooms.value.some((room) => room.id === path.value.roomId)) {
+    if (path.value.sessionId !== id) path.value = { ...path.value, sessionId: id };
+    return;
+  }
   const room = roomOfSession(session, storedRoom(session));
   const kind = path.value.roomKind === "quick" && !session.projectId ? "quick" : room.kind;
   const project = room.projectId
@@ -727,6 +848,19 @@ async function onInviteAccepted(): Promise<void> {
             />
           </template>
 
+          <template v-if="path.level === 'place' && peopleRooms.length > 0">
+            <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
+            <button
+              v-for="room in peopleRooms"
+              :key="room.id"
+              type="button"
+              class="messenger__row"
+              @click="openPeopleRoom(room)"
+            >
+              <span>{{ room.title }}</span>
+            </button>
+          </template>
+
           <p class="messenger__label">{{ t("messenger.channels") }}</p>
           <button
             v-for="room in placeChannels"
@@ -807,8 +941,10 @@ async function onInviteAccepted(): Promise<void> {
           :room-cap-tokens="openChannelRoom?.capTokens"
           :room-cap-money="openChannelRoom?.capMoney"
           :can-manage="actor.status === 'owner' || actor.status === 'admin'"
+          :local-people="path.placeId === LOCAL_PLACE_ID"
           @close="rosterOpen = false"
           @add-person="addChannelPerson"
+          @open-person="openLocalPerson"
           @toggle-engage="toggleEngage"
           @set-role="setMemberRole"
           @set-limit="setEngageLimit"
@@ -816,7 +952,8 @@ async function onInviteAccepted(): Promise<void> {
       </div>
 
       <div v-else-if="showRoom" class="messenger__main">
-        <div v-show="showChat" class="messenger__chat">
+        <p v-if="localPersonNote" class="messenger__empty">{{ t("messenger.peopleLocalOnly") }}</p>
+        <div v-show="showChat && !localPersonNote" class="messenger__chat">
           <slot
             name="chat"
             :session-id="path.sessionId"
@@ -825,6 +962,9 @@ async function onInviteAccepted(): Promise<void> {
             :chat-key="chatKey"
             :project-chrome="projectChrome"
             :channel-gate="channelGate"
+            :people-room="peopleRoom"
+            :mention-people="mentionPeople"
+            :room-model-ids="roomModelIds"
           />
         </div>
         <div v-if="projectPanels && roomTab === 'artifacts' && openProject" class="messenger__pane">
@@ -852,8 +992,10 @@ async function onInviteAccepted(): Promise<void> {
           :room-cap-tokens="openChannelRoom?.capTokens"
           :room-cap-money="openChannelRoom?.capMoney"
           :can-manage="actor.status === 'owner' || actor.status === 'admin'"
+          :local-people="path.placeId === LOCAL_PLACE_ID"
           @close="rosterOpen = false"
           @add-person="addChannelPerson"
+          @open-person="openLocalPerson"
           @toggle-engage="toggleEngage"
           @set-role="setMemberRole"
           @set-limit="setEngageLimit"

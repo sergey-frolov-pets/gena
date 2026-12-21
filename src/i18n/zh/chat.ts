@@ -54,6 +54,7 @@ export const chatMessages = {
   "chat.messagesEmpty": "还没有消息。",
   "chat.composerPlaceholder": "{name}…（Shift+Enter 发送）",
   "chat.send": "发送",
+  "chat.mentionList": "此房间的人员、模型和代理",
   "chat.usage": "今日已调用 {used} / {limit} 次",
   "chat.remaining": "今日剩余调用次数：{remaining}",
   "chat.error.chooseAgent": "请选择智能体",

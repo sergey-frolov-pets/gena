@@ -76,6 +76,10 @@ export interface ChatComposerState {
   toggleQuick: () => void;
   stop: () => void;
   send: () => void;
+  mentionOpen: ReadonlyRef<boolean>;
+  mentionItems: ReadonlyRef<{ id: string; name: string; kind: string }[]>;
+  mentionIndex: ReadonlyRef<number>;
+  chooseMentionTarget: (id: string) => void;
   onComposerInput: (event: Event) => void;
   onComposerKey: (event: KeyboardEvent) => void;
   onComposerPointerDown: (event: PointerEvent) => void;
