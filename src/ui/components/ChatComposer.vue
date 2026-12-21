@@ -112,6 +112,7 @@ const {
             :agent-open="agentMenuOpen"
             :agents="agents"
             :active-agent-id="activeSession?.agentId || agentId"
+            :hide-agent-pick="true"
             :dictation-available="dictationAvailable"
             :dictation-listening="dictationListening"
             :quick-count="quickReplies.length"

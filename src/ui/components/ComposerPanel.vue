@@ -20,6 +20,8 @@ const props = defineProps<{
   agentOpen?: boolean;
   agents?: Agent[];
   activeAgentId?: string | null;
+  /** Оболочка выбирает контакт: кнопки агента в композере нет. */
+  hideAgentPick?: boolean;
   dictationAvailable?: boolean;
   dictationListening?: boolean;
   quickCount?: number;
@@ -103,7 +105,7 @@ defineExpose({ boxEl });
               <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9" />
             </svg>
           </button>
-          <div class="chat-panel__agent-pick" data-agent-trigger>
+          <div v-if="!props.hideAgentPick" class="chat-panel__agent-pick" data-agent-trigger>
             <button
               type="button"
               class="chat-panel__icon-btn"

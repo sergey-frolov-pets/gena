@@ -261,14 +261,6 @@ onBeforeUnmount(() => {
           </svg>
           {{ t("app.nav.connections") }}
         </button>
-        <button type="button" role="menuitem" @click="openTab('sessions')">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 5h16" />
-            <path d="M4 12h16" />
-            <path d="M4 19h10" />
-          </svg>
-          {{ t("app.nav.sessions") }}
-        </button>
         <button type="button" role="menuitem" @click="openTab('balances')">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="6" width="18" height="13" rx="2.5" />
@@ -276,12 +268,6 @@ onBeforeUnmount(() => {
             <path d="M16.5 14.5h1.5" />
           </svg>
           {{ t("app.nav.balances") }}
-        </button>
-        <button type="button" role="menuitem" @click="openTab('chat')">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.5 9.5 0 0 1-3.4-.6L3 21l1.7-5a8.4 8.4 0 0 1-.7-3.4 8.4 8.4 0 0 1 8.4-8.4 8.4 8.4 0 0 1 8.6 8.3z" />
-          </svg>
-          {{ t("app.nav.chat") }}
         </button>
         <button type="button" role="menuitem" @click="openVoice">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

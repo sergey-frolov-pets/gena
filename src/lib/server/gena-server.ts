@@ -51,6 +51,12 @@ export interface ServerPerson {
   createdAt: number;
 }
 
+export interface ServerRoomEngage {
+  memberId: string;
+  limitTokens?: number;
+  limitMoney?: number;
+}
+
 export interface ServerPeopleRoom {
   id: string;
   kind: "chat" | "project" | "channel" | "dm";
@@ -60,6 +66,9 @@ export interface ServerPeopleRoom {
   createdAt: number;
   updatedAt: number;
   models?: ServerRoomModel[];
+  engage?: ServerRoomEngage[];
+  capTokens?: number;
+  capMoney?: number;
 }
 
 export interface ServerRoomModel {
@@ -72,6 +81,7 @@ export interface ServerRoomMember {
   roomId: string;
   personId: string;
   status: "owner" | "admin" | "member";
+  role?: string;
   canAddOwnModel?: boolean;
 }
 
@@ -530,6 +540,25 @@ export class GenaServerClient {
       method: "POST",
       body: JSON.stringify({ memberId, name }),
     });
+  }
+
+  patchPeopleRoom(
+    id: string,
+    body: { engage: ServerRoomEngage[]; capTokens?: number; capMoney?: number },
+  ): Promise<ServerPeopleRoom> {
+    return request<ServerPeopleRoom>(this.url, this.token, this.path("/api/rooms", id), {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  }
+
+  patchPeopleRoomMember(id: string, personId: string, role: string): Promise<ServerRoomMember> {
+    return request<ServerRoomMember>(
+      this.url,
+      this.token,
+      this.path("/api/rooms", id) + "/members/" + encodeURIComponent(personId),
+      { method: "PATCH", body: JSON.stringify({ role }) },
+    );
   }
 
   // ---------- Git артефактов серверного проекта ----------

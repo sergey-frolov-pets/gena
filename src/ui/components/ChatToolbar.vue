@@ -61,6 +61,8 @@ defineProps<{
   summaryFresh?: boolean;
   /** Быстрый вопрос и чат без проекта прячут чип проекта в шапке. */
   hideProjectChip?: boolean;
+  /** Список диалогов открывается поиском на «Последних». */
+  hideHistory?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -163,6 +165,7 @@ defineExpose({ menuEl });
       </svg>
     </button>
     <button
+      v-if="!hideHistory"
       type="button"
       class="chat-panel__tool"
       data-tool="history"

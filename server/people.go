@@ -46,16 +46,26 @@ type Person struct {
 	CreatedAt      int64  `json:"createdAt"`
 }
 
+// RoomEngage — модель или агент, которых можно звать, и их личный потолок.
+type RoomEngage struct {
+	MemberID    string  `json:"memberId"`
+	LimitTokens float64 `json:"limitTokens,omitempty"`
+	LimitMoney  float64 `json:"limitMoney,omitempty"`
+}
+
 // PeopleRoom — комната, в которой пишут люди: чат, проект, канал или личный чат.
 type PeopleRoom struct {
-	ID        string      `json:"id"`
-	Kind      string      `json:"kind"`
-	Title     string      `json:"title"`
-	ProjectID string      `json:"projectId,omitempty"`
-	CreatedBy string      `json:"createdBy"`
-	CreatedAt int64       `json:"createdAt"`
-	UpdatedAt int64       `json:"updatedAt"`
-	Models    []RoomModel `json:"models,omitempty"`
+	ID        string       `json:"id"`
+	Kind      string       `json:"kind"`
+	Title     string       `json:"title"`
+	ProjectID string       `json:"projectId,omitempty"`
+	CreatedBy string       `json:"createdBy"`
+	CreatedAt int64        `json:"createdAt"`
+	UpdatedAt int64        `json:"updatedAt"`
+	Models    []RoomModel  `json:"models,omitempty"`
+	Engage    []RoomEngage `json:"engage,omitempty"`
+	CapTokens float64      `json:"capTokens,omitempty"`
+	CapMoney  float64      `json:"capMoney,omitempty"`
 }
 
 // RoomModel — модель или агент, которого участник добавил в комнату.
@@ -71,6 +81,7 @@ type RoomMember struct {
 	RoomID         string `json:"roomId"`
 	PersonID       string `json:"personId"`
 	Status         string `json:"status"`
+	Role           string `json:"role,omitempty"`
 	CanAddOwnModel bool   `json:"canAddOwnModel,omitempty"`
 }
 
@@ -199,6 +210,31 @@ func validPersonStatus(status string) bool {
 
 func validRoomKind(kind string) bool {
 	return kind == "chat" || kind == "project" || kind == "channel" || kind == "dm"
+}
+
+func validRoomRole(role string) bool {
+	return role == "" || role == "code" || role == "autonomous"
+}
+
+func cleanEngage(engage []RoomEngage) []RoomEngage {
+	out := make([]RoomEngage, 0, len(engage))
+	seen := map[string]bool{}
+	for _, item := range engage {
+		id := strings.TrimSpace(item.MemberID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		next := RoomEngage{MemberID: id}
+		if item.LimitTokens > 0 {
+			next.LimitTokens = item.LimitTokens
+		}
+		if item.LimitMoney > 0 {
+			next.LimitMoney = item.LimitMoney
+		}
+		out = append(out, next)
+	}
+	return out
 }
 
 func placeManages(person Person) bool {
@@ -541,4 +577,86 @@ func (s *PeopleStore) AddModel(roomID, memberID, name, addedBy string) (RoomMode
 		return RoomModel{}, err
 	}
 	return model, nil
+}
+
+// PatchRoomLimits сохраняет перечень вовлечения и потолки комнаты.
+func (s *PeopleStore) PatchRoomLimits(roomID string, engage []RoomEngage, capTokens, capMoney float64) (PeopleRoom, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	room, ok := s.rooms[roomID]
+	if !ok {
+		return PeopleRoom{}, ErrNotFound
+	}
+	prevEngage := room.Engage
+	prevTokens := room.CapTokens
+	prevMoney := room.CapMoney
+	room.Engage = cleanEngage(engage)
+	if capTokens > 0 {
+		room.CapTokens = capTokens
+	} else {
+		room.CapTokens = 0
+	}
+	if capMoney > 0 {
+		room.CapMoney = capMoney
+	} else {
+		room.CapMoney = 0
+	}
+	room.UpdatedAt = time.Now().UnixMilli()
+	if err := s.saveLocked(); err != nil {
+		room.Engage = prevEngage
+		room.CapTokens = prevTokens
+		room.CapMoney = prevMoney
+		return PeopleRoom{}, err
+	}
+	return *room, nil
+}
+
+// PatchMemberRole меняет роль участника комнаты.
+func (s *PeopleStore) PatchMemberRole(roomID, personID, role string) (RoomMember, error) {
+	role = strings.TrimSpace(role)
+	if !validRoomRole(role) {
+		return RoomMember{}, errors.New("роль: code, autonomous или пусто")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	member, ok := s.members[memberKey(roomID, personID)]
+	if !ok {
+		return RoomMember{}, ErrNotFound
+	}
+	prev := member.Role
+	member.Role = role
+	if err := s.saveLocked(); err != nil {
+		member.Role = prev
+		return RoomMember{}, err
+	}
+	return *member, nil
+}
+
+// FindDM ищет личный чат ровно этих двух людей.
+func (s *PeopleStore) FindDM(a, b string) (PeopleRoom, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if a == "" || b == "" || a == b {
+		return PeopleRoom{}, false
+	}
+	for _, room := range s.rooms {
+		if room.Kind != "dm" {
+			continue
+		}
+		left, leftOK := s.members[memberKey(room.ID, a)]
+		right, rightOK := s.members[memberKey(room.ID, b)]
+		if !leftOK || !rightOK || left == nil || right == nil {
+			continue
+		}
+		count := 0
+		for _, member := range s.members {
+			if member.RoomID == room.ID {
+				count++
+			}
+		}
+		if count == 2 {
+			return *room, true
+		}
+	}
+	return PeopleRoom{}, false
 }
