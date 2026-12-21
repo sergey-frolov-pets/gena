@@ -62,6 +62,10 @@ const {
   toggleQuick,
   stop,
   send,
+  mentionOpen,
+  mentionItems,
+  mentionIndex,
+  chooseMentionTarget,
   onComposerInput,
   onComposerKey,
   onComposerPointerDown,
@@ -148,6 +152,25 @@ const {
               @scroll="onComposerScroll"
             />
             <template #popover>
+            <div
+              v-if="mentionOpen"
+              class="chat-panel__mentions"
+              role="listbox"
+              :aria-label="t('chat.mentionList')"
+            >
+              <button
+                v-for="(item, index) in mentionItems"
+                :key="item.id"
+                type="button"
+                class="chat-panel__mention"
+                :class="{ 'is-on': index === mentionIndex }"
+                role="option"
+                @pointerdown.prevent="chooseMentionTarget(item.id)"
+                @click.prevent="chooseMentionTarget(item.id)"
+              >
+                {{ item.name }}
+              </button>
+            </div>
             <div
               v-if="fieldPick && !compact"
               ref="fieldPickEl"

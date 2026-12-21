@@ -54,6 +54,7 @@ export const chatMessages = {
   "chat.messagesEmpty": "No messages yet.",
   "chat.composerPlaceholder": "{name}… (Shift+Enter to send)",
   "chat.send": "Send",
+  "chat.mentionList": "People, models, and agents in this room",
   "chat.usage": "{used} / {limit} calls today",
   "chat.remaining": "Calls left today: {remaining}",
   "chat.error.chooseAgent": "Choose an agent",

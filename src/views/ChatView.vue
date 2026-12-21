@@ -63,6 +63,14 @@ import { notifyAnswer } from "@/lib/ui/notifications";
 import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ChatComposer from "@/ui/components/ChatComposer.vue";
+import { useRoomMentions } from "@/views/chat/useRoomMentions";
+import {
+  mentionedModel,
+  type MentionTarget,
+} from "@/domain/messenger/mentions";
+import { contactKindOf } from "@/domain/messenger/roster";
+import { preparePersonMessage } from "@/application/person-message";
+import { peopleMessagesToAdd } from "@/application/people-sync";
 import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
@@ -99,7 +107,7 @@ import type { Project } from "@/storage/types";
 import { toCsv, toTsv, xlsxBlob } from "@/domain/table-file";
 import { hasOpenSlot } from "@/lib/agent/model-fallback";
 import { canCall, getCallCount, recordCall } from "@/storage/usage";
-import { getProject, listMessages, listProjects, listServers, putSession } from "@/storage/db";
+import { getProject, listMessages, listProjects, listServers, putMessage, putSession } from "@/storage/db";
 import {
   createServerSession,
   serverSyncError,
@@ -1002,8 +1010,23 @@ const props = withDefaults(
       spentByMember: Record<string, { tokens: number; money: number; calls: number }>;
       moneyUnknown: boolean;
     } | null;
+    /** Комната людей на сервере места. Нет поля — обычный чат с моделью. */
+    peopleRoom?: { placeId: string; roomId: string } | null;
+    /** Люди этой комнаты: их можно назвать через @. */
+    mentionPeople?: { id: string; name: string }[];
+    /** Модели комнаты людей. null — фильтр комнаты людей не действует. */
+    roomModelIds?: string[] | null;
   }>(),
-  { openSessionId: null, startNew: false, preferAgentId: null, projectChrome: true, channelGate: null },
+  {
+    openSessionId: null,
+    startNew: false,
+    preferAgentId: null,
+    projectChrome: true,
+    channelGate: null,
+    peopleRoom: null,
+    mentionPeople: () => [],
+    roomModelIds: null,
+  },
 );
 
 const composerGeom = useComposer({
@@ -2436,7 +2459,121 @@ const {
 });
 
 /** Большой файл: сначала согласие на нарезку, потом отправка. */
+async function rememberPersonMessage(
+  sessionId: string,
+  content: string,
+  remoteId: string,
+  authorName: string,
+  createdAt = Date.now(),
+): Promise<void> {
+  if (messages.value.some((item) => item.remoteId === remoteId)) return;
+  const message: Message = {
+    id: newId("msg"),
+    sessionId,
+    role: "user",
+    content,
+    createdAt,
+    remoteId,
+    authorName,
+  };
+  await putMessage(message);
+  if (activeSessionId.value === sessionId) messages.value = [...messages.value, message];
+}
+
+async function peopleClient() {
+  const placeId = props.peopleRoom?.placeId;
+  if (!placeId) return null;
+  const server = (await listServers()).find((item) => item.id === placeId);
+  if (!server) return null;
+  return clientFor(server);
+}
+
+async function pullPeopleRoom(): Promise<void> {
+  const room = props.peopleRoom;
+  const sessionId = activeSessionId.value;
+  if (!room || !sessionId) return;
+  try {
+    const client = await peopleClient();
+    if (!client) return;
+    const payload = await client.getPeopleRoom(room.roomId);
+    const status = await client.status();
+    const own = new Set<string>();
+    if (status.role === "owner") own.add("person:owner");
+    const people = await client.listPeople();
+    const mine = people.find((person) => person.accessId && person.accessId === status.accessId);
+    if (mine) own.add(mine.id);
+    const add = peopleMessagesToAdd(messages.value, payload.messages, own);
+    for (const item of add) {
+      await rememberPersonMessage(sessionId, item.content, item.id, item.authorName, item.createdAt);
+    }
+  } catch {
+    error.value = t("messenger.peopleSendFailed");
+  }
+}
+
+/** Комната людей и канал без @ к модели: текст остаётся у людей, модель не зовётся. */
+async function sendWithoutModel(): Promise<boolean> {
+  const text = draft.value;
+  const called = mentionedModel(
+    text,
+    mentionTargets.value,
+    props.channelGate
+      ? new Set(props.channelGate.engage.map((entry) => entry.memberId))
+      : props.roomModelIds
+        ? new Set(props.roomModelIds)
+        : null,
+  );
+  if (called) {
+    if (agentId.value !== called.id) await chooseAgent(called.id);
+    if (!props.peopleRoom) return false;
+  } else if (!props.peopleRoom && !props.channelGate) {
+    return false;
+  }
+
+  const session = activeSession.value;
+  if (!session) {
+    error.value = t("chat.error.noSession");
+    return true;
+  }
+
+  if (props.peopleRoom) {
+    const prepared = preparePersonMessage(props.peopleRoom.placeId, text);
+    if (!prepared.ok) {
+      error.value = t("messenger.peopleSendFailed");
+      return true;
+    }
+    const client = await peopleClient();
+    if (!client) {
+      error.value = t("messenger.peopleSendFailed");
+      return true;
+    }
+    try {
+      const saved = await client.postPersonMessage(props.peopleRoom.roomId, prepared.text);
+      await rememberPersonMessage(session.id, prepared.text, saved.id, saved.authorName, saved.createdAt);
+    } catch {
+      error.value = t("messenger.peopleSendFailed");
+      return true;
+    }
+  } else if (!called) {
+    await appendMessage(session.id, "user", storedContent(text, session));
+  }
+
+  if (!called) {
+    draft.value = "";
+    composerField.value = "";
+    closeMention();
+    return true;
+  }
+
+  await dispatch({ text, images: [], docs: [] }, false);
+  draft.value = "";
+  composerField.value = "";
+  closeMention();
+  return true;
+}
+
 async function deliverSendNow(): Promise<void> {
+  if (await sendWithoutModel()) return;
   const largeDocs = pendingDocs.value.filter((doc) => doc.large);
   if (largeDocs.length === 0) {
     await sendNowBase();
@@ -2493,7 +2630,7 @@ async function gatePrivacySend(): Promise<boolean> {
 async function send(): Promise<void> {
   error.value = "";
   notice.value = "";
-  if (!activeAgent.value) {
+  if (!activeAgent.value && !props.peopleRoom) {
     error.value = t("chat.error.chooseAgent");
     return;
   }
@@ -2608,14 +2745,14 @@ const composerPlaceholder = computed(() =>
 
 const canSend = computed(
   () =>
-    agents.value.length > 0 &&
+    (agents.value.length > 0 || Boolean(props.peopleRoom)) &&
     (draft.value.trim().length > 0 ||
       pendingImages.value.length > 0 ||
       pendingDocs.value.length > 0),
 );
 
-/** Композер активен, как только есть хотя бы один агент. */
-const composerDisabled = computed(() => agents.value.length === 0);
+/** Композер активен, как только есть хотя бы один агент или открыта комната людей. */
+const composerDisabled = computed(() => agents.value.length === 0 && !props.peopleRoom);
 
 /** В канале композер предлагает только модели из перечня вовлечения. */
 const composerAgents = computed(() => {
@@ -2624,6 +2761,39 @@ const composerAgents = computed(() => {
   const allowed = new Set(gate.engage.map((entry) => entry.memberId));
   return agents.value.filter((agent) => allowed.has(agent.id));
 });
+
+const PEOPLE_ROOM_POLL_MS = 4000;
+
+const mentionTargets = computed<MentionTarget[]>(() => {
+  const people = (props.mentionPeople ?? []).map((person) => ({
+    id: person.id,
+    name: person.name,
+    kind: "person" as const,
+  }));
+  let modelAgents = composerAgents.value;
+  if (props.roomModelIds) {
+    const allowed = new Set(props.roomModelIds);
+    modelAgents = agents.value.filter((agent) => allowed.has(agent.id));
+  } else if (!props.channelGate) {
+    const current = activeAgent.value;
+    modelAgents = current ? [current] : [];
+  }
+  const models = modelAgents.map((agent) => ({
+    id: agent.id,
+    name: agent.name,
+    kind: contactKindOf(agent.protocol),
+  }));
+  return [...people, ...models];
+});
+
+const {
+  mentionOpen,
+  mentionIndex,
+  mentionItems,
+  syncMention,
+  closeMention,
+  chooseMention,
+} = useRoomMentions(composerField, mentionTargets);
 
 const dictationMessage = computed(() => {
   if (!dictationError.value) return "";
@@ -3085,6 +3255,67 @@ const { onComposerKey } = useComposerKeys({
   // должна пересчитаться на новом месте, а не остаться на прежнем.
   onLineBreak: () => onComposerSelectSoon(),
   onSend: () => void send(),
+});
+
+function onComposerInputMention(event: Event): void {
+  onComposerInput(event);
+  const field = event.target as HTMLTextAreaElement;
+  syncMention(field.selectionStart ?? field.value.length);
+}
+
+function chooseMentionTarget(id: string): void {
+  const target =
+    mentionItems.value.find((item) => item.id === id) ??
+    mentionTargets.value.find((item) => item.id === id);
+  if (!target) return;
+  const next = chooseMention(target);
+  setDraftFromField(next);
+  void nextTick(() => composerEl.value?.focus());
+}
+
+function onComposerKeyMention(event: KeyboardEvent): void {
+  if (mentionOpen.value && mentionItems.value.length > 0) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      mentionIndex.value = (mentionIndex.value + 1) % mentionItems.value.length;
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      mentionIndex.value = (mentionIndex.value - 1 + mentionItems.value.length) % mentionItems.value.length;
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const item = mentionItems.value[mentionIndex.value];
+      if (item) chooseMentionTarget(item.id);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMention();
+      return;
+    }
+  }
+  onComposerKey(event);
+}
+
+let peoplePoll: ReturnType<typeof setInterval> | null = null;
+
+watch(
+  () => [props.peopleRoom?.roomId, activeSessionId.value] as const,
+  () => {
+    if (peoplePoll) clearInterval(peoplePoll);
+    peoplePoll = null;
+    if (!props.peopleRoom) return;
+    void pullPeopleRoom();
+    peoplePoll = setInterval(() => void pullPeopleRoom(), PEOPLE_ROOM_POLL_MS);
+  },
+  { immediate: true },
+);
+
+onUnmounted(() => {
+  if (peoplePoll) clearInterval(peoplePoll);
 });
 
 /** Отправить реплику из очереди немедленно: текущий ход прерывается. */
@@ -3955,8 +4186,12 @@ provideChatState({
   toggleQuick,
   stop,
   send,
-  onComposerInput,
-  onComposerKey,
+  mentionOpen,
+  mentionItems,
+  mentionIndex,
+  chooseMentionTarget,
+  onComposerInput: onComposerInputMention,
+  onComposerKey: onComposerKeyMention,
   onComposerPointerDown,
   onComposerSelect,
   onComposerPointerUp,

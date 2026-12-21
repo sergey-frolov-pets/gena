@@ -54,6 +54,7 @@ export const chatMessages = {
   "chat.messagesEmpty": "अभी कोई संदेश नहीं है।",
   "chat.composerPlaceholder": "{name}… (भेजने के लिए Shift+Enter)",
   "chat.send": "भेजें",
+  "chat.mentionList": "इस कमरे के लोग, मॉडल और एजेंट",
   "chat.usage": "आज {used} / {limit} कॉल",
   "chat.remaining": "आज शेष कॉल: {remaining}",
   "chat.error.chooseAgent": "एजेंट चुनें",

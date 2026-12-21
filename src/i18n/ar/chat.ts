@@ -54,6 +54,7 @@ export const chatMessages = {
   "chat.messagesEmpty": "لا توجد رسائل بعد.",
   "chat.composerPlaceholder": "{name}… (Shift+Enter للإرسال)",
   "chat.send": "إرسال",
+  "chat.mentionList": "الأشخاص والنماذج والوكلاء في هذه الغرفة",
   "chat.usage": "{used} / {limit} استدعاء اليوم",
   "chat.remaining": "الاستدعاءات المتبقية اليوم: {remaining}",
   "chat.error.chooseAgent": "اختر وكيلًا",

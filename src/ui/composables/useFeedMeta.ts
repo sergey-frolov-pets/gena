@@ -81,6 +81,7 @@ export function useFeedMeta(deps: FeedMetaDeps) {
 
   /** Подпись роли: имя агента, а у прямого LLM — «модель (LLM)». */
   function roleLabel(message: Message): string {
+    if (message.authorName?.trim()) return message.authorName.trim();
     if (message.role !== "assistant") return deps.t(`chat.role.${message.role}` as never);
     const agent =
       deps.agents().find(

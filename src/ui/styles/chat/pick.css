@@ -6,6 +6,30 @@
    рядом. Координаты приходят из места выделения (позиционируется инлайном).
    Разметка стоит внутри .chat-panel, а он обрезает содержимое (overflow: hidden):
    облачко, поднятое над словом, у верхнего края панели срезалось бы целиком. */
+.chat-panel__mentions {
+  position: absolute;
+  z-index: 7;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 4px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.chat-panel__mention {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 4px 6px;
+  color: inherit;
+}
+.chat-panel__mention.is-on {
+  background: var(--panel);
+}
+
 .chat-panel__pick {
   position: absolute;
   z-index: 6;
