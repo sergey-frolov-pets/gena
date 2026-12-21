@@ -1,23 +1,35 @@
 <script setup lang="ts">
 /**
  * Состав места или комнаты: люди, модели и агенты.
- * Человека добавляет только владелец или админ; живой переписки с людьми ещё нет.
+ * Человека добавляет только владелец или админ. Переписка с людьми ещё не открыта.
  */
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useLocale } from "@/i18n";
 import type { RosterRow } from "@/domain/messenger/roster";
-import type { MemberStatus } from "@/domain/messenger/member";
+import type { EngageEntry } from "@/domain/messenger/room";
+import { ROLE_AUTONOMOUS, ROLE_CODE, type MemberStatus } from "@/domain/messenger/member";
 
 const props = defineProps<{
   rows: RosterRow[];
   canAddPerson: boolean;
+  channel?: boolean;
+  engageIds?: string[];
+  engage?: EngageEntry[];
+  canManage?: boolean;
+  roomCapTokens?: number;
+  roomCapMoney?: number;
 }>();
 
 const emit = defineEmits<{
   close: [];
+  "add-person": [name: string];
+  "toggle-engage": [memberId: string];
+  "set-role": [memberId: string, role: string];
+  "set-limit": [memberId: string, field: "limitTokens" | "limitMoney", value: string];
 }>();
 
 const { t } = useLocale();
+const personName = ref("");
 
 const people = computed(() => props.rows.filter((row) => row.kind === "person"));
 const models = computed(() => props.rows.filter((row) => row.kind === "model"));
@@ -28,6 +40,27 @@ function statusLabel(status: MemberStatus | null): string {
   if (status === "admin") return t("messenger.statusAdmin");
   if (status === "member") return t("messenger.statusMember");
   return "";
+}
+
+function roleLabel(role: string | undefined): string {
+  if (role === ROLE_CODE) return t("messenger.roleCode");
+  if (role === ROLE_AUTONOMOUS) return t("messenger.roleAutonomous");
+  return role ?? "";
+}
+
+function engaged(id: string): boolean {
+  return (props.engageIds ?? []).includes(id);
+}
+
+function engageOf(id: string): EngageEntry | undefined {
+  return (props.engage ?? []).find((item) => item.memberId === id);
+}
+
+function submitPerson(): void {
+  const name = personName.value.trim();
+  if (!name) return;
+  emit("add-person", name);
+  personName.value = "";
 }
 </script>
 
@@ -40,28 +73,121 @@ function statusLabel(status: MemberStatus | null): string {
       </button>
     </header>
 
-    <p class="roster__label">{{ t("messenger.people") }}</p>
-    <p v-for="row in people" :key="row.id" class="roster__row">
-      <span>{{ row.name }}</span>
-      <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ row.role }}</template></small>
+    <p v-if="channel && ((roomCapTokens ?? 0) > 0 || (roomCapMoney ?? 0) > 0)" class="roster__note">
+      <template v-if="(roomCapTokens ?? 0) > 0">{{ t("messenger.roomCapTokens") }}: {{ roomCapTokens }}</template>
+      <template v-if="(roomCapTokens ?? 0) > 0 && (roomCapMoney ?? 0) > 0"> · </template>
+      <template v-if="(roomCapMoney ?? 0) > 0">{{ t("messenger.roomCapMoney") }}: {{ roomCapMoney }}</template>
     </p>
-    <p class="roster__note">
+
+    <p class="roster__label">{{ t("messenger.people") }}</p>
+    <div v-for="row in people" :key="row.id" class="roster__row">
+      <span>{{ row.name }}</span>
+      <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ roleLabel(row.role) }}</template></small>
+      <select
+        v-if="channel && canManage"
+        class="roster__role"
+        :value="row.role ?? ''"
+        :aria-label="t('messenger.role')"
+        @change="emit('set-role', row.id, ($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">{{ t("messenger.roleNone") }}</option>
+        <option :value="ROLE_CODE">{{ t("messenger.roleCode") }}</option>
+        <option :value="ROLE_AUTONOMOUS">{{ t("messenger.roleAutonomous") }}</option>
+      </select>
+    </div>
+    <form v-if="channel && canAddPerson" class="roster__add" @submit.prevent="submitPerson">
+      <input v-model="personName" type="text" :placeholder="t('messenger.personName')" />
+      <button type="submit">{{ t("messenger.addPerson") }}</button>
+    </form>
+    <p v-else class="roster__note">
       {{ canAddPerson ? t("messenger.peopleLater") : t("messenger.peopleOwnerOnly") }}
     </p>
 
     <p class="roster__label">{{ t("messenger.models") }}</p>
     <p v-if="models.length === 0" class="roster__note">{{ t("messenger.rosterEmpty") }}</p>
-    <p v-for="row in models" :key="row.id" class="roster__row">
+    <div v-for="row in models" :key="row.id" class="roster__row">
       <span>{{ row.name }}</span>
-      <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ row.role }}</template></small>
-    </p>
+      <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ roleLabel(row.role) }}</template></small>
+      <label v-if="channel && canManage" class="roster__engage">
+        <input type="checkbox" :checked="engaged(row.id)" @change="emit('toggle-engage', row.id)" />
+        <span>{{ t("messenger.engage") }}</span>
+      </label>
+      <template v-if="channel && canManage && engaged(row.id)">
+        <input
+          class="roster__limit"
+          type="number"
+          min="0"
+          :value="engageOf(row.id)?.limitTokens ?? ''"
+          :placeholder="t('messenger.capTokens')"
+          :aria-label="t('messenger.capTokens')"
+          @change="emit('set-limit', row.id, 'limitTokens', ($event.target as HTMLInputElement).value)"
+        />
+        <input
+          class="roster__limit"
+          type="number"
+          min="0"
+          step="0.01"
+          :value="engageOf(row.id)?.limitMoney ?? ''"
+          :placeholder="t('messenger.capMoney')"
+          :aria-label="t('messenger.capMoney')"
+          @change="emit('set-limit', row.id, 'limitMoney', ($event.target as HTMLInputElement).value)"
+        />
+      </template>
+      <select
+        v-if="channel && canManage"
+        class="roster__role"
+        :value="row.role ?? ''"
+        :aria-label="t('messenger.role')"
+        @change="emit('set-role', row.id, ($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">{{ t("messenger.roleNone") }}</option>
+        <option :value="ROLE_CODE">{{ t("messenger.roleCode") }}</option>
+        <option :value="ROLE_AUTONOMOUS">{{ t("messenger.roleAutonomous") }}</option>
+      </select>
+    </div>
 
     <p class="roster__label">{{ t("messenger.agents") }}</p>
     <p v-if="agents.length === 0" class="roster__note">{{ t("messenger.rosterEmpty") }}</p>
-    <p v-for="row in agents" :key="row.id" class="roster__row">
+    <div v-for="row in agents" :key="row.id" class="roster__row">
       <span>{{ row.name }}</span>
-      <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ row.role }}</template></small>
-    </p>
+      <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ roleLabel(row.role) }}</template></small>
+      <label v-if="channel && canManage" class="roster__engage">
+        <input type="checkbox" :checked="engaged(row.id)" @change="emit('toggle-engage', row.id)" />
+        <span>{{ t("messenger.engage") }}</span>
+      </label>
+      <template v-if="channel && canManage && engaged(row.id)">
+        <input
+          class="roster__limit"
+          type="number"
+          min="0"
+          :value="engageOf(row.id)?.limitTokens ?? ''"
+          :placeholder="t('messenger.capTokens')"
+          :aria-label="t('messenger.capTokens')"
+          @change="emit('set-limit', row.id, 'limitTokens', ($event.target as HTMLInputElement).value)"
+        />
+        <input
+          class="roster__limit"
+          type="number"
+          min="0"
+          step="0.01"
+          :value="engageOf(row.id)?.limitMoney ?? ''"
+          :placeholder="t('messenger.capMoney')"
+          :aria-label="t('messenger.capMoney')"
+          @change="emit('set-limit', row.id, 'limitMoney', ($event.target as HTMLInputElement).value)"
+        />
+      </template>
+      <select
+        v-if="channel && canManage"
+        class="roster__role"
+        :value="row.role ?? ''"
+        :aria-label="t('messenger.role')"
+        @change="emit('set-role', row.id, ($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">{{ t("messenger.roleNone") }}</option>
+        <option :value="ROLE_CODE">{{ t("messenger.roleCode") }}</option>
+        <option :value="ROLE_AUTONOMOUS">{{ t("messenger.roleAutonomous") }}</option>
+      </select>
+    </div>
   </aside>
 </template>
 
@@ -107,5 +233,22 @@ function statusLabel(status: MemberStatus | null): string {
 .roster__note {
   margin: 0;
   padding: 4px;
+}
+.roster__add,
+.roster__engage {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto;
+}
+.roster__engage input {
+  width: auto;
+  margin: 0;
+}
+.roster__role,
+.roster__limit {
+  align-self: flex-start;
+  max-width: 100%;
 }
 </style>

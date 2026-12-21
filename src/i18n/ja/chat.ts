@@ -61,6 +61,8 @@ export const chatMessages = {
   "chat.error.agentNotFound": "セッションのエージェントが見つかりません",
   "chat.error.noKey": "このエージェントにはキーがありません。「接続」で入力してください。",
   "chat.error.limitReached": "1日の上限 {limit} 回に達しました。カウンターは明日（UTC）リセットされます。",
+  "chat.error.engageDenied": "このモデルはチャンネルの一覧にありません。",
+  "chat.error.roomCap": "チャンネルの上限に達したため、エージェントを停止しました。",
   "chat.newDialogTitle": "新しいダイアログ",
   "chat.role.user": "ユーザー",
   "chat.role.assistant": "アシスタント",

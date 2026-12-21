@@ -92,6 +92,15 @@ describe("MessageFeed (smoke)", () => {
     expect(wrapper.find(".chat-panel__empty-dot").exists()).toBe(false);
   });
 
+  it("канал и быстрый вопрос не подписывают пустую ленту проектом", () => {
+    const wrapper = factory({
+      emptyContext: { project: null, server: null },
+      hideEmptyProject: true,
+    });
+    expect(wrapper.find(".chat-panel__empty-project").exists()).toBe(false);
+    expect(wrapper.text()).toContain("chat.messagesEmpty");
+  });
+
   it("кнопка «показать раньше» сообщает наружу", async () => {
     const wrapper = factory({ hiddenCount: 120, renderedFeed: [{ message: message("m1", "user"), index: 120 }], total: 121, lastIndex: 120 });
     const button = wrapper.find(".chat-panel__earlier-btn");

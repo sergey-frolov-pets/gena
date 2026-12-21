@@ -61,6 +61,8 @@ export const chatMessages = {
   "chat.error.agentNotFound": "O agente da sessão não foi encontrado",
   "chat.error.noKey": "Este agente não tem chave. Insira-a em «Conexões».",
   "chat.error.limitReached": "O limite diário de {limit} chamadas foi atingido. O contador reinicia amanhã (UTC).",
+  "chat.error.engageDenied": "Este modelo não está na lista do canal.",
+  "chat.error.roomCap": "O limite do canal foi atingido. O agente está em pausa.",
   "chat.newDialogTitle": "Novo diálogo",
   "chat.role.user": "usuário",
   "chat.role.assistant": "assistente",

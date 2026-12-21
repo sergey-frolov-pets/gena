@@ -5,9 +5,13 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import ArtifactList from "@/components/ArtifactList.vue";
-import { activeProjectId, activeSessionId, agents, clearMessages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
+import { activeProjectId, activeSessionId, agents, clearMessages, createSession, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
 import { projectScope } from "@/lib/project/project-scope";
-import { listAllMessages, listMemberships, listProjects, listRooms, listServers } from "@/storage/db";
+import { listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom } from "@/storage/db";
+import { readModelPrices } from "@/domain/provider-account";
+import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
+import { newId } from "@/shared/id";
+import { LOCAL_PERSON_ID } from "@/domain/messenger/roster";
 import type { Message, Project, Session } from "@/storage/types";
 import type { GenaServer } from "@/domain/session";
 import type { Room } from "@/domain/messenger/room";
@@ -19,7 +23,7 @@ import { HOME_PATH, openPlace, openRoom, shellBack, type ShellPath } from "@/dom
 import { LOCAL_PLACE_ID, placeOfSession } from "@/domain/messenger/place";
 import { placeIdOfProject } from "@/domain/messenger/place";
 import { showsProjectPanels, tabsForRoom, type RoomTab } from "@/domain/messenger/room-shell";
-import { buildRoster, deviceActor, actorCanAddPerson } from "@/domain/messenger/roster";
+import { buildRoster, contactKindOf, deviceActor, actorCanAddPerson } from "@/domain/messenger/roster";
 import type { ArtifactSource } from "@/domain/artifact";
 import { useLocale } from "@/i18n";
 import RoomFiles from "./RoomFiles.vue";
@@ -43,6 +47,12 @@ const chatInstance = ref(0);
 const roomTab = ref<RoomTab>("chat");
 const rosterOpen = ref(false);
 const canManageProject = ref(true);
+const channelForm = ref(false);
+const channelTitle = ref("");
+const channelPicked = ref<string[]>([]);
+const channelCapTokens = ref(0);
+const channelCapMoney = ref(0);
+const channelError = ref("");
 
 let narrowQuery: MediaQueryList | null = null;
 
@@ -105,10 +115,21 @@ const placeKind = computed(() => {
   return "server";
 });
 
+const placeChannels = computed(() => {
+  const placeId = path.value.placeId;
+  if (!placeId) return [];
+  return rooms.value.filter((room) => room.kind === "channel" && room.placeId === placeId);
+});
+
 const placeSessions = computed(() => {
   const placeId = path.value.placeId;
   if (!placeId) return [];
-  return sessions.value.filter((session) => sessionPlaceId(session) === placeId);
+  const channelSessions = new Set(
+    placeChannels.value.map((room) => room.sessionId).filter((id): id is string => Boolean(id)),
+  );
+  return sessions.value.filter(
+    (session) => sessionPlaceId(session) === placeId && !channelSessions.has(session.id),
+  );
 });
 
 const placeProjects = computed(() => {
@@ -117,11 +138,7 @@ const placeProjects = computed(() => {
   return projects.value.filter((project) => placeIdOfProject(project) === placeId);
 });
 
-const placeChannels = computed(() => {
-  const placeId = path.value.placeId;
-  if (!placeId) return [];
-  return rooms.value.filter((room) => room.kind === "channel" && room.placeId === placeId);
-});
+const canCreateChannel = computed(() => path.value.placeId === LOCAL_PLACE_ID);
 
 const projectPanels = computed(() => showsProjectPanels(path.value.roomKind));
 const roomTabs = computed(() => tabsForRoom(path.value.roomKind));
@@ -144,6 +161,14 @@ const rosterRows = computed(() =>
     actor: actor.value,
     agents: agents.value,
     memberships: memberships.value,
+    people: memberships.value
+      .filter((item) => item.memberKind === "person" && item.memberId !== LOCAL_PERSON_ID)
+      .map((item) => ({
+        id: item.memberId,
+        name: item.name || item.memberId,
+        status: item.status,
+        role: item.role,
+      })),
   }),
 );
 
@@ -211,6 +236,10 @@ async function loadMemberships(): Promise<void> {
     memberships.value = await listMemberships("project", path.value.projectId);
     return;
   }
+  if (path.value.level === "room" && path.value.roomKind === "channel" && path.value.roomId) {
+    memberships.value = await listMemberships("channel", path.value.roomId);
+    return;
+  }
   if (path.value.level === "room" && path.value.sessionId) {
     memberships.value = await listMemberships("chat", path.value.sessionId);
     return;
@@ -230,20 +259,26 @@ function chooseSession(session: Session): void {
   preferAgentId.value = session.agentId;
   chatInstance.value += 1;
   resetRoomChrome();
+  const stored = storedRoom(session);
   const title =
     room.kind === "project"
       ? project?.name || session.title || t("messenger.untitled")
-      : session.title || t("messenger.untitled");
+      : room.kind === "channel"
+        ? stored?.title || session.title || t("messenger.untitled")
+        : session.title || t("messenger.untitled");
   path.value = openRoom(placeId, session.id, title, {
     kind: room.kind,
     projectId: room.projectId,
+    roomId: room.id,
   });
   void loadMemberships();
+  if (room.kind === "channel") void reloadShell();
 }
 
 function chooseRow(row: RecentRow): void {
   if (row.kind === "channel") {
-    choosePlace(row.place.kind === "local" ? LOCAL_PLACE_ID : row.place.placeId || LOCAL_PLACE_ID);
+    const room = rooms.value.find((item) => item.id === row.id);
+    if (room) void openChannel(room);
     return;
   }
   const session = sessions.value.find((item) => item.id === row.id);
@@ -283,6 +318,177 @@ function startChat(agentId: string | null, projectId: string | null = null): voi
   void loadMemberships();
 }
 
+const openChannelRoom = computed(() => {
+  const id = path.value.roomId;
+  if (!id || path.value.roomKind !== "channel") return null;
+  return rooms.value.find((room) => room.id === id) ?? null;
+});
+
+function channelMessages(sessionId: string): Message[] {
+  if (activeSessionId.value === sessionId) {
+    const live = messages.value.filter((item) => item.sessionId === sessionId);
+    if (live.length > 0) return live;
+  }
+  return allMessages.value.filter((item) => item.sessionId === sessionId);
+}
+
+const channelGate = computed(() => {
+  const room = openChannelRoom.value;
+  if (!room || !path.value.sessionId) return null;
+  const session = sessions.value.find((item) => item.id === path.value.sessionId);
+  const agent = agents.value.find((item) => item.id === (session?.agentId ?? preferAgentId.value));
+  const spend = channelSpend(
+    channelMessages(path.value.sessionId).map((item) => ({
+      ...item,
+      responderId: item.responderId || session?.agentId,
+    })),
+    readModelPrices(),
+    agent?.settings.llmModel ?? "",
+  );
+  return {
+    engage: room.engage ?? [],
+    roomCap: roomCapOf(room),
+    spentRoom: spend.room,
+    spentByMember: spend.byMember,
+    moneyUnknown: spend.moneyUnknown,
+  };
+});
+
+async function openChannel(room: Room): Promise<void> {
+  const session = room.sessionId
+    ? sessions.value.find((item) => item.id === room.sessionId)
+    : undefined;
+  if (!session) return;
+  setActiveServer(room.placeId === LOCAL_PLACE_ID ? null : room.placeId);
+  setActiveProject(null);
+  startNew.value = false;
+  preferAgentId.value = session.agentId;
+  chatInstance.value += 1;
+  resetRoomChrome();
+  path.value = openRoom(room.placeId, session.id, room.title, {
+    kind: "channel",
+    roomId: room.id,
+  });
+  void loadMemberships();
+  void reloadShell();
+}
+
+function toggleChannelAgent(agentId: string): void {
+  channelPicked.value = channelPicked.value.includes(agentId)
+    ? channelPicked.value.filter((id) => id !== agentId)
+    : [...channelPicked.value, agentId];
+}
+
+function canManageChannel(): boolean {
+  return actor.value.status === "owner" || actor.value.status === "admin";
+}
+
+async function createLocalChannel(): Promise<void> {
+  if (!canCreateChannel.value) return;
+  const title = channelTitle.value.trim();
+  const picked = channelPicked.value.filter((id) => agents.value.some((agent) => agent.id === id));
+  if (!title || picked.length === 0) {
+    channelError.value = t("messenger.channelNeedAgent");
+    return;
+  }
+  const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
+  const session = await createSession(picked[0]!, title);
+  const now = Date.now();
+  const room: Room = {
+    id: newId("channel"),
+    placeId,
+    kind: "channel",
+    title,
+    sessionId: session.id,
+    engage: picked.map((memberId) => ({ memberId })),
+    capTokens: channelCapTokens.value > 0 ? channelCapTokens.value : undefined,
+    capMoney: channelCapMoney.value > 0 ? channelCapMoney.value : undefined,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await putRoom(room);
+  await putMembership({
+    id: newId("mem"),
+    scope: "channel",
+    scopeId: room.id,
+    memberId: LOCAL_PERSON_ID,
+    memberKind: "person",
+    status: "owner",
+    canAddOwnModel: true,
+    name: t("messenger.you"),
+  });
+  channelForm.value = false;
+  channelTitle.value = "";
+  channelPicked.value = [];
+  channelCapTokens.value = 0;
+  channelCapMoney.value = 0;
+  channelError.value = "";
+  await reloadShell();
+  await openChannel(room);
+}
+
+async function addChannelPerson(name: string): Promise<void> {
+  const room = openChannelRoom.value;
+  if (!room || !actorCanAddPerson(actor.value)) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  await putMembership({
+    id: newId("mem"),
+    scope: "channel",
+    scopeId: room.id,
+    memberId: newId("person"),
+    memberKind: "person",
+    status: "member",
+    canAddOwnModel: false,
+    name: trimmed,
+  });
+  await loadMemberships();
+}
+
+async function toggleEngage(memberId: string): Promise<void> {
+  const room = openChannelRoom.value;
+  if (!room || !canManageChannel()) return;
+  const engage = room.engage ?? [];
+  const next = engage.some((item) => item.memberId === memberId)
+    ? engage.filter((item) => item.memberId !== memberId)
+    : [...engage, { memberId }];
+  const updated = { ...room, engage: next, updatedAt: Date.now() };
+  await putRoom(updated);
+  rooms.value = rooms.value.map((item) => (item.id === updated.id ? updated : item));
+}
+
+async function setEngageLimit(memberId: string, field: "limitTokens" | "limitMoney", raw: string): Promise<void> {
+  const room = openChannelRoom.value;
+  if (!room || !canManageChannel()) return;
+  const value = Number(raw);
+  const limit = Number.isFinite(value) && value > 0 ? value : undefined;
+  const engage = (room.engage ?? []).map((item) =>
+    item.memberId === memberId ? { ...item, [field]: limit } : item,
+  );
+  const updated = { ...room, engage, updatedAt: Date.now() };
+  await putRoom(updated);
+  rooms.value = rooms.value.map((item) => (item.id === updated.id ? updated : item));
+}
+
+async function setMemberRole(memberId: string, role: string): Promise<void> {
+  const room = openChannelRoom.value;
+  if (!room || !canManageChannel()) return;
+  const existing = memberships.value.find((item) => item.memberId === memberId);
+  const agent = agents.value.find((item) => item.id === memberId);
+  await putMembership({
+    id: existing?.id ?? newId("mem"),
+    scope: "channel",
+    scopeId: room.id,
+    memberId,
+    memberKind: existing?.memberKind ?? (agent ? contactKindOf(agent.protocol) : "person"),
+    status: existing?.status ?? "member",
+    role: role || undefined,
+    canAddOwnModel: existing?.canAddOwnModel ?? false,
+    name: existing?.name,
+  });
+  await loadMemberships();
+}
+
 function openArtifactSource(target: ArtifactSource): void {
   const session = target.sessionId
     ? sessions.value.find((item) => item.id === target.sessionId)
@@ -309,11 +515,14 @@ function syncOpenSession(): void {
   const roomTitle =
     kind === "project"
       ? project?.name || path.value.roomTitle || session.title || t("messenger.untitled")
-      : session.title || t("messenger.untitled");
+      : kind === "channel"
+        ? path.value.roomTitle || session.title || t("messenger.untitled")
+        : session.title || t("messenger.untitled");
   if (
     path.value.sessionId === id &&
     path.value.roomKind === kind &&
     path.value.projectId === room.projectId &&
+    path.value.roomId === room.id &&
     path.value.roomTitle === roomTitle
   ) {
     return;
@@ -323,12 +532,14 @@ function syncOpenSession(): void {
     sessionId: id,
     roomKind: kind,
     projectId: room.projectId,
+    roomId: room.id,
     roomTitle,
   };
 }
 
 watch([activeSessionId, sessions], () => {
   syncOpenSession();
+  if (path.value.roomKind === "channel") void reloadShell();
 }, { deep: true });
 
 watch(projects, () => {
@@ -494,9 +705,33 @@ function toggleRoster(): void {
             :key="room.id"
             type="button"
             class="messenger__row"
+            @click="openChannel(room)"
           >
             <span>{{ room.title }}</span>
           </button>
+          <button
+            v-if="canCreateChannel"
+            type="button"
+            class="messenger__row"
+            @click="channelForm = !channelForm"
+          >
+            <span>{{ t("messenger.newChannel") }}</span>
+          </button>
+          <form v-if="canCreateChannel && channelForm" class="messenger__form" @submit.prevent="createLocalChannel">
+            <input v-model="channelTitle" type="text" :placeholder="t('messenger.channelTitle')" />
+            <label v-for="agent in agents" :key="agent.id" class="messenger__check">
+              <input
+                type="checkbox"
+                :checked="channelPicked.includes(agent.id)"
+                @change="toggleChannelAgent(agent.id)"
+              />
+              <span>{{ agent.name }}</span>
+            </label>
+            <input v-model.number="channelCapTokens" type="number" min="0" :placeholder="t('messenger.capTokens')" />
+            <input v-model.number="channelCapMoney" type="number" min="0" step="0.01" :placeholder="t('messenger.capMoney')" />
+            <p v-if="channelError" class="messenger__empty">{{ channelError }}</p>
+            <button type="submit" class="messenger__row">{{ t("messenger.channelCreate") }}</button>
+          </form>
 
           <p class="messenger__label">{{ t("messenger.projects") }}</p>
           <button
@@ -538,7 +773,17 @@ function toggleRoster(): void {
         <RoomRoster
           :rows="rosterRows"
           :can-add-person="actorCanAddPerson(actor)"
+          :channel="path.roomKind === 'channel'"
+          :engage-ids="openChannelRoom?.engage?.map((item) => item.memberId) ?? []"
+          :engage="openChannelRoom?.engage ?? []"
+          :room-cap-tokens="openChannelRoom?.capTokens"
+          :room-cap-money="openChannelRoom?.capMoney"
+          :can-manage="actor.status === 'owner' || actor.status === 'admin'"
           @close="rosterOpen = false"
+          @add-person="addChannelPerson"
+          @toggle-engage="toggleEngage"
+          @set-role="setMemberRole"
+          @set-limit="setEngageLimit"
         />
       </div>
 
@@ -551,6 +796,7 @@ function toggleRoster(): void {
             :agent-id="preferAgentId"
             :chat-key="chatKey"
             :project-chrome="projectChrome"
+            :channel-gate="channelGate"
           />
         </div>
         <div v-if="projectPanels && roomTab === 'artifacts' && openProject" class="messenger__pane">
@@ -572,7 +818,17 @@ function toggleRoster(): void {
         <RoomRoster
           :rows="rosterRows"
           :can-add-person="actorCanAddPerson(actor)"
+          :channel="path.roomKind === 'channel'"
+          :engage-ids="openChannelRoom?.engage?.map((item) => item.memberId) ?? []"
+          :engage="openChannelRoom?.engage ?? []"
+          :room-cap-tokens="openChannelRoom?.capTokens"
+          :room-cap-money="openChannelRoom?.capMoney"
+          :can-manage="actor.status === 'owner' || actor.status === 'admin'"
           @close="rosterOpen = false"
+          @add-person="addChannelPerson"
+          @toggle-engage="toggleEngage"
+          @set-role="setMemberRole"
+          @set-limit="setEngageLimit"
         />
       </div>
     </div>
@@ -585,6 +841,7 @@ function toggleRoster(): void {
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
   width: 100%;
   background: var(--bg);
   color: var(--text);
@@ -664,6 +921,17 @@ function toggleRoster(): void {
 .messenger__body:not(.messenger__body--split) .messenger__list,
 .messenger__sheet {
   flex: 1 1 auto;
+  min-height: 0;
+}
+.messenger__sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.messenger__sheet :deep(.roster),
+.messenger__side :deep(.roster) {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .messenger__main,
 .messenger__chat,
@@ -683,11 +951,13 @@ function toggleRoster(): void {
   box-sizing: border-box;
 }
 .messenger__side {
+  display: flex;
+  flex-direction: column;
   width: 240px;
   flex: 0 0 240px;
   border-inline-start: 1px solid var(--border);
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 .messenger__chat :deep(.messenger-chat-host),
 .messenger__chat :deep(.chat-panel) {
@@ -739,5 +1009,16 @@ function toggleRoster(): void {
 }
 .messenger__row.is-on {
   background: var(--panel-2);
+}
+.messenger__form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+.messenger__check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 </style>

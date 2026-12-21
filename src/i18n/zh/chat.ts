@@ -61,6 +61,8 @@ export const chatMessages = {
   "chat.error.agentNotFound": "找不到该会话的智能体",
   "chat.error.noKey": "该智能体未设置密钥。请在「连接」中填写。",
   "chat.error.limitReached": "每日 {limit} 次调用上限已用完。计数器将于明天（UTC）重置。",
+  "chat.error.engageDenied": "这个模型不在频道名单里。",
+  "chat.error.roomCap": "频道上限已用完，代理已暂停。",
   "chat.newDialogTitle": "新对话",
   "chat.role.user": "用户",
   "chat.role.assistant": "助手",

@@ -27,6 +27,10 @@ export interface Room {
   sessionId?: string;
   /** Нет поля — старый чат: звать можно агента сессии. Пустой список — никого. */
   engage?: EngageEntry[];
+  /** Потолок комнаты. Нет поля или 0 — без отдельного потолка. */
+  capTokens?: number;
+  capMoney?: number;
+  capCalls?: number;
   createdAt: number;
   updatedAt: number;
 }

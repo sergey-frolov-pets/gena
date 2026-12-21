@@ -15,11 +15,13 @@ export interface ShellPath {
   /** Вид открытой комнаты. Нет комнаты — поля пустые. */
   roomKind: RoomKind | null;
   projectId: string | null;
+  roomId: string | null;
 }
 
 export interface ShellRoom {
   kind: RoomKind;
   projectId?: string | null;
+  roomId?: string | null;
 }
 
 export const HOME_PATH: ShellPath = {
@@ -29,6 +31,7 @@ export const HOME_PATH: ShellPath = {
   roomTitle: "",
   roomKind: null,
   projectId: null,
+  roomId: null,
 };
 
 export function openPlace(placeId: string): ShellPath {
@@ -39,6 +42,7 @@ export function openPlace(placeId: string): ShellPath {
     roomTitle: "",
     roomKind: null,
     projectId: null,
+    roomId: null,
   };
 }
 
@@ -56,6 +60,7 @@ export function openRoom(
     roomTitle,
     roomKind: room.kind,
     projectId,
+    roomId: room.roomId?.trim() || null,
   };
 }
 

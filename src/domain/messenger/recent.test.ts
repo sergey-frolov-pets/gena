@@ -36,6 +36,17 @@ describe("recentFeed", () => {
     expect(feed.places[0]?.title).toBe("Это устройство");
   });
 
+  it("сессия канала не стоит в недавних чатах второй строкой", () => {
+    const feed = recentFeed(
+      [{ id: "sess-channel", title: "Команда", updatedAt: 4 }],
+      [{ ...channel, id: "channel-2", pinned: false, placeId: LOCAL_PLACE_ID, sessionId: "sess-channel" }],
+      [],
+      "Это устройство",
+    );
+    expect(feed.recent.map((row) => row.id)).toEqual(["channel-2"]);
+    expect(feed.recent[0]?.kind).toBe("channel");
+  });
+
   it("комната чата не дублирует сессию", () => {
     const feed = recentFeed(
       [{ id: "s1", title: "Чат", updatedAt: 1 }],

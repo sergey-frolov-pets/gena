@@ -29,7 +29,14 @@ export interface Membership {
   role?: string;
   /** Участник может добавить свою модель или агента в общий перечень. */
   canAddOwnModel: boolean;
+  /** Имя человека, если его ещё нет в отдельном справочнике. */
+  name?: string;
 }
+
+/** Роль, с которой агент может продолжить ход сам, пока не упрётся в потолок. */
+export const ROLE_AUTONOMOUS = "autonomous";
+/** Роль работы с кодом. */
+export const ROLE_CODE = "code";
 
 const SCOPE_SEPARATOR = ":";
 

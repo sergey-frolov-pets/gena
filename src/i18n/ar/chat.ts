@@ -61,6 +61,8 @@ export const chatMessages = {
   "chat.error.agentNotFound": "لم يُعثر على وكيل الجلسة",
   "chat.error.noKey": "لا يوجد مفتاح لهذا الوكيل. أدخله في «الاتصالات».",
   "chat.error.limitReached": "تم استنفاد الحد اليومي {limit} استدعاء. يُعاد ضبط العدّاد غدًا (UTC).",
+  "chat.error.engageDenied": "هذا النموذج ليس في قائمة القناة.",
+  "chat.error.roomCap": "بلغ حد القناة. الوكيل متوقف.",
   "chat.newDialogTitle": "حوار جديد",
   "chat.role.user": "المستخدم",
   "chat.role.assistant": "المساعد",

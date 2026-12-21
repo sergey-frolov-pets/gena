@@ -61,6 +61,8 @@ export const chatMessages = {
   "chat.error.agentNotFound": "सत्र का एजेंट नहीं मिला",
   "chat.error.noKey": "इस एजेंट की कुंजी सेट नहीं है। इसे «कनेक्शन» में डालें।",
   "chat.error.limitReached": "प्रति दिन {limit} कॉल की सीमा पूरी हो गई। काउंटर कल (UTC) रीसेट होगा।",
+  "chat.error.engageDenied": "यह मॉडल चैनल की सूची में नहीं है।",
+  "chat.error.roomCap": "चैनल की सीमा पूरी हो गई। एजेंट रोक दिया गया।",
   "chat.newDialogTitle": "नया संवाद",
   "chat.role.user": "उपयोगकर्ता",
   "chat.role.assistant": "सहायक",

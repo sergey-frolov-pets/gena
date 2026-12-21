@@ -160,6 +160,30 @@ describe("MessengerShell", () => {
     expect(wrapper.get(".messenger__path").text()).toContain("Orchard");
   });
 
+  it("локальный канал открывается без вкладок проекта", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const create = wrapper.findAll(".messenger__row").find((row) => row.text().includes("New channel"));
+    await create!.trigger("click");
+    await wrapper.get(".messenger__form input[type='text']").setValue("Crew");
+    await wrapper.get(".messenger__check input").setValue(true);
+    await wrapper.get(".messenger__form").trigger("submit");
+    await expect.poll(() => wrapper.attributes("data-room")).toBe("channel");
+    expect(wrapper.get(".messenger__path").text()).toContain("Crew");
+    expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
+    expect(wrapper.findAll(".messenger__row").filter((row) => row.text().includes("Crew"))).toHaveLength(1);
+    await wrapper.get(".messenger__roster").trigger("click");
+    await wrapper.get(".roster__add input").setValue("Anna");
+    await wrapper.get(".roster__add").trigger("submit");
+    await expect.poll(() => wrapper.text()).toContain("Anna");
+  });
+
   it("состав показывает вас и модель места", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
