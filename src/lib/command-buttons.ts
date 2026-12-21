@@ -162,6 +162,66 @@ function phraseRules(): { pattern: RegExp; label: string; send: string | null }[
   return custom;
 }
 
+type InlineSlashRule = { pattern: RegExp; label: string; send: string };
+
+/** Slash-правила для поиска команды-подстроки внутри строки. */
+function slashInlineRules(): InlineSlashRule[] {
+  const out: InlineSlashRule[] = [];
+  for (const r of slashRules()) {
+    try {
+      const pattern = new RegExp(r.pattern.source.replace(/^\^/, ""), r.pattern.flags);
+      out.push({ pattern, label: r.label, send: r.send });
+    } catch {
+      /* не должно случиться: исходный паттерн уже валиден */
+    }
+  }
+  return out;
+}
+
+/** Разбить строку на сегменты: inline-code (`…`) защищён, остальное открыто. */
+function splitInlineSegments(line: string): { text: string; protected: boolean }[] {
+  const out: { text: string; protected: boolean }[] = [];
+  for (const part of line.split(/(`[^`]*`)/g)) {
+    if (!part) continue;
+    const isProtected = part.startsWith("`") && part.endsWith("`") && part.length > 1;
+    out.push({ text: part, protected: isProtected });
+  }
+  return out;
+}
+
+/**
+ * Найти slash-команду внутри строки (не с начала строки). Команда должна
+ * начинаться после не-буквы и не-слэша, чтобы «см. /approve 5» сработало,
+ * а «foo/approve» — нет. Возвращает кнопку или null. Кнопка добавляется
+ * без вырезания команды из текста.
+ */
+function matchInlineCommand(line: string): CommandButton | null {
+  for (const seg of splitInlineSegments(line)) {
+    if (seg.protected) continue;
+    for (const rule of slashInlineRules()) {
+      let m: RegExpExecArray | null;
+      const re = rule.pattern.global ? rule.pattern : new RegExp(rule.pattern.source, rule.pattern.flags + "g");
+      while ((m = re.exec(seg.text)) !== null) {
+        if (m.index === 0) continue; // совпадение с началом строки — случай matchLine
+        const before = seg.text[m.index - 1];
+        if (/[\w\/]/.test(before)) continue;
+        const raw0 = m[0];
+        const arg0 = m[1] ?? "";
+        // Концевая пунктуация не часть команды: «/approve 12345,» → «12345».
+        const trimTail = (s: string) => s.replace(/[.,;:!?]+$/, "");
+        const arg = trimTail(arg0);
+        const raw = trimTail(raw0);
+        return {
+          raw,
+          label: arg ? fillPlaceholder(rule.label, arg) : rule.label,
+          send: arg ? fillPlaceholder(rule.send, arg) : rule.send,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 /** Строка текста → кнопка, или null. */
 function matchLine(
   line: string,
@@ -208,11 +268,25 @@ export function parseCommandButtons(
   const consumed = new Set<number>();
 
   // Команды могут быть в любой строке сообщения, не только с краёв.
+  // Код-блоки (```) — многострочные: строки внутри блока не сканируются.
+  let inCodeBlock = false;
   for (let i = 0; i < lines.length && buttons.length < 6; i++) {
+    if (/^\s*```/.test(lines[i])) {
+      inCodeBlock = !inCodeBlock;
+      continue;
+    }
+    if (inCodeBlock) continue;
     const btn = matchLine(lines[i], rules);
-    if (!btn) continue;
-    buttons.push(btn);
-    consumed.add(i);
+    if (btn) {
+      buttons.push(btn);
+      consumed.add(i);
+      continue;
+    }
+    // Slash-команда в середине строки: кнопка, но строка остаётся в тексте.
+    if (buttons.length < 6) {
+      const inline = matchInlineCommand(lines[i]);
+      if (inline) buttons.push(inline);
+    }
   }
 
   if (buttons.length === 0) return { buttons: [], displayText: text };

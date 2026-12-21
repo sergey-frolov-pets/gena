@@ -67,6 +67,31 @@ describe("parseCommandButtons", () => {
     expect(r.buttons.map((b) => b.label)).toEqual(["Перезагрузить"]);
     expect(r.displayText).toBe("Содержимое ответа.");
   });
+
+  it("slash-команда в середине строки → кнопка, текст не меняется", () => {
+    const text = "Назови id: /approve 12345, и я подтвержу.";
+    const r = parseCommandButtons(text);
+    expect(r.buttons).toEqual([
+      { raw: "/approve 12345", label: "Подтвердить #12345", send: "/approve 12345" },
+    ]);
+    expect(r.displayText).toBe(text);
+  });
+
+  it("команда в inline-code не превращается в кнопку", () => {
+    const r = parseCommandButtons("Выполни `/approve 12345` в терминале.");
+    expect(r.buttons).toEqual([]);
+  });
+
+  it("команда в код-блоке не превращается в кнопку", () => {
+    const r = parseCommandButtons("Пример:\n```\n/approve 12345\n```\nГотово.");
+    expect(r.buttons).toEqual([]);
+    expect(r.displayText).toContain("/approve");
+  });
+
+  it("«foo/approve» в середине строки — не команда", () => {
+    const r = parseCommandButtons("Ссылка: https://x.y/foo/approve идёт мимо.");
+    expect(r.buttons).toEqual([]);
+  });
 });
 
 describe("пользовательские фразы и настройки", () => {
