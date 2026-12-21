@@ -16,6 +16,11 @@ function mountShell(slots?: { chat: string }): VueWrapper {
   return wrapper;
 }
 
+async function openPlaces(wrapper: VueWrapper): Promise<void> {
+  const fold = wrapper.get(".messenger__fold");
+  if (fold.attributes("aria-expanded") !== "true") await fold.trigger("click");
+}
+
 function agent(): Agent {
   return {
     id: "agent-1",
@@ -42,15 +47,43 @@ afterEach(async () => {
 });
 
 describe("MessengerShell", () => {
-  it("на старте показывает последние и места, без повторного дома", async () => {
+  it("на старте показывает последние и свёрнутые места, без повторного дома", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
     const wrapper = mountShell();
     await wrapper.vm.$nextTick();
     expect(wrapper.get(".messenger__path").text()).toBe("Recent");
     expect(wrapper.find(".messenger__back").exists()).toBe(false);
-    expect(wrapper.text()).toContain("This device");
+    expect(wrapper.get(".messenger__fold").text()).toContain("Places");
+    expect(wrapper.get(".messenger__fold").attributes("aria-expanded")).toBe("false");
+    expect(wrapper.text()).not.toContain("This device");
     expect(wrapper.text()).not.toContain("Home");
+    const labels = wrapper.findAll(".messenger__label").map((label) => label.text());
+    expect(labels.indexOf("Places")).toBe(-1);
+    await openPlaces(wrapper);
+    expect(wrapper.get(".messenger__fold").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.text()).toContain("This device");
+  });
+
+  it("свёрнутые места стоят выше недавних чатов", async () => {
+    sessions.value = [
+      {
+        id: "sess-recent",
+        agentId: "agent-1",
+        title: "Вклад",
+        createdAt: 1,
+        updatedAt: 2,
+        messageCount: 1,
+      },
+    ];
+    sessionsLoaded.value = true;
+    const wrapper = mountShell();
+    await wrapper.vm.$nextTick();
+    const text = wrapper.get(".messenger__list").text();
+    expect(text.indexOf("Places")).toBeGreaterThan(-1);
+    expect(text.indexOf("Places")).toBeLessThan(text.indexOf("Recent chats"));
+    expect(text.indexOf("Recent chats")).toBeLessThan(text.indexOf("Вклад"));
+    expect(wrapper.get(".messenger__fold").attributes("aria-expanded")).toBe("false");
   });
 
   it("после выбора места показывает крошку и стрелку назад", async () => {
@@ -58,6 +91,7 @@ describe("MessengerShell", () => {
     sessionsLoaded.value = true;
     const wrapper = mountShell();
     await wrapper.vm.$nextTick();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     expect(place).toBeTruthy();
     await place!.trigger("click");
@@ -73,6 +107,7 @@ describe("MessengerShell", () => {
     agents.value = [agent()];
     const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
@@ -96,6 +131,7 @@ describe("MessengerShell", () => {
     });
     const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
@@ -119,6 +155,7 @@ describe("MessengerShell", () => {
     agents.value = [agent()];
     const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
@@ -143,6 +180,7 @@ describe("MessengerShell", () => {
     agents.value = [agent()];
     const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
@@ -167,6 +205,7 @@ describe("MessengerShell", () => {
     agents.value = [agent()];
     const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
@@ -208,6 +247,7 @@ describe("MessengerShell", () => {
     });
     const wrapper = mountShell();
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
@@ -263,6 +303,7 @@ describe("MessengerShell", () => {
     agents.value = [{ ...agent(), protocol: "openai" }];
     const wrapper = mountShell();
     await flushPromises();
+    await openPlaces(wrapper);
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await wrapper.get(".messenger__roster").trigger("click");
