@@ -13,6 +13,7 @@ import { listAllMessages, listMemberships, listProjects, listRooms, listServers,
 import { clientFor } from "@/lib/server/gena-server";
 import type { ServerPeopleRoom, ServerPerson, ServerRoomEngage } from "@/lib/server/gena-server";
 import { isServerProject } from "@/lib/app/artifacts";
+import { colorOfProject } from "@/lib/project/project-color";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
 import { isAutonomousRole } from "@/domain/messenger/autonomous";
@@ -60,6 +61,8 @@ const chatInstance = ref(0);
 const roomTab = ref<RoomTab>("chat");
 const rosterOpen = ref(false);
 const placesOpen = ref(false);
+const settingsProjectId = ref<string | null>(null);
+const projectSettingsRequest = ref(0);
 const canManageProject = ref(true);
 const channelForm = ref(false);
 const channelTitle = ref("");
@@ -402,6 +405,24 @@ function sessionPlaceId(session: Session): string | null {
   const place = placeOfSession(session);
   if (place.kind === "local") return LOCAL_PLACE_ID;
   return place.placeId;
+}
+
+function projectOfId(projectId: string | null | undefined): Project | undefined {
+  if (!projectId) return undefined;
+  return projects.value.find((project) => project.id === projectId);
+}
+
+function rowProject(row: RecentRow): Project | undefined {
+  const fromRoom = projectOfId(row.room.projectId);
+  if (fromRoom) return fromRoom;
+  const session = sessions.value.find((item) => item.id === row.id);
+  return projectOfId(session?.projectId);
+}
+
+function editProject(project: Project): void {
+  openProjectRoom(project);
+  settingsProjectId.value = project.id;
+  projectSettingsRequest.value += 1;
 }
 
 function rowMeta(row: RecentRow): string {
@@ -1186,7 +1207,7 @@ async function onInviteAccepted(): Promise<void> {
                 v-for="place in feed.places"
                 :key="place.id"
                 type="button"
-                class="messenger__row"
+                class="messenger__row messenger__row--nested"
                 @click="choosePlace(place.id)"
               >
                 <span>{{ place.title }}</span>
@@ -1199,10 +1220,18 @@ async function onInviteAccepted(): Promise<void> {
                 v-for="row in feed.favorites"
                 :key="`fav:${row.kind}:${row.id}`"
                 type="button"
-                class="messenger__row"
+                class="messenger__row messenger__row--nested"
                 @click="chooseRow(row)"
               >
-                <span>{{ row.title || t("messenger.untitled") }}</span>
+                <span class="messenger__title">
+                  <span
+                    v-if="rowProject(row)"
+                    class="messenger__dot"
+                    :style="{ background: colorOfProject(rowProject(row)!) }"
+                    aria-hidden="true"
+                  />
+                  {{ row.title || t("messenger.untitled") }}
+                </span>
                 <small>{{ rowMeta(row) }}</small>
               </button>
             </template>
@@ -1215,10 +1244,18 @@ async function onInviteAccepted(): Promise<void> {
               v-for="row in feed.recent"
               :key="`recent:${row.kind}:${row.id}`"
               type="button"
-              class="messenger__row"
+              class="messenger__row messenger__row--nested"
               @click="chooseRow(row)"
             >
-              <span>{{ row.title || t("messenger.untitled") }}</span>
+              <span class="messenger__title">
+                <span
+                  v-if="rowProject(row)"
+                  class="messenger__dot"
+                  :style="{ background: colorOfProject(rowProject(row)!) }"
+                  aria-hidden="true"
+                />
+                {{ row.title || t("messenger.untitled") }}
+              </span>
               <small>{{ rowMeta(row) }}</small>
             </button>
           </template>
@@ -1226,7 +1263,7 @@ async function onInviteAccepted(): Promise<void> {
 
         <template v-else>
           <template v-if="path.level === 'place'">
-            <button v-if="!inviteOpen" type="button" class="messenger__row" @click="inviteOpen = true; issueOpen = false">
+            <button v-if="!inviteOpen" type="button" class="messenger__row messenger__row--nested" @click="inviteOpen = true; issueOpen = false">
               <span>{{ t("messenger.acceptInvite") }}</span>
             </button>
             <InviteAccept
@@ -1239,7 +1276,7 @@ async function onInviteAccepted(): Promise<void> {
             <button
               v-if="canIssue && !issueOpen"
               type="button"
-              class="messenger__row"
+              class="messenger__row messenger__row--nested"
               @click="issueOpen = true; inviteOpen = false"
             >
               <span>{{ t("messenger.issueInvite") }}</span>
@@ -1262,7 +1299,7 @@ async function onInviteAccepted(): Promise<void> {
               v-for="person in placePeopleContacts"
               :key="person.id"
               type="button"
-              class="messenger__row"
+              class="messenger__row messenger__row--nested"
               @click="openServerPerson(person.id, person.name)"
             >
               <span>{{ person.name }}</span>
@@ -1274,7 +1311,7 @@ async function onInviteAccepted(): Promise<void> {
             v-for="room in placeChannels"
             :key="room.id"
             type="button"
-            class="messenger__row"
+            class="messenger__row messenger__row--nested"
             @click="openChannel(room)"
           >
             <span>{{ room.title }}</span>
@@ -1283,7 +1320,7 @@ async function onInviteAccepted(): Promise<void> {
             v-for="room in serverChannels"
             :key="room.id"
             type="button"
-            class="messenger__row"
+            class="messenger__row messenger__row--nested"
             @click="openPeopleRoom(room)"
           >
             <span>{{ room.title }}</span>
@@ -1291,7 +1328,7 @@ async function onInviteAccepted(): Promise<void> {
           <button
             v-if="canCreateChannel"
             type="button"
-            class="messenger__row"
+            class="messenger__row messenger__row--nested"
             @click="roomForm = false; channelForm = !channelForm"
           >
             <span>{{ t("messenger.newChannel") }}</span>
@@ -1303,7 +1340,7 @@ async function onInviteAccepted(): Promise<void> {
               v-for="room in serverPeopleRooms"
               :key="room.id"
               type="button"
-              class="messenger__row"
+              class="messenger__row messenger__row--nested"
               @click="openPeopleRoom(room)"
             >
               <span>{{ room.title }}</span>
@@ -1311,7 +1348,7 @@ async function onInviteAccepted(): Promise<void> {
             <button
               v-if="canCreatePeopleRoom"
               type="button"
-              class="messenger__row"
+              class="messenger__row messenger__row--nested"
               @click="roomForm = true; channelForm = true"
             >
               <span>{{ t("messenger.newRoom") }}</span>
@@ -1345,26 +1382,51 @@ async function onInviteAccepted(): Promise<void> {
           </form>
 
           <p class="messenger__label">{{ t("messenger.projects") }}</p>
-          <button
-            v-for="project in placeProjects"
-            :key="project.id"
-            type="button"
-            class="messenger__row"
-            @click="openProjectRoom(project)"
-          >
-            <span>{{ project.name }}</span>
-          </button>
+          <div v-for="project in placeProjects" :key="project.id" class="messenger__project">
+            <button
+              type="button"
+              class="messenger__row messenger__row--nested"
+              @click="openProjectRoom(project)"
+            >
+              <span class="messenger__title">
+                <span
+                  class="messenger__dot"
+                  :style="{ background: colorOfProject(project) }"
+                  aria-hidden="true"
+                />
+                {{ project.name }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="messenger__project-edit"
+              :aria-label="t('project.editTitle')"
+              @click="editProject(project)"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 20h4l10-10-4-4L4 16v4z" />
+              </svg>
+            </button>
+          </div>
 
           <p class="messenger__label">{{ t("messenger.chats") }}</p>
           <button
             v-for="session in placeSessions"
             :key="session.id"
             type="button"
-            class="messenger__row"
+            class="messenger__row messenger__row--nested"
             :class="{ 'is-on': session.id === path.sessionId }"
             @click="chooseSession(session)"
           >
-            <span>{{ session.title || t("messenger.untitled") }}</span>
+            <span class="messenger__title">
+              <span
+                v-if="projectOfId(session.projectId)"
+                class="messenger__dot"
+                :style="{ background: colorOfProject(projectOfId(session.projectId)!) }"
+                aria-hidden="true"
+              />
+              {{ session.title || t("messenger.untitled") }}
+            </span>
           </button>
 
           <p class="messenger__label">{{ t("messenger.contacts") }}</p>
@@ -1372,7 +1434,7 @@ async function onInviteAccepted(): Promise<void> {
             v-for="agent in agents"
             :key="agent.id"
             type="button"
-            class="messenger__row"
+            class="messenger__row messenger__row--nested"
             @click="startChat(agent.id)"
           >
             <span>{{ agent.name }}</span>
@@ -1421,6 +1483,8 @@ async function onInviteAccepted(): Promise<void> {
             :room-model-ids="roomModelIds"
             :focus-message-id="focusMessageId"
             :focus-remote-id="focusRemoteId"
+            :project-settings-id="settingsProjectId"
+            :project-settings-request="projectSettingsRequest"
           />
         </div>
         <div v-if="projectPanels && roomTab === 'artifacts' && openProject" class="messenger__pane">
@@ -1642,6 +1706,37 @@ async function onInviteAccepted(): Promise<void> {
   text-align: start;
   border: 0;
   background: transparent;
+  padding: 8px;
+}
+.messenger__row--nested {
+  padding-inline-start: 20px;
+}
+.messenger__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.messenger__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.messenger__project {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.messenger__project .messenger__row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.messenger__project-edit {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
   padding: 8px;
 }
 .messenger__row small {

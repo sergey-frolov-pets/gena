@@ -1021,6 +1021,10 @@ const props = withDefaults(
     focusMessageId?: string | null;
     /** Серверный id сообщения, если локальный id ещё не известен. */
     focusRemoteId?: string | null;
+    /** Проект, чьи настройки оболочка просит открыть. */
+    projectSettingsId?: string | null;
+    /** Счётчик запросов настроек: одно и то же id можно открыть повторно. */
+    projectSettingsRequest?: number;
   }>(),
   {
     openSessionId: null,
@@ -1033,6 +1037,8 @@ const props = withDefaults(
     roomModelIds: null,
     focusMessageId: null,
     focusRemoteId: null,
+    projectSettingsId: null,
+    projectSettingsRequest: 0,
   },
 );
 
@@ -3889,6 +3895,17 @@ function editChatProject(): void {
   if (id) openProjectEditById(id);
   else openProjectCreate();
 }
+
+watch(
+  () => props.projectSettingsRequest,
+  async (request) => {
+    const id = props.projectSettingsId;
+    if (!request || !id) return;
+    await refreshHeaderProjects();
+    openProjectEditById(id);
+  },
+  { immediate: true },
+);
 
 /** Окно «к источнику» для серверного диалога без локальной копии. */
 const sourceOpen = ref(false);
