@@ -48,6 +48,7 @@ import type { Artifact, ArtifactBlobRecord } from "@/domain/artifact";
 import { membershipScopeKey, type Membership } from "@/domain/messenger/member";
 import type { Room } from "@/domain/messenger/room";
 import type { ManualSubscription } from "@/domain/messenger/subscription";
+import type { Invite } from "@/domain/messenger/invite";
 
 const DB_NAME = "gena";
 
@@ -95,6 +96,14 @@ export interface GenaDB extends DBSchema {
     value: Membership & { scopeKey: string };
     indexes: {
       "by-scope": string;
+    };
+  };
+  /** Приглашения. Запечатанный ключ в превью не отдаётся. */
+  invites: {
+    key: string;
+    value: Invite;
+    indexes: {
+      "by-place": string;
     };
   };
   /** Ручные остатки подписок и сроки VPS. Ключей провайдера здесь нет. */
@@ -535,4 +544,19 @@ export async function listSubscriptions(): Promise<ManualSubscription[]> {
 export async function deleteSubscription(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("subscriptions", id);
+}
+
+export async function putInvite(invite: Invite): Promise<void> {
+  const db = await getDb();
+  await db.put("invites", cloneForDb(invite));
+}
+
+export async function getInvite(id: string): Promise<Invite | undefined> {
+  const db = await getDb();
+  return db.get("invites", id);
+}
+
+export async function listInvitesByPlace(placeId: string): Promise<Invite[]> {
+  const db = await getDb();
+  return db.getAllFromIndex("invites", "by-place", placeId);
 }

@@ -40,6 +40,7 @@ describe("новая база", () => {
         "messages",
         "morph",
         "occurrences",
+        "invites",
         "memberships",
         "projects",
         "queue",
