@@ -17,6 +17,15 @@ export const SEARCH_SNIPPET_RADIUS = 40;
 /** Больше совпадений за один запрос не отдаём. */
 export const SEARCH_HIT_LIMIT = 50;
 
+/** Пауза перед серверным поиском, чтобы не слать запрос на каждую букву. */
+export const SEARCH_SERVER_DEBOUNCE_MS = 250;
+
+/** Сколько раз ждать появления найденного сообщения в ленте. */
+export const SEARCH_FOCUS_RETRY_LIMIT = 20;
+
+/** Пауза между попытками подсветить найденное сообщение. */
+export const SEARCH_FOCUS_RETRY_MS = 100;
+
 export interface SearchSession {
   id: string;
   title: string;
@@ -40,6 +49,11 @@ export interface SearchHit {
   room: RoomRef;
   snippet: string;
   updatedAt: number;
+  /** Сервер места, если совпадение пришло с сервера и локальной копии ещё нет. */
+  placeId?: string;
+  remoteSessionId?: string;
+  remoteMessageId?: string;
+  peopleRoomId?: string;
 }
 
 function normalize(text: string): string {

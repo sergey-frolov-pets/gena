@@ -4,6 +4,8 @@
  * Лента и композер остаются в ChatView.
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { hitFromServer, mergeSearchHits } from "@/application/server-search";
+import { openServerSession } from "@/lib/server/server-sessions";
 import ArtifactList from "@/components/ArtifactList.vue";
 import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
 import { projectScope } from "@/lib/project/project-scope";
@@ -20,7 +22,7 @@ import type { Room } from "@/domain/messenger/room";
 import { roomOfSession } from "@/domain/messenger/room";
 import type { Membership } from "@/domain/messenger/member";
 import { recentFeed, type RecentRow } from "@/domain/messenger/recent";
-import { searchLocal, type SearchHit } from "@/domain/messenger/search";
+import { SEARCH_SERVER_DEBOUNCE_MS, searchLocal, type SearchHit } from "@/domain/messenger/search";
 import { HOME_PATH, openPlace, openRoom, shellBack, type ShellPath } from "@/domain/messenger/nav";
 import { LOCAL_PLACE_ID, placeOfSession } from "@/domain/messenger/place";
 import { placeIdOfProject } from "@/domain/messenger/place";
@@ -44,6 +46,10 @@ const rooms = ref<Room[]>([]);
 const allMessages = ref<Message[]>([]);
 const memberships = ref<Membership[]>([]);
 const query = ref("");
+const remoteHits = ref<SearchHit[]>([]);
+const focusMessageId = ref<string | null>(null);
+const focusRemoteId = ref<string | null>(null);
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
 const startNew = ref(false);
 const preferAgentId = ref<string | null>(null);
 const chatInstance = ref(0);
@@ -156,6 +162,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   narrowQuery?.removeEventListener("change", syncNarrow);
+  if (searchTimer) clearTimeout(searchTimer);
 });
 
 watch(sessionsLoaded, (loaded) => {
@@ -166,7 +173,47 @@ const feed = computed(() =>
   recentFeed(sessions.value, rooms.value, servers.value, t("messenger.localPlace")),
 );
 
-const hits = computed(() => searchLocal(sessions.value, allMessages.value, query.value));
+function withRemote(hit: SearchHit): SearchHit {
+  const session = sessions.value.find((item) => item.id === hit.sessionId);
+  if (!session) return hit;
+  const message = hit.messageId ? allMessages.value.find((item) => item.id === hit.messageId) : undefined;
+  return {
+    ...hit,
+    placeId: session.serverRef,
+    remoteSessionId: session.serverId,
+    remoteMessageId: message?.remoteId,
+  };
+}
+
+const hits = computed(() =>
+  mergeSearchHits(searchLocal(sessions.value, allMessages.value, query.value).map(withRemote), remoteHits.value),
+);
+
+async function loadServerHits(needle: string): Promise<void> {
+  const found: SearchHit[] = [];
+  for (const server of servers.value) {
+    try {
+      const client = await clientFor(server);
+      const payload = await client.search(needle);
+      for (const hit of payload.hits) found.push(hitFromServer(server.id, hit, sessions.value));
+    } catch {
+      // Сервер без поиска не должен прятать локальные совпадения.
+    }
+  }
+  if (query.value.trim() !== needle) return;
+  remoteHits.value = found;
+}
+
+watch(query, (value) => {
+  remoteHits.value = [];
+  if (searchTimer) clearTimeout(searchTimer);
+  const needle = value.trim();
+  if (!needle) return;
+  void listAllMessages().then((rows) => {
+    if (query.value.trim() === needle) allMessages.value = rows;
+  });
+  searchTimer = setTimeout(() => void loadServerHits(needle), SEARCH_SERVER_DEBOUNCE_MS);
+});
 
 const placeTitle = computed(() => {
   const id = path.value.placeId;
@@ -330,6 +377,8 @@ async function loadMemberships(): Promise<void> {
 }
 
 function chooseSession(session: Session): void {
+  focusMessageId.value = null;
+  focusRemoteId.value = null;
   const placeId = sessionPlaceId(session) ?? LOCAL_PLACE_ID;
   const room = roomOfSession(session, storedRoom(session));
   const project = room.projectId
@@ -369,9 +418,48 @@ function chooseRow(row: RecentRow): void {
   if (session) chooseSession(session);
 }
 
-function chooseHit(hit: SearchHit): void {
-  const session = sessions.value.find((item) => item.id === hit.sessionId);
-  if (session) chooseSession(session);
+async function chooseHit(hit: SearchHit): Promise<void> {
+  if (hit.peopleRoomId && hit.placeId) {
+    path.value = openPlace(hit.placeId);
+    await reloadShell();
+    await loadPeopleRooms();
+    let room = peopleRooms.value.find((item) => item.id === hit.peopleRoomId);
+    if (!room) {
+      const server = servers.value.find((item) => item.id === hit.placeId);
+      if (!server) return;
+      try {
+        const client = await clientFor(server);
+        const payload = await client.getPeopleRoom(hit.peopleRoomId);
+        room = payload.room;
+      } catch {
+        return;
+      }
+    }
+    focusMessageId.value = null;
+    focusRemoteId.value = hit.remoteMessageId ?? null;
+    await openPeopleRoom(room);
+    focusRemoteId.value = hit.remoteMessageId ?? null;
+    return;
+  }
+  let session = sessions.value.find((item) => item.id === hit.sessionId);
+  if (!session && hit.remoteSessionId && hit.placeId) {
+    try {
+      session = await openServerSession(hit.placeId, hit.remoteSessionId, agents.value[0]?.id ?? "");
+      await loadSessions();
+    } catch {
+      return;
+    }
+  }
+  if (!session) return;
+  const localId =
+    hit.messageId && allMessages.value.some((item) => item.id === hit.messageId)
+      ? hit.messageId
+      : hit.remoteMessageId
+        ? allMessages.value.find((item) => item.sessionId === session.id && item.remoteId === hit.remoteMessageId)?.id ?? null
+        : null;
+  chooseSession(session);
+  focusMessageId.value = localId;
+  focusRemoteId.value = hit.remoteMessageId ?? null;
 }
 
 function openProjectRoom(project: Project): void {
@@ -965,6 +1053,8 @@ async function onInviteAccepted(): Promise<void> {
             :people-room="peopleRoom"
             :mention-people="mentionPeople"
             :room-model-ids="roomModelIds"
+            :focus-message-id="focusMessageId"
+            :focus-remote-id="focusRemoteId"
           />
         </div>
         <div v-if="projectPanels && roomTab === 'artifacts' && openProject" class="messenger__pane">

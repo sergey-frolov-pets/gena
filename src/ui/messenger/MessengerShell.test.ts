@@ -2,7 +2,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, putInvite, putProject } from "@/storage/db";
+import { closeDb, putInvite, putMessage, putProject, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import MessengerShell from "./MessengerShell.vue";
@@ -223,6 +223,38 @@ describe("MessengerShell", () => {
     await accept!.trigger("click");
     await expect.poll(() => wrapper.find(".invite").exists()).toBe(false);
     expect(wrapper.text()).toContain("Invited");
+  });
+
+  it("поиск открывает диалог с найденной фразой внутри места", async () => {
+    const session = {
+      id: "sess-search",
+      agentId: "agent-1",
+      title: "Вклад",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 1,
+    };
+    await putSession(session);
+    await putMessage({
+      id: "msg-search",
+      sessionId: session.id,
+      role: "user",
+      content: "срок вклада заканчивается в марте",
+      createdAt: 2,
+    });
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    await wrapper.get("input[type=search]").setValue("вклада");
+    await flushPromises();
+    const hit = wrapper.findAll(".messenger__row").find((row) => row.text().includes("вклада"));
+    expect(hit).toBeTruthy();
+    await hit!.trigger("click");
+    await flushPromises();
+    expect(wrapper.get(".messenger__path").text()).toContain("This device");
+    expect(wrapper.get(".messenger__path").text()).toContain("Вклад");
   });
 
   it("состав показывает вас и модель места", async () => {
