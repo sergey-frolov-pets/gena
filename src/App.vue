@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ConnectionsView from "./views/ConnectionsView.vue";
 import ChatView from "./views/ChatView.vue";
+import MessengerShell from "./ui/messenger/MessengerShell.vue";
 import SessionsView from "./views/SessionsView.vue";
 import AboutView from "./views/AboutView.vue";
 import TokensView from "./views/TokensView.vue";
@@ -345,11 +346,19 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <ConnectionsView v-if="tab === 'connections'" />
-      <ChatView
-        v-else-if="tab === 'chat'"
-        @open-tokens="openTab('tokens')"
-        @open-about="openTab('about')"
-      />
+      <MessengerShell v-else-if="tab === 'chat'">
+        <template #chat="{ sessionId, startNew, agentId, chatKey }">
+          <div :key="chatKey" class="messenger-chat-host">
+            <ChatView
+              :open-session-id="sessionId"
+              :start-new="startNew"
+              :prefer-agent-id="agentId"
+              @open-tokens="openTab('tokens')"
+              @open-about="openTab('about')"
+            />
+          </div>
+        </template>
+      </MessengerShell>
       <SessionsView v-else-if="tab === 'sessions'" />
       <BalancesView v-else-if="tab === 'balances'" />
       <TokensView v-else-if="tab === 'tokens'" />
@@ -754,7 +763,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.content--flush :deep(.chat-panel) {
+.content--flush :deep(.chat-panel),
+.content--flush :deep(.messenger) {
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
@@ -773,9 +783,21 @@ onBeforeUnmount(() => {
     align-self: stretch;
   }
 
-  .content--flush :deep(.chat-panel) {
-    width: min(100%, var(--chat-width, 960px));
-    border-inline: 1px solid var(--border);
+  .content--flush :deep(.messenger) {
+    width: 100%;
+  }
+
+  .content--flush :deep(.messenger .chat-panel) {
+    width: 100%;
+    border-inline: 0;
+  }
+
+  .content--flush :deep(.messenger-chat-host) {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
   }
 }
 

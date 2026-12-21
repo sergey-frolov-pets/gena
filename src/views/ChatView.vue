@@ -985,6 +985,16 @@ let composerWidth = 0;
 /** Переход в справочник из панели защищённого режима. */
 const emit = defineEmits<{ (e: "open-tokens"): void; (e: "open-about"): void }>();
 
+/** Оболочка открывает конкретный диалог или новый чат. Без пропа чат ведёт себя как раньше. */
+const props = withDefaults(
+  defineProps<{
+    openSessionId?: string | null;
+    startNew?: boolean;
+    preferAgentId?: string | null;
+  }>(),
+  { openSessionId: null, startNew: false, preferAgentId: null },
+);
+
 const composerGeom = useComposer({
   buttonsKey: () =>
     composerButtonsSignature({
@@ -2886,6 +2896,11 @@ function scheduleLinkRetry(sessionId: string): void {
 watch(agentId, async (id) => {
   if (!id) return;
   rememberAgent(id);
+  if (props.startNew) return;
+  if (props.openSessionId) {
+    if (activeSessionId.value !== props.openSessionId) await openSession(props.openSessionId);
+    return;
+  }
   if (activeSession.value?.agentId === id) return;
   if (!sessionsLoaded.value) return;
   await openLastSession(id);
@@ -2893,6 +2908,7 @@ watch(agentId, async (id) => {
 
 // Диалоги прочитались позже, чем выбрался агент — иначе лента остаётся пустой.
 watch(sessionsLoaded, (loaded) => {
+  if (props.startNew || props.openSessionId) return;
   if (
     !shouldOpenLastSession({
       agentId: agentId.value,
@@ -2904,6 +2920,24 @@ watch(sessionsLoaded, (loaded) => {
   }
   void openLastSession(agentId.value);
 });
+
+let shellOpened = false;
+watch(
+  () => [props.openSessionId, props.startNew, props.preferAgentId, sessionsLoaded.value] as const,
+  ([sessionId, startNew, preferAgentId, loaded]) => {
+    if (!loaded || shellOpened) return;
+    if (!sessionId && !startNew) return;
+    shellOpened = true;
+    if (preferAgentId && agents.value.some((agent) => agent.id === preferAgentId)) {
+      agentId.value = preferAgentId;
+    }
+    if (sessionId) {
+      void openSession(sessionId);
+      return;
+    }
+    if (startNew) newSession();
+  },
+);
 
 // Открытый диалог попадает в полоску вкладок над чатом.
 // Смена диалога — читаем с конца, даже если в прошлом листали вверх.

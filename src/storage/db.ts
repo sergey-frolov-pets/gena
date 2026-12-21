@@ -492,6 +492,12 @@ export async function listRoomsByPlace(placeId: string): Promise<Room[]> {
   return db.getAllFromIndex("rooms", "by-place", placeId);
 }
 
+export async function listRooms(): Promise<Room[]> {
+  const db = await getDb();
+  const all = await db.getAllFromIndex("rooms", "by-updated");
+  return all.reverse();
+}
+
 export async function deleteRoom(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("rooms", id);

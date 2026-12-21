@@ -10,6 +10,8 @@
  */
 :root {
   --bg: #0f1115;
+  --place-local: #121820;
+  --place-server: #18141c;
   --panel: #171a21;
   --panel-2: #1f232c;
   --border: #2a2f3a;
@@ -54,6 +56,8 @@
 
 [data-theme="light"] {
   --bg: #ffffff;
+  --place-local: #f3f6fa;
+  --place-server: #f6f3f8;
   --panel: #f6f8fa;
   --panel-2: #eef1f4;
   --border: #d0d7de;
