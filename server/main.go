@@ -62,6 +62,7 @@ func main() {
 	noAuth := flag.Bool("no-auth", false, "работать без токена (только для локальной отладки)")
 	vapidFile := flag.String("vapid-file", envOr("GENA_VAPID_FILE", ""), "файл ключей VAPID (JSON, 0640); без него push выключен")
 	genVapid := flag.Bool("gen-vapid", false, "сгенерировать пару ключей VAPID (JSON в stdout) и выйти")
+	workspace := flag.String("workspace", envOr("GENA_WORKSPACE", ""), "каталог workspace агента на этой машине")
 	flag.Parse()
 
 	if *genVapid {
@@ -140,6 +141,7 @@ func main() {
 		accessUntil: until,
 		accessText:  untilText,
 		token:       tok,
+		workspace:   strings.TrimSpace(*workspace),
 	}
 
 	mux := http.NewServeMux()
@@ -299,7 +301,7 @@ func withCORS(next http.Handler, origins string) http.Handler {
 		if origin != "" && (any || allowed[origin]) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			// X-Gena-Device браузер отправляет в каждом запросе к API;
 			// без него в списке preflight падал, и запросы вообще не доходили (Failed to fetch).
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Gena-Device")

@@ -37,6 +37,7 @@ import InviteAccept from "./InviteAccept.vue";
 import InviteIssue from "./InviteIssue.vue";
 import GitArtifact from "./GitArtifact.vue";
 import RoomFiles from "./RoomFiles.vue";
+import AgentWorkspace from "./AgentWorkspace.vue";
 import RoomRoster from "./RoomRoster.vue";
 
 const { t } = useLocale();
@@ -59,6 +60,7 @@ const startNew = ref(false);
 const preferAgentId = ref<string | null>(null);
 const chatInstance = ref(0);
 const roomTab = ref<RoomTab>("chat");
+const workspaceServerId = ref("");
 const rosterOpen = ref(false);
 const placesOpen = ref(false);
 const settingsProjectId = ref<string | null>(null);
@@ -209,6 +211,23 @@ function syncNarrow(): void {
   narrow.value = narrowQuery?.matches ?? false;
 }
 
+async function refreshWorkspaceServer(): Promise<void> {
+  const placeId = path.value.placeId;
+  const candidates = servers.value.filter((server) => !placeId || placeId === LOCAL_PLACE_ID || server.id === placeId);
+  for (const server of candidates) {
+    try {
+      const info = await (await clientFor(server)).status();
+      if (info.workspace) {
+        workspaceServerId.value = server.id;
+        return;
+      }
+    } catch {
+      // Сервер без workspace или без связи пропускаем.
+    }
+  }
+  workspaceServerId.value = "";
+}
+
 async function reloadShell(): Promise<void> {
   const [nextServers, nextProjects, nextRooms, nextMessages] = await Promise.all([
     listServers(),
@@ -217,6 +236,7 @@ async function reloadShell(): Promise<void> {
     listAllMessages(),
   ]);
   servers.value = nextServers;
+  void refreshWorkspaceServer();
   projects.value = nextProjects;
   rooms.value = nextRooms;
   allMessages.value = nextMessages;
@@ -228,13 +248,20 @@ onMounted(() => {
     syncNarrow();
     narrowQuery.addEventListener("change", syncNarrow);
   }
-  void reloadShell();
+  void reloadShell().then(() => refreshWorkspaceServer());
 });
 
 onUnmounted(() => {
   narrowQuery?.removeEventListener("change", syncNarrow);
   if (searchTimer) clearTimeout(searchTimer);
 });
+
+watch(
+  () => path.value.placeId,
+  () => {
+    void refreshWorkspaceServer();
+  },
+);
 
 watch(sessionsLoaded, (loaded) => {
   if (loaded) void reloadShell();
@@ -347,7 +374,10 @@ const canCreateChannel = computed(() => {
 });
 
 const projectPanels = computed(() => showsProjectPanels(path.value.roomKind));
-const roomTabs = computed(() => tabsForRoom(path.value.roomKind));
+const agentWorkspace = computed(
+  () => Boolean(workspaceServerId.value) && !peopleRoom.value && (path.value.roomKind === "chat" || path.value.roomKind === "quick"),
+);
+const roomTabs = computed(() => tabsForRoom(path.value.roomKind, agentWorkspace.value));
 const openProject = computed(() => {
   const id = path.value.projectId;
   if (!id) return null;
@@ -398,7 +428,7 @@ const showList = computed(() => {
   return !narrow.value || path.value.level !== "room";
 });
 const showRoom = computed(() => path.value.level === "room" && !rosterSheet.value);
-const showChat = computed(() => showRoom.value && (!projectPanels.value || roomTab.value === "chat"));
+const showChat = computed(() => showRoom.value && (roomTabs.value.length === 1 || roomTab.value === "chat"));
 const showRoster = computed(() => rosterOpen.value && path.value.level !== "home");
 
 function sessionPlaceId(session: Session): string | null {
@@ -1153,7 +1183,7 @@ async function onInviteAccepted(): Promise<void> {
     </header>
 
     <div
-      v-if="showRoom && projectPanels && roomTabs.length > 1"
+      v-if="showRoom && roomTabs.length > 1"
       class="messenger__tabs"
       role="tablist"
     >
@@ -1505,6 +1535,9 @@ async function onInviteAccepted(): Promise<void> {
         </div>
         <div v-else-if="projectPanels && roomTab === 'files' && openProject" class="messenger__pane">
           <RoomFiles :project="openProject" :can-write="canManageProject" />
+        </div>
+        <div v-else-if="agentWorkspace && roomTab === 'files'" class="messenger__pane">
+          <AgentWorkspace :server-id="workspaceServerId" />
         </div>
       </div>
       <div v-else-if="!narrow && !rosterSheet" class="messenger__hint">

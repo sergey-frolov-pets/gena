@@ -70,6 +70,7 @@ scp gena-server root@server:/opt/gena-server/gena-server
 | `-cors` | `GENA_CORS` | `*` | разрешённые Origin через запятую |
 | `-name` | `GENA_NAME` | `Gena server` | имя в интерфейсе |
 | `-no-auth` | — | выкл. | без токена, только для локальной отладки |
+| `-workspace` | `GENA_WORKSPACE` | пусто | каталог workspace агента на этой машине; пусто — файлы выключены |
 
 ## Коды доступа и права
 

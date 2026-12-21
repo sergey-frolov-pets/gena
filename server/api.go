@@ -33,6 +33,8 @@ type API struct {
 	push *PushStore
 	// pusher — отправка уведомлений через VAPID. Ключей нет — push выключен.
 	pusher *Pusher
+	// workspace — каталог агента на этой машине. Пусто — файлы workspace выключены.
+	workspace string
 }
 
 func (a *API) routes(mux *http.ServeMux) {
@@ -53,6 +55,7 @@ func (a *API) routes(mux *http.ServeMux) {
 	a.projectRoutes(mux)
 	a.artifactRoutes(mux)
 	a.projectGitRoutes(mux)
+	a.workspaceRoutes(mux)
 	a.searchRoutes(mux)
 	a.accessRoutes(mux)
 	a.peopleRoutes(mux)
@@ -265,6 +268,8 @@ func (a *API) serverInfo(w http.ResponseWriter, r *http.Request) {
 		"scopeAll":        p.SeesAllProjects(),
 		// Код «только ПД»: клиент показывает не «гость», а «ключ модели ПД».
 		"piiOnly": p.Scope == scopePII,
+		// Владелец видит файлы workspace, только если каталог задан на сервере.
+		"workspace": p.IsOwner() && strings.TrimSpace(a.workspace) != "",
 	}
 	// Область ограниченного гостя: клиент прячет управление чужими проектами.
 	if !p.SeesAllProjects() {
