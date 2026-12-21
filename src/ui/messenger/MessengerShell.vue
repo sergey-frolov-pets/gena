@@ -59,6 +59,7 @@ const preferAgentId = ref<string | null>(null);
 const chatInstance = ref(0);
 const roomTab = ref<RoomTab>("chat");
 const rosterOpen = ref(false);
+const placesOpen = ref(false);
 const canManageProject = ref(true);
 const channelForm = ref(false);
 const channelTitle = ref("");
@@ -1171,6 +1172,27 @@ async function onInviteAccepted(): Promise<void> {
           </template>
 
           <template v-else>
+            <button
+              type="button"
+              class="messenger__fold"
+              :aria-expanded="placesOpen"
+              @click="placesOpen = !placesOpen"
+            >
+              <span>{{ t("messenger.places") }}</span>
+              <span class="messenger__fold-mark" aria-hidden="true">{{ placesOpen ? "▾" : "▸" }}</span>
+            </button>
+            <template v-if="placesOpen">
+              <button
+                v-for="place in feed.places"
+                :key="place.id"
+                type="button"
+                class="messenger__row"
+                @click="choosePlace(place.id)"
+              >
+                <span>{{ place.title }}</span>
+              </button>
+            </template>
+
             <template v-if="feed.favorites.length > 0">
               <p class="messenger__label">{{ t("messenger.favorites") }}</p>
               <button
@@ -1198,17 +1220,6 @@ async function onInviteAccepted(): Promise<void> {
             >
               <span>{{ row.title || t("messenger.untitled") }}</span>
               <small>{{ rowMeta(row) }}</small>
-            </button>
-
-            <p class="messenger__label">{{ t("messenger.places") }}</p>
-            <button
-              v-for="place in feed.places"
-              :key="place.id"
-              type="button"
-              class="messenger__row"
-              @click="choosePlace(place.id)"
-            >
-              <span>{{ place.title }}</span>
             </button>
           </template>
         </template>
@@ -1638,6 +1649,22 @@ async function onInviteAccepted(): Promise<void> {
 }
 .messenger__row.is-on {
   background: var(--panel-2);
+}
+.messenger__fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  padding: 8px;
+  color: var(--text);
+  font: inherit;
+}
+.messenger__fold-mark {
+  color: var(--muted);
 }
 .messenger__form {
   display: flex;
