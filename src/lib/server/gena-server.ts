@@ -230,6 +230,17 @@ export interface ServerArtifactList {
   limits: ServerArtifactLimits;
 }
 
+export interface ServerSearchHit {
+  kind: "session" | "room";
+  sessionId?: string;
+  roomId?: string;
+  messageId?: string;
+  projectId?: string;
+  title: string;
+  snippet: string;
+  updatedAt: number;
+}
+
 export interface ServerMessage {
   id: string;
   sessionId?: string;
@@ -393,6 +404,11 @@ export class GenaServerClient {
 
   list(): Promise<ServerSession[]> {
     return request<ServerSession[]>(this.url, this.token, "/api/sessions");
+  }
+
+  search(query: string): Promise<{ hits: ServerSearchHit[] }> {
+    const params = new URLSearchParams({ q: query });
+    return request<{ hits: ServerSearchHit[] }>(this.url, this.token, "/api/search?" + params.toString());
   }
 
   create(title: string, agentId = ""): Promise<ServerSession> {

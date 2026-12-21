@@ -40,6 +40,7 @@ import {
 } from "@/lib/app/store";
 import { newId } from "@/shared/id";
 import { shouldOpenLastSession } from "@/domain/session-open";
+import { SEARCH_FOCUS_RETRY_LIMIT, SEARCH_FOCUS_RETRY_MS } from "@/domain/messenger/search";
 import { draftProjectId } from "@/domain/draft-session";
 import { collectTags } from "@/lib/session/session-tags";
 import { composerButtonsSignature } from "@/domain/composerLayout";
@@ -1016,6 +1017,10 @@ const props = withDefaults(
     mentionPeople?: { id: string; name: string }[];
     /** Модели комнаты людей. null — фильтр комнаты людей не действует. */
     roomModelIds?: string[] | null;
+    /** Сообщение, к которому поиск просит прокрутить ленту. */
+    focusMessageId?: string | null;
+    /** Серверный id сообщения, если локальный id ещё не известен. */
+    focusRemoteId?: string | null;
   }>(),
   {
     openSessionId: null,
@@ -1026,6 +1031,8 @@ const props = withDefaults(
     peopleRoom: null,
     mentionPeople: () => [],
     roomModelIds: null,
+    focusMessageId: null,
+    focusRemoteId: null,
   },
 );
 
@@ -3126,12 +3133,19 @@ watch(
       agentId.value = preferAgentId;
     }
     if (sessionId) {
-      void openSession(sessionId);
+      void openSession(sessionId).then(() => focusFoundMessage());
       return;
     }
     if (startNew) newSession();
   },
   { immediate: true },
+);
+
+watch(
+  () => [props.focusMessageId, props.focusRemoteId] as const,
+  () => {
+    void focusFoundMessage();
+  },
 );
 
 // Открытый диалог попадает в полоску вкладок над чатом.
@@ -3953,6 +3967,23 @@ async function openArtifactSource(target: ArtifactSource): Promise<void> {
     return;
   }
   showNotice(t("artifact.sourceMissing"));
+}
+
+/** Найти локальное сообщение поиска и подсветить его, когда лента уже на экране. */
+async function focusFoundMessage(): Promise<void> {
+  if (!props.focusMessageId && !props.focusRemoteId) return;
+  for (let attempt = 0; attempt < SEARCH_FOCUS_RETRY_LIMIT; attempt++) {
+    const localId =
+      props.focusMessageId ||
+      messages.value.find((item) => item.remoteId === props.focusRemoteId)?.id ||
+      "";
+    if (localId) {
+      await highlightMessage(localId);
+      const selector = "[data-message-id=" + JSON.stringify(localId) + "]";
+      if (document.querySelector(selector)) return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_FOCUS_RETRY_MS));
+  }
 }
 
 /** Скролл к сообщению и короткая подсветка — для «к источнику» и поиска. */
