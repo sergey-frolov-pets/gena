@@ -29,6 +29,8 @@ import {
   updateArtifactMeta,
   isServerProject,
 } from "@/lib/app/artifacts";
+import { getServer } from "@/storage/db";
+import { clientFor } from "@/lib/server/gena-server";
 import { artifactKind, formatBytes, type Artifact, type ArtifactKind, type ArtifactLimits, type ArtifactSource, type ArtifactStats } from "@/domain/artifact";
 import type { Project } from "@/storage/types";
 
@@ -310,15 +312,31 @@ onBeforeUnmount(() => {
 });
 
 /**
+ * Текст для просмотрщика. У серверного проекта сначала берём файл из git,
+ * а если его там ещё нет — сохранённый артефакт. Иначе markdown не открывается:
+ * список показывает артефакты, а git-файл с тем же именем может отсутствовать.
+ */
+async function readOpenBlob(item: Artifact): Promise<Blob> {
+  if (isServerProject(props.project) && props.project.serverId && props.project.remoteId) {
+    try {
+      const server = await getServer(props.project.serverId);
+      if (server) {
+        const file = await (await clientFor(server)).getProjectGitFile(props.project.remoteId, item.name);
+        return new Blob([file.content], { type: item.mime || "text/plain" });
+      }
+    } catch {
+      // Файла в git нет или сервер git не ответил — открываем сам артефакт.
+    }
+  }
+  return readArtifact(props.project, item);
+}
+
+/**
  * Открыть артефакт: текст — в общий просмотрщик (рендер markdown, таблица,
  * «Исходник», «На весь экран»), картинка — в лайтбокс, остальное — скачиваем.
  * Поведение то же, что у вложений в ленте чата.
  */
 async function openArtifact(item: Artifact): Promise<void> {
-  if (isServerProject(props.project)) {
-    emit("open-git", item.name);
-    return;
-  }
   const kind = viewerKindOf(item.name, item.mime);
   if (!kind) {
     if (artifactKind(item.kind, item.mime, item.name) === "image") {
@@ -335,7 +353,7 @@ async function openArtifact(item: Artifact): Promise<void> {
   docError.value = "";
   notice.value = "";
   try {
-    const blob = await readArtifact(props.project, item);
+    const blob = await readOpenBlob(item);
     const text = await blob.text();
     if (request !== docRequest) return;
     docViewer.value = { item, kind, text, blob };
@@ -353,7 +371,7 @@ async function openArtifact(item: Artifact): Promise<void> {
 async function openLightbox(item: Artifact): Promise<void> {
   busyId.value = item.id;
   try {
-    const blob = await readArtifact(props.project, item);
+    const blob = await readOpenBlob(item);
     closeLightbox();
     lightboxId.value = item.id;
     lightbox.value = URL.createObjectURL(blob);
