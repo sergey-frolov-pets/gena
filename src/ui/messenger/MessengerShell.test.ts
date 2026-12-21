@@ -1,14 +1,50 @@
 // @vitest-environment jsdom
-import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
-import { sessions, sessionsLoaded } from "@/lib/app/store";
+import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
+import { afterEach, describe, expect, it } from "vitest";
+import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
+import { closeDb, putProject } from "@/storage/db";
+import type { Agent } from "@/storage/types";
 import MessengerShell from "./MessengerShell.vue";
+
+const DB_NAME = "gena";
+const mounted: VueWrapper[] = [];
+
+function mountShell(slots?: { chat: string }): VueWrapper {
+  const wrapper = mount(MessengerShell, slots ? { slots } : undefined);
+  mounted.push(wrapper);
+  return wrapper;
+}
+
+function agent(): Agent {
+  return {
+    id: "agent-1",
+    name: "Helper",
+    address: "http://127.0.0.1:9",
+    sealedKey: "",
+    settings: { contextSize: 8, callLimit: 0, llmModel: "" },
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
+afterEach(async () => {
+  while (mounted.length > 0) mounted.pop()?.unmount();
+  sessions.value = [];
+  agents.value = [];
+  sessionsLoaded.value = false;
+  setActiveProject(null);
+  await closeDb();
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase(DB_NAME);
+    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+  });
+});
 
 describe("MessengerShell", () => {
   it("на старте показывает последние и места, без повторного дома", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
-    const wrapper = mount(MessengerShell);
+    const wrapper = mountShell();
     await wrapper.vm.$nextTick();
     expect(wrapper.get(".messenger__path").text()).toBe("Recent");
     expect(wrapper.find(".messenger__back").exists()).toBe(false);
@@ -19,7 +55,7 @@ describe("MessengerShell", () => {
   it("после выбора места показывает крошку и стрелку назад", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
-    const wrapper = mount(MessengerShell);
+    const wrapper = mountShell();
     await wrapper.vm.$nextTick();
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     expect(place).toBeTruthy();
@@ -28,5 +64,113 @@ describe("MessengerShell", () => {
     expect(wrapper.find(".messenger__back").exists()).toBe(true);
     await wrapper.get(".messenger__back").trigger("click");
     expect(wrapper.get(".messenger__path").text()).toBe("Recent");
+  });
+
+  it("быстрый вопрос не показывает вкладки проекта", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
+    expect(contact).toBeTruthy();
+    await contact!.trigger("click");
+    expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
+    expect(wrapper.get(".messenger").attributes("data-room")).toBe("quick");
+    expect(wrapper.text()).toContain("feed");
+  });
+
+  it("проект открывает вкладки чата, артефактов и файлов", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    await putProject({
+      id: "proj-1",
+      name: "Сад",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: [],
+    });
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const project = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Сад"));
+    expect(project).toBeTruthy();
+    await project!.trigger("click");
+    await flushPromises();
+    const tabs = wrapper.get(".messenger__tabs").text();
+    expect(tabs).toContain("Chat");
+    expect(tabs).toContain("Artifacts");
+    expect(tabs).toContain("Files");
+    const files = wrapper.findAll(".messenger__tab").find((tab) => tab.text() === "Files");
+    await files!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("This project has no files yet.");
+  });
+
+  it("после возврата в место показывает проект, созданный в базе", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
+    await contact!.trigger("click");
+    expect(wrapper.text()).not.toContain("Garden");
+    await putProject({
+      id: "proj-garden",
+      name: "Garden",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: [],
+    });
+    await wrapper.get(".messenger__back").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Garden");
+  });
+
+  it("черновик, которому назначили проект, показывает вкладки проекта", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
+    await contact!.trigger("click");
+    expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
+    await putProject({
+      id: "proj-draft",
+      name: "Orchard",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: [],
+    });
+    setActiveProject("proj-draft");
+    await expect.poll(() => wrapper.find(".messenger__tabs").exists()).toBe(true);
+    expect(wrapper.get(".messenger__tabs").text()).toContain("Artifacts");
+    expect(wrapper.get(".messenger__path").text()).toContain("Orchard");
+  });
+
+  it("состав показывает вас и модель места", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [{ ...agent(), protocol: "openai" }];
+    const wrapper = mountShell();
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await wrapper.get(".messenger__roster").trigger("click");
+    expect(wrapper.text()).toContain("You");
+    expect(wrapper.text()).toContain("Owner");
+    expect(wrapper.text()).toContain("Helper");
   });
 });

@@ -4,17 +4,26 @@
  * Лента и композер остаются в ChatView.
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { activeSessionId, agents, clearMessages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
-import { listAllMessages, listProjects, listRooms, listServers } from "@/storage/db";
+import ArtifactList from "@/components/ArtifactList.vue";
+import { activeProjectId, activeSessionId, agents, clearMessages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
+import { projectScope } from "@/lib/project/project-scope";
+import { listAllMessages, listMemberships, listProjects, listRooms, listServers } from "@/storage/db";
 import type { Message, Project, Session } from "@/storage/types";
 import type { GenaServer } from "@/domain/session";
 import type { Room } from "@/domain/messenger/room";
+import { roomOfSession } from "@/domain/messenger/room";
+import type { Membership } from "@/domain/messenger/member";
 import { recentFeed, type RecentRow } from "@/domain/messenger/recent";
 import { searchLocal, type SearchHit } from "@/domain/messenger/search";
 import { HOME_PATH, openPlace, openRoom, shellBack, type ShellPath } from "@/domain/messenger/nav";
 import { LOCAL_PLACE_ID, placeOfSession } from "@/domain/messenger/place";
 import { placeIdOfProject } from "@/domain/messenger/place";
+import { showsProjectPanels, tabsForRoom, type RoomTab } from "@/domain/messenger/room-shell";
+import { buildRoster, deviceActor, actorCanAddPerson } from "@/domain/messenger/roster";
+import type { ArtifactSource } from "@/domain/artifact";
 import { useLocale } from "@/i18n";
+import RoomFiles from "./RoomFiles.vue";
+import RoomRoster from "./RoomRoster.vue";
 
 const { t } = useLocale();
 
@@ -26,10 +35,14 @@ const servers = ref<GenaServer[]>([]);
 const projects = ref<Project[]>([]);
 const rooms = ref<Room[]>([]);
 const allMessages = ref<Message[]>([]);
+const memberships = ref<Membership[]>([]);
 const query = ref("");
 const startNew = ref(false);
 const preferAgentId = ref<string | null>(null);
 const chatInstance = ref(0);
+const roomTab = ref<RoomTab>("chat");
+const rosterOpen = ref(false);
+const canManageProject = ref(true);
 
 let narrowQuery: MediaQueryList | null = null;
 
@@ -110,8 +123,38 @@ const placeChannels = computed(() => {
   return rooms.value.filter((room) => room.kind === "channel" && room.placeId === placeId);
 });
 
-const showList = computed(() => !narrow.value || path.value.level !== "room");
-const showChat = computed(() => path.value.level === "room");
+const projectPanels = computed(() => showsProjectPanels(path.value.roomKind));
+const roomTabs = computed(() => tabsForRoom(path.value.roomKind));
+const openProject = computed(() => {
+  const id = path.value.projectId;
+  if (!id) return null;
+  return projects.value.find((project) => project.id === id) ?? null;
+});
+
+const actor = computed(() => {
+  const placeId = path.value.placeId;
+  if (!placeId || placeId === LOCAL_PLACE_ID) return deviceActor({ placeIsLocal: true });
+  const role = servers.value.find((server) => server.id === placeId)?.lastCheck?.role;
+  return deviceActor({ placeIsLocal: false, serverRole: role });
+});
+
+const rosterRows = computed(() =>
+  buildRoster({
+    localPersonName: t("messenger.you"),
+    actor: actor.value,
+    agents: agents.value,
+    memberships: memberships.value,
+  }),
+);
+
+const rosterSheet = computed(() => rosterOpen.value && narrow.value && path.value.level !== "home");
+const showList = computed(() => {
+  if (rosterSheet.value) return false;
+  return !narrow.value || path.value.level !== "room";
+});
+const showRoom = computed(() => path.value.level === "room" && !rosterSheet.value);
+const showChat = computed(() => showRoom.value && (!projectPanels.value || roomTab.value === "chat"));
+const showRoster = computed(() => rosterOpen.value && path.value.level !== "home");
 
 function sessionPlaceId(session: Session): string | null {
   const place = placeOfSession(session);
@@ -125,25 +168,77 @@ function rowMeta(row: RecentRow): string {
   return servers.value.find((server) => server.id === row.place.placeId)?.name || t("messenger.placeUnknown");
 }
 
+function storedRoom(session: Session): Room | undefined {
+  return rooms.value.find((room) => {
+    if (room.sessionId && room.sessionId === session.id) return true;
+    return Boolean(session.projectId && room.kind === "project" && room.projectId === session.projectId);
+  });
+}
+
+function resetRoomChrome(): void {
+  roomTab.value = "chat";
+  rosterOpen.value = false;
+}
+
 function goBack(): void {
+  if (rosterOpen.value && narrow.value) {
+    rosterOpen.value = false;
+    return;
+  }
   path.value = shellBack(path.value);
   startNew.value = false;
   preferAgentId.value = null;
+  resetRoomChrome();
   clearMessages();
+  void reloadShell();
 }
 
 function choosePlace(placeId: string): void {
   path.value = openPlace(placeId);
   query.value = "";
+  resetRoomChrome();
+  void reloadShell();
+  void loadMemberships();
+}
+
+async function loadMemberships(): Promise<void> {
+  const placeId = path.value.placeId;
+  if (!placeId || path.value.level === "home") {
+    memberships.value = [];
+    return;
+  }
+  if (path.value.level === "room" && path.value.roomKind === "project" && path.value.projectId) {
+    memberships.value = await listMemberships("project", path.value.projectId);
+    return;
+  }
+  if (path.value.level === "room" && path.value.sessionId) {
+    memberships.value = await listMemberships("chat", path.value.sessionId);
+    return;
+  }
+  memberships.value = await listMemberships("place", placeId);
 }
 
 function chooseSession(session: Session): void {
   const placeId = sessionPlaceId(session) ?? LOCAL_PLACE_ID;
+  const room = roomOfSession(session, storedRoom(session));
+  const project = room.projectId
+    ? projects.value.find((item) => item.id === room.projectId)
+    : undefined;
   setActiveServer(session.serverRef ?? null);
+  setActiveProject(room.projectId);
   startNew.value = false;
   preferAgentId.value = session.agentId;
   chatInstance.value += 1;
-  path.value = openRoom(placeId, session.id, session.title || t("messenger.untitled"));
+  resetRoomChrome();
+  const title =
+    room.kind === "project"
+      ? project?.name || session.title || t("messenger.untitled")
+      : session.title || t("messenger.untitled");
+  path.value = openRoom(placeId, session.id, title, {
+    kind: room.kind,
+    projectId: room.projectId,
+  });
+  void loadMemberships();
 }
 
 function chooseRow(row: RecentRow): void {
@@ -160,7 +255,7 @@ function chooseHit(hit: SearchHit): void {
   if (session) chooseSession(session);
 }
 
-function openProject(project: Project): void {
+function openProjectRoom(project: Project): void {
   const session = placeSessions.value
     .filter((item) => item.projectId === project.id)
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -178,37 +273,106 @@ function startChat(agentId: string | null, projectId: string | null = null): voi
   startNew.value = true;
   preferAgentId.value = agentId;
   chatInstance.value += 1;
-  const title = projectId
-    ? projects.value.find((project) => project.id === projectId)?.name || t("messenger.newChat")
-    : t("messenger.newChat");
-  path.value = openRoom(placeId, null, title);
+  resetRoomChrome();
+  const project = projectId ? projects.value.find((item) => item.id === projectId) : undefined;
+  const title = project?.name || t("messenger.newChat");
+  path.value = openRoom(placeId, null, title, {
+    kind: projectId ? "project" : "quick",
+    projectId,
+  });
+  void loadMemberships();
+}
+
+function openArtifactSource(target: ArtifactSource): void {
+  const session = target.sessionId
+    ? sessions.value.find((item) => item.id === target.sessionId)
+    : undefined;
+  if (!session) return;
+  roomTab.value = "chat";
+  chooseSession(session);
 }
 
 const chatKey = computed(() => `chat:${chatInstance.value}`);
+const projectChrome = computed(() => projectPanels.value);
 
-watch(activeSessionId, (id) => {
+function syncOpenSession(): void {
+  const id = activeSessionId.value;
   if (!id || path.value.level !== "room") return;
   const session = sessions.value.find((item) => item.id === id);
   if (!session) return;
+  const room = roomOfSession(session, storedRoom(session));
+  const kind = path.value.roomKind === "quick" && !session.projectId ? "quick" : room.kind;
+  const project = room.projectId
+    ? projects.value.find((item) => item.id === room.projectId)
+    : undefined;
+  if (room.projectId && !project) void reloadShell();
+  const roomTitle =
+    kind === "project"
+      ? project?.name || path.value.roomTitle || session.title || t("messenger.untitled")
+      : session.title || t("messenger.untitled");
+  if (
+    path.value.sessionId === id &&
+    path.value.roomKind === kind &&
+    path.value.projectId === room.projectId &&
+    path.value.roomTitle === roomTitle
+  ) {
+    return;
+  }
   path.value = {
     ...path.value,
     sessionId: id,
-    roomTitle: session.title || t("messenger.untitled"),
+    roomKind: kind,
+    projectId: room.projectId,
+    roomTitle,
   };
+}
+
+watch([activeSessionId, sessions], () => {
+  syncOpenSession();
+}, { deep: true });
+
+watch(projects, () => {
+  syncOpenSession();
+});
+
+watch(activeProjectId, (id) => {
+  if (!id || path.value.level !== "room") return;
+  if (path.value.roomKind === "project" && path.value.projectId === id) return;
+  void reloadShell().then(() => {
+    if (path.value.level !== "room" || activeProjectId.value !== id) return;
+    const project = projects.value.find((item) => item.id === id);
+    path.value = {
+      ...path.value,
+      roomKind: "project",
+      projectId: id,
+      roomTitle: project?.name || path.value.roomTitle,
+    };
+  });
 });
 
 watch(
-  sessions,
-  (list) => {
-    const id = path.value.sessionId;
-    if (!id || path.value.level !== "room") return;
-    const session = list.find((item) => item.id === id);
-    if (!session) return;
-    const title = session.title || t("messenger.untitled");
-    if (title !== path.value.roomTitle) path.value = { ...path.value, roomTitle: title };
+  () => openProject.value?.id ?? "",
+  (id) => {
+    if (!id || !openProject.value) {
+      canManageProject.value = true;
+      return;
+    }
+    void projectScope().then((scope) => {
+      canManageProject.value = scope.manage;
+    });
   },
-  { deep: true },
 );
+
+function tabLabel(tab: RoomTab): string {
+  if (tab === "artifacts") return t("messenger.tabArtifacts");
+  if (tab === "files") return t("messenger.tabFiles");
+  return t("messenger.tabChat");
+}
+
+function toggleRoster(): void {
+  rosterOpen.value = !rosterOpen.value;
+  if (rosterOpen.value) void loadMemberships();
+}
 </script>
 
 <template>
@@ -216,6 +380,7 @@ watch(
     class="messenger"
     :class="`messenger--${placeKind}`"
     :data-level="path.level"
+    :data-room="path.roomKind ?? ''"
   >
     <header class="messenger__crumbs">
       <button
@@ -228,7 +393,35 @@ watch(
         ←
       </button>
       <strong class="messenger__path">{{ crumbPath }}</strong>
+      <button
+        v-if="path.level !== 'home'"
+        type="button"
+        class="messenger__roster"
+        :aria-pressed="rosterOpen"
+        @click="toggleRoster"
+      >
+        {{ t("messenger.roster") }}
+      </button>
     </header>
+
+    <div
+      v-if="showRoom && projectPanels && roomTabs.length > 1"
+      class="messenger__tabs"
+      role="tablist"
+    >
+      <button
+        v-for="tab in roomTabs"
+        :key="tab"
+        type="button"
+        class="messenger__tab"
+        role="tab"
+        :aria-selected="roomTab === tab"
+        :class="{ 'is-on': roomTab === tab }"
+        @click="roomTab = tab"
+      >
+        {{ tabLabel(tab) }}
+      </button>
+    </div>
 
     <div class="messenger__body" :class="{ 'messenger__body--split': !narrow }">
       <div v-if="showList" class="messenger__list">
@@ -311,7 +504,7 @@ watch(
             :key="project.id"
             type="button"
             class="messenger__row"
-            @click="openProject(project)"
+            @click="openProjectRoom(project)"
           >
             <span>{{ project.name }}</span>
           </button>
@@ -341,17 +534,46 @@ watch(
         </template>
       </div>
 
-      <div v-if="showChat" class="messenger__chat">
-        <slot
-          name="chat"
-          :session-id="path.sessionId"
-          :start-new="startNew"
-          :agent-id="preferAgentId"
-          :chat-key="chatKey"
+      <div v-if="rosterSheet" class="messenger__sheet">
+        <RoomRoster
+          :rows="rosterRows"
+          :can-add-person="actorCanAddPerson(actor)"
+          @close="rosterOpen = false"
         />
       </div>
-      <div v-else-if="!narrow" class="messenger__hint">
+
+      <div v-else-if="showRoom" class="messenger__main">
+        <div v-show="showChat" class="messenger__chat">
+          <slot
+            name="chat"
+            :session-id="path.sessionId"
+            :start-new="startNew"
+            :agent-id="preferAgentId"
+            :chat-key="chatKey"
+            :project-chrome="projectChrome"
+          />
+        </div>
+        <div v-if="projectPanels && roomTab === 'artifacts' && openProject" class="messenger__pane">
+          <ArtifactList
+            :project="openProject"
+            :can-manage="canManageProject"
+            @open-source="openArtifactSource"
+          />
+        </div>
+        <div v-else-if="projectPanels && roomTab === 'files' && openProject" class="messenger__pane">
+          <RoomFiles :project="openProject" />
+        </div>
+      </div>
+      <div v-else-if="!narrow && !rosterSheet" class="messenger__hint">
         {{ path.level === "home" ? t("messenger.pickPlace") : t("messenger.pickRoom") }}
+      </div>
+
+      <div v-if="showRoster && !narrow" class="messenger__side">
+        <RoomRoster
+          :rows="rosterRows"
+          :can-add-person="actorCanAddPerson(actor)"
+          @close="rosterOpen = false"
+        />
       </div>
     </div>
   </section>
@@ -381,12 +603,20 @@ watch(
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
-.messenger__back {
+.messenger__back,
+.messenger__roster {
   border: 0;
   background: transparent;
   padding: 2px 6px;
+}
+.messenger__back {
   font-size: 18px;
   line-height: 18px;
+}
+.messenger__roster {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 13px;
 }
 .messenger__path {
   min-width: 0;
@@ -394,6 +624,23 @@ watch(
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
+}
+.messenger__tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.messenger__tab {
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  color: var(--muted);
+}
+.messenger__tab.is-on {
+  color: var(--text);
+  background: var(--panel-2);
 }
 .messenger__body {
   display: flex;
@@ -414,14 +661,33 @@ watch(
   border-inline-end: 1px solid var(--border);
   background: var(--panel);
 }
-.messenger__body:not(.messenger__body--split) .messenger__list {
+.messenger__body:not(.messenger__body--split) .messenger__list,
+.messenger__sheet {
   flex: 1 1 auto;
 }
-.messenger__chat {
+.messenger__main,
+.messenger__chat,
+.messenger__pane {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+}
+.messenger__pane {
+  overflow: auto;
+  background: var(--panel);
+  padding: 8px;
+}
+.messenger__pane :deep(.art) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.messenger__side {
+  width: 240px;
+  flex: 0 0 240px;
+  border-inline-start: 1px solid var(--border);
+  min-height: 0;
+  overflow: auto;
 }
 .messenger__chat :deep(.messenger-chat-host),
 .messenger__chat :deep(.chat-panel) {
@@ -443,6 +709,9 @@ watch(
   margin: 0;
   padding: 16px;
   color: var(--muted);
+}
+.messenger__hint {
+  flex: 1 1 auto;
 }
 .messenger__label {
   margin: 8px 4px 0;
