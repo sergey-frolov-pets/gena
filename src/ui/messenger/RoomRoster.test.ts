@@ -18,6 +18,24 @@ describe("RoomRoster", () => {
     expect(wrapper.text()).toContain("Add person");
   });
 
+  it("в чате владелец отмечает, кого можно звать", async () => {
+    const wrapper = mount(RoomRoster, {
+      props: {
+        rows: [...rows, { id: "model-1", kind: "model" as const, name: "GPT", status: "member" as const }],
+        canAddPerson: true,
+        engageable: true,
+        canManage: true,
+        engageIds: ["agent-1"],
+      },
+    });
+    const boxes = wrapper.findAll(".roster__engage input");
+    expect(boxes).toHaveLength(2);
+    expect((boxes[0]!.element as HTMLInputElement).checked).toBe(false);
+    expect((boxes[1]!.element as HTMLInputElement).checked).toBe(true);
+    await boxes[0]!.setValue(true);
+    expect(wrapper.emitted("toggle-engage")?.[0]).toEqual(["model-1"]);
+  });
+
   it("участник канала не видит форму добавления человека", () => {
     const wrapper = mount(RoomRoster, {
       props: {

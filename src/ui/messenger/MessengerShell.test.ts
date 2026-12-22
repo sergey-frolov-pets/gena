@@ -2,7 +2,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, putInvite, putMessage, putProject, putSession } from "@/storage/db";
+import { closeDb, listRooms, putInvite, putMessage, putProject, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import MessengerShell from "./MessengerShell.vue";
@@ -347,6 +347,47 @@ describe("MessengerShell", () => {
     const confirm = wrapper.findAll(".confirm-modal button").find((button) => button.text() === "Delete");
     await confirm!.trigger("click");
     await expect.poll(() => wrapper.text().includes("Лишний")).toBe(false);
+  });
+
+  it("состав чата добавляет и убирает агента", async () => {
+    const session = {
+      id: "sess-engage",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    };
+    await putSession(session);
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent(), { ...agent(), id: "agent-2", name: "Writer" }];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Смета"));
+    await row!.get(".messenger-row__main").trigger("click");
+    await flushPromises();
+    await wrapper.get(".messenger__roster").trigger("click");
+    await flushPromises();
+    const boxes = wrapper.findAll(".roster__engage input");
+    expect(boxes).toHaveLength(2);
+    const writer = wrapper.findAll(".roster__row").find((item) => item.text().includes("Writer"));
+    expect((writer!.get("input").element as HTMLInputElement).checked).toBe(false);
+    await writer!.get("input").setValue(true);
+    await flushPromises();
+    await expect.poll(async () => (await listRooms()).find((room) => room.sessionId === session.id)?.engage?.map((item) => item.memberId)).toEqual([
+      "agent-1",
+      "agent-2",
+    ]);
+    const helper = wrapper.findAll(".roster__row").find((item) => item.text().includes("Helper"));
+    await helper!.get("input").setValue(false);
+    await flushPromises();
+    await expect.poll(async () => (await listRooms()).find((room) => room.sessionId === session.id)?.engage?.map((item) => item.memberId)).toEqual([
+      "agent-2",
+    ]);
   });
 
   it("состав показывает вас и модель места", async () => {

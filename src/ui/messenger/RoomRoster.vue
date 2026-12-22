@@ -13,6 +13,8 @@ const props = defineProps<{
   rows: RosterRow[];
   canAddPerson: boolean;
   channel?: boolean;
+  /** Чат, проект и канал: владелец отмечает, кого можно звать. */
+  engageable?: boolean;
   engageIds?: string[];
   engage?: EngageEntry[];
   canManage?: boolean;
@@ -43,6 +45,8 @@ const ownModelId = ref("");
 const people = computed(() => props.rows.filter((row) => row.kind === "person"));
 const models = computed(() => props.rows.filter((row) => row.kind === "model"));
 const agents = computed(() => props.rows.filter((row) => row.kind === "agent"));
+/** Перечень вовлечения есть у канала и у чата, не только у канала. */
+const canEngage = computed(() => Boolean((props.channel || props.engageable) && props.canManage));
 
 function statusLabel(status: MemberStatus | null): string {
   if (status === "owner") return t("messenger.statusOwner");
@@ -141,11 +145,11 @@ function submitOwnModel(): void {
     <div v-for="row in models" :key="row.id" class="roster__row">
       <span>{{ row.name }}</span>
       <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ roleLabel(row.role) }}</template></small>
-      <label v-if="channel && canManage" class="roster__engage">
+      <label v-if="canEngage" class="roster__engage">
         <input type="checkbox" :checked="engaged(row.id)" @change="emit('toggle-engage', row.id)" />
         <span>{{ t("messenger.engage") }}</span>
       </label>
-      <template v-if="channel && canManage && engaged(row.id)">
+      <template v-if="canEngage && engaged(row.id)">
         <input
           class="roster__limit"
           type="number"
@@ -184,11 +188,11 @@ function submitOwnModel(): void {
     <div v-for="row in agents" :key="row.id" class="roster__row">
       <span>{{ row.name }}</span>
       <small>{{ statusLabel(row.status) }}<template v-if="row.role"> · {{ roleLabel(row.role) }}</template></small>
-      <label v-if="channel && canManage" class="roster__engage">
+      <label v-if="canEngage" class="roster__engage">
         <input type="checkbox" :checked="engaged(row.id)" @change="emit('toggle-engage', row.id)" />
         <span>{{ t("messenger.engage") }}</span>
       </label>
-      <template v-if="channel && canManage && engaged(row.id)">
+      <template v-if="canEngage && engaged(row.id)">
         <input
           class="roster__limit"
           type="number"
