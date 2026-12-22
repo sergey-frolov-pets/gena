@@ -2,7 +2,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, listRooms, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
+import { closeDb, getSession, listRooms, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import MessengerShell from "./MessengerShell.vue";
@@ -604,6 +604,48 @@ describe("MessengerShell", () => {
     await wrapper.get(".messenger__fold-list").trigger("click");
     expect(wrapper.find(".messenger__search").exists()).toBe(true);
     expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("0");
+  });
+
+  it("меню строки открывает перенос: место, затем проект", async () => {
+    const session = {
+      id: "sess-move-ui",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    };
+    await putSession(session);
+    await putProject({
+      id: "proj-sklad",
+      name: "Склад",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: [],
+    });
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.findAll(".messenger-row").some((row) => row.text().includes("Смета"))).toBe(true);
+    const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Смета"));
+    await row!.get(".messenger-row__more").trigger("click");
+    const menu = row!.get(".messenger-row__actions").text();
+    expect(menu).toContain("Move");
+    expect(menu).toContain("Copy");
+    const move = row!.findAll("[role=menuitem]").find((item) => item.text() === "Move");
+    await move!.trigger("click");
+    expect(wrapper.get(".messenger__relocate").text()).toContain("Move “Смета”");
+    expect(wrapper.get(".messenger__relocate").text()).toContain("This device");
+    expect(wrapper.get(".messenger__relocate").text()).toContain("No project");
+    await expect.poll(() => wrapper.get(".messenger__relocate").text().includes("Склад")).toBe(true);
+    const project = wrapper.get(".messenger__relocate").findAll("button").find((item) => item.text() === "Склад");
+    await project!.trigger("click");
+    await wrapper.get(".messenger__relocate").trigger("submit");
+    await flushPromises();
+    await expect.poll(() => wrapper.find(".messenger__relocate").exists()).toBe(false);
+    expect((await getSession("sess-move-ui"))?.projectId).toBe("proj-sklad");
   });
 
   it("состав показывает вас и модель места", async () => {

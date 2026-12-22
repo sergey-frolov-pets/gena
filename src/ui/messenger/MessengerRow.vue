@@ -33,6 +33,8 @@ const emit = defineEmits<{
   toggle: [];
   favorite: [];
   remove: [];
+  move: [];
+  copy: [];
 }>();
 
 const { t } = useLocale();
@@ -48,10 +50,12 @@ function onRow(): void {
   else emit("open");
 }
 
-function pick(action: "open" | "favorite" | "remove"): void {
+function pick(action: "open" | "favorite" | "move" | "copy" | "remove"): void {
   menuOpen.value = false;
   if (action === "open") emit("open");
   if (action === "favorite") emit("favorite");
+  if (action === "move") emit("move");
+  if (action === "copy") emit("copy");
   if (action === "remove") emit("remove");
 }
 </script>
@@ -89,6 +93,8 @@ function pick(action: "open" | "favorite" | "remove"): void {
         <button v-if="canFavorite !== false" type="button" role="menuitem" @click="pick('favorite')">
           {{ pinned ? t("messenger.unfavorite") : t("messenger.favorite") }}
         </button>
+        <button type="button" role="menuitem" @click="pick('move')">{{ t("messenger.move") }}</button>
+        <button type="button" role="menuitem" @click="pick('copy')">{{ t("messenger.copy") }}</button>
         <button v-if="canDelete" type="button" role="menuitem" class="is-danger" @click="pick('remove')">
           {{ t("messenger.delete") }}
         </button>
