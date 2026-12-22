@@ -3831,8 +3831,9 @@ async function removeDialog(sessionId: string): Promise<void> {
 /** Нижняя граница видимой области: ниже неё список значений прячется под клавиатуру. */
 const { keyboardBottom } = useViewport({
   onSync: () => {
-    void scrollToBottom();
-    void nextTick(updateJumpHints);
+    // Клавиатура меняет высоту пачками. Догон низа уже собран в один проход,
+    // а scrollToBottom на каждом событии заново читал всю ленту.
+    settleToBottom();
     if (fieldPick.value) void placeFieldPick();
     if (chatPick.value) void placeChatPick();
     // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
