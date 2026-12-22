@@ -12,7 +12,8 @@ import { projectScope } from "@/lib/project/project-scope";
 import { createProject, createServerProject } from "@/lib/project/projects";
 import { deleteMembership, deleteRoom, listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom, putSession } from "@/storage/db";
 import ConfirmModal from "@/components/ConfirmModal.vue";
-import { formatRowTime, lastPreview } from "@/domain/messenger/preview";
+import { formatRowTime } from "@/domain/messenger/preview";
+import { engageMemberNames, rowDetailLine } from "@/domain/messenger/row-detail";
 import { clientFor } from "@/lib/server/gena-server";
 import type { ServerPeopleRoom, ServerPerson, ServerRoomEngage } from "@/lib/server/gena-server";
 import { isServerProject } from "@/lib/app/artifacts";
@@ -33,6 +34,7 @@ import {
   PROJECT_FILTER_NONE,
   matchesListFilter,
   matchesProjectId,
+  rowPlaceId,
 } from "@/domain/messenger/list-filter";
 import { SEARCH_SERVER_DEBOUNCE_MS, searchLocal, type SearchHit } from "@/domain/messenger/search";
 import { HOME_PATH, openPlace, openRoom, shellBack, type ShellPath } from "@/domain/messenger/nav";
@@ -1075,9 +1077,42 @@ function rowTime(updatedAt: number): string {
   return formatRowTime(updatedAt, Date.now(), locale.value);
 }
 
-function sessionPreview(sessionId: string | undefined): string {
-  if (!sessionId) return t("messenger.emptyPhrase");
-  return lastPreview(allMessages.value, sessionId) || t("messenger.emptyPhrase");
+function agentName(memberId: string): string | undefined {
+  return agents.value.find((agent) => agent.id === memberId)?.name;
+}
+
+function localRowDetail(placeId: string, sessionId: string | undefined, room?: Room): string {
+  const session = sessionId ? sessions.value.find((item) => item.id === sessionId) : undefined;
+  const stored = room ?? (sessionId ? rooms.value.find((item) => item.sessionId === sessionId) : undefined);
+  const channel = stored?.kind === "channel";
+  const names = engageMemberNames(
+    channel ? stored?.engage ?? [] : stored?.engage,
+    channel ? undefined : session?.agentId,
+    agentName,
+  );
+  return rowDetailLine(placeTitleOf(placeId), names);
+}
+
+function recentRowDetail(row: RecentRow): string {
+  const placeId = rowPlaceId(row) ?? LOCAL_PLACE_ID;
+  if (row.kind === "channel") {
+    return localRowDetail(placeId, row.room.sessionId ?? undefined, rooms.value.find((item) => item.id === row.id));
+  }
+  return localRowDetail(placeId, row.id);
+}
+
+function serverRowDetail(room: ServerPeopleRoom): string {
+  const placeId = listPlaceId.value ?? path.value.placeId ?? "";
+  const names = engageMemberNames(room.engage, undefined, (memberId) => {
+    return room.models?.find((model) => model.memberId === memberId)?.name ?? agentName(memberId);
+  });
+  if (!room.engage && room.models?.length) {
+    return rowDetailLine(
+      placeTitleOf(placeId),
+      room.models.map((model) => model.name),
+    );
+  }
+  return rowDetailLine(placeTitleOf(placeId), names);
 }
 
 function toggleSelected(key: string): void {
@@ -1741,7 +1776,7 @@ async function onInviteAccepted(): Promise<void> {
                 nested
                 :kind="row.kind === 'channel' ? 'channel' : 'chat'"
                 :title="row.title || t('messenger.untitled')"
-                :preview="row.kind === 'session' ? sessionPreview(row.id) : sessionPreview(rooms.find((item) => item.id === row.id)?.sessionId)"
+                :preview="recentRowDetail(row)"
                 :time="rowTime(row.updatedAt)"
                 :pinned="row.pinned"
                 :selecting="selecting"
@@ -1764,7 +1799,7 @@ async function onInviteAccepted(): Promise<void> {
               nested
               :kind="row.kind === 'channel' ? 'channel' : 'chat'"
               :title="row.title || t('messenger.untitled')"
-              :preview="row.kind === 'session' ? sessionPreview(row.id) : sessionPreview(rooms.find((item) => item.id === row.id)?.sessionId)"
+              :preview="recentRowDetail(row)"
               :time="rowTime(row.updatedAt)"
               :pinned="row.pinned"
               :selecting="selecting"
@@ -1781,7 +1816,7 @@ async function onInviteAccepted(): Promise<void> {
               nested
               kind="channel"
               :title="room.title"
-              :preview="t('messenger.kindChannel')"
+              :preview="serverRowDetail(room)"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
               :selecting="selecting"
@@ -1810,7 +1845,7 @@ async function onInviteAccepted(): Promise<void> {
                 nested
                 kind="chat"
                 :title="room.title"
-                :preview="t('messenger.kindChat')"
+                :preview="serverRowDetail(room)"
                 :time="rowTime(room.updatedAt || Date.now())"
                 :pinned="false"
                 :selecting="selecting"
@@ -1927,7 +1962,7 @@ async function onInviteAccepted(): Promise<void> {
             nested
             kind="channel"
             :title="room.title"
-            :preview="sessionPreview(room.sessionId)"
+            :preview="localRowDetail(room.placeId, room.sessionId, room)"
             :time="rowTime(room.updatedAt)"
             :pinned="room.pinned === true"
             :selecting="selecting"
@@ -1944,7 +1979,7 @@ async function onInviteAccepted(): Promise<void> {
             nested
             kind="channel"
             :title="room.title"
-            :preview="t('messenger.kindChannel')"
+            :preview="serverRowDetail(room)"
             :time="rowTime(room.updatedAt || Date.now())"
             :pinned="false"
             :selecting="selecting"
@@ -1964,7 +1999,7 @@ async function onInviteAccepted(): Promise<void> {
               nested
               kind="chat"
               :title="room.title"
-              :preview="t('messenger.kindChat')"
+              :preview="serverRowDetail(room)"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
               :selecting="selecting"
@@ -2068,7 +2103,7 @@ async function onInviteAccepted(): Promise<void> {
             nested
             kind="chat"
             :title="session.title || t('messenger.untitled')"
-            :preview="sessionPreview(session.id)"
+            :preview="localRowDetail(sessionPlaceId(session) ?? LOCAL_PLACE_ID, session.id)"
             :time="rowTime(session.updatedAt)"
             :pinned="session.pinned === true"
             :selecting="selecting"
