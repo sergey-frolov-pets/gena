@@ -55,6 +55,27 @@ describe("MessengerRow", () => {
     wrapper.unmount();
   });
 
+  it("кружок проекта стоит после значка, значок мигает пока идёт ответ", () => {
+    const wrapper = mount(MessengerRow, {
+      props: { ...rowProps, projectColor: "#2f9e6e", projectName: "Склад", busy: true },
+    });
+    const title = wrapper.get(".messenger-row__title");
+    expect(title.element.firstElementChild?.classList.contains("messenger-row__project")).toBe(true);
+    expect(title.get(".messenger-row__project").attributes("style")).toContain("rgb(47, 158, 110)");
+    expect(title.get(".messenger-row__name").text()).toBe("Смета");
+    expect(wrapper.get(".messenger-row__mark").classes()).toContain("is-busy");
+    expect(wrapper.get(".messenger-row__main").attributes("aria-label")).toContain("Склад");
+    expect(wrapper.get(".messenger-row__main").attributes("aria-label")).toContain("Replying");
+    wrapper.unmount();
+  });
+
+  it("без проекта кружка нет и значок не мигает", () => {
+    const wrapper = mount(MessengerRow, { props: rowProps });
+    expect(wrapper.find(".messenger-row__project").exists()).toBe(false);
+    expect(wrapper.get(".messenger-row__mark").classes()).not.toContain("is-busy");
+    wrapper.unmount();
+  });
+
   it("меню строки с запасом снизу остаётся под строкой", async () => {
     const host = document.createElement("div");
     host.style.overflow = "auto";

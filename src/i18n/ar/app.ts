@@ -35,6 +35,7 @@ export const appMessages = {
   "messenger.contacts": "النماذج والوكلاء",
   "messenger.newChat": "محادثة جديدة",
   "messenger.untitled": "بدون عنوان",
+  "messenger.replying": "يجيب",
   "messenger.emptyRecent": "لا توجد محادثات بعد. افتح مكانًا واختر نموذجًا أو وكيلًا.",
   "messenger.pickPlace": "اختر مكانًا أو افتح محادثة حديثة.",
   "messenger.pickRoom": "اختر مشروعًا أو محادثة أو جهة اتصال.",

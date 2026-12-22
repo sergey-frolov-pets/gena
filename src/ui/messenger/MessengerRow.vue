@@ -28,8 +28,11 @@ const props = withDefaults(
     canDelete: boolean;
     canFavorite?: boolean;
     nested?: boolean;
+    projectColor?: string;
+    projectName?: string;
+    busy?: boolean;
   }>(),
-  { canFavorite: true, nested: false },
+  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false },
 );
 
 const emit = defineEmits<{
@@ -50,6 +53,15 @@ const menuEl = ref<HTMLElement | null>(null);
 const mark = computed(() => ROW_MARK[props.kind]);
 const kindLabel = computed(() =>
   props.kind === "channel" ? t("messenger.kindChannel") : t("messenger.kindChat"),
+);
+const rowLabel = computed(() => {
+  const parts = [`${kindLabel.value}: ${props.title}`];
+  if (props.projectName) parts.push(`${t("project.ofChat")}: ${props.projectName}`);
+  if (props.busy) parts.push(t("messenger.replying"));
+  return parts.join(". ");
+});
+const projectTitle = computed(() =>
+  props.projectName ? `${t("project.ofChat")}: ${props.projectName}` : "",
 );
 
 function onRow(): void {
@@ -104,12 +116,21 @@ async function toggleMenu(): Promise<void> {
     <button
       type="button"
       class="messenger-row__main"
-      :aria-label="`${kindLabel}: ${title}`"
+      :aria-label="rowLabel"
       @click="onRow"
     >
-      <span class="messenger-row__mark" aria-hidden="true">{{ mark }}</span>
+      <span class="messenger-row__mark" :class="{ 'is-busy': busy }" aria-hidden="true">{{ mark }}</span>
       <span class="messenger-row__body">
-        <span class="messenger-row__title">{{ title }}</span>
+        <span class="messenger-row__title">
+          <span
+            v-if="projectColor"
+            class="messenger-row__project"
+            :style="{ background: projectColor }"
+            :title="projectTitle"
+            aria-hidden="true"
+          />
+          <span class="messenger-row__name">{{ title }}</span>
+        </span>
         <span class="messenger-row__preview">{{ preview }}</span>
       </span>
       <span class="messenger-row__time">{{ time }}</span>
@@ -173,6 +194,25 @@ async function toggleMenu(): Promise<void> {
   font-size: 15px;
   line-height: 1;
 }
+/* Медленное мигание, пока агент или модель готовит ответ. */
+.messenger-row__mark.is-busy {
+  animation: messenger-mark-blink 2s ease-in-out infinite;
+}
+@keyframes messenger-mark-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.28;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .messenger-row__mark.is-busy {
+    animation: none;
+    opacity: 1;
+  }
+}
 .messenger-row__body {
   display: flex;
   flex-direction: column;
@@ -180,6 +220,18 @@ async function toggleMenu(): Promise<void> {
   min-width: 0;
 }
 .messenger-row__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.messenger-row__project {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.messenger-row__name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

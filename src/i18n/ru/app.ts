@@ -43,6 +43,7 @@ export const appMessages = {
   "messenger.contacts": "Модели и агенты",
   "messenger.newChat": "Новый чат",
   "messenger.untitled": "Без названия",
+  "messenger.replying": "Отвечает",
   "messenger.emptyRecent": "Чатов пока нет. Откройте место и выберите модель или агента.",
   "messenger.pickPlace": "Выберите место или откройте недавний разговор.",
   "messenger.pickRoom": "Выберите проект, чат или контакт.",
