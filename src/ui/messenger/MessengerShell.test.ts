@@ -84,7 +84,7 @@ describe("MessengerShell", () => {
     expect(wrapper.text()).toContain("This device");
   });
 
-  it("после выбора места показывает крошку и стрелку назад", async () => {
+  it("выбор места подсвечивает его и оставляет список на последних", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
     const wrapper = mountShell();
@@ -93,10 +93,12 @@ describe("MessengerShell", () => {
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     expect(place).toBeTruthy();
     await place!.trigger("click");
-    expect(wrapper.get(".messenger__path").text()).toBe("This device");
-    expect(wrapper.find(".messenger__back").exists()).toBe(true);
-    await wrapper.get(".messenger__back").trigger("click");
     expect(wrapper.get(".messenger__path").text()).toBe("Recent");
+    expect(place!.classes()).toContain("is-on");
+    expect(wrapper.text()).toContain("All");
+    expect(wrapper.text()).toContain("No project");
+    await place!.trigger("click");
+    expect(place!.classes()).not.toContain("is-on");
   });
 
   it("быстрый вопрос не показывает вкладки проекта", async () => {
@@ -164,7 +166,7 @@ describe("MessengerShell", () => {
     await flushPromises();
     const project = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Сад"));
     expect(project).toBeTruthy();
-    await project!.trigger("click");
+    await wrapper.get(".messenger__project-edit").trigger("click");
     await flushPromises();
     const tabs = wrapper.get(".messenger__tabs").text();
     expect(tabs).toContain("Chat");
@@ -391,6 +393,93 @@ describe("MessengerShell", () => {
     await expect.poll(async () => (await listRooms()).find((room) => room.sessionId === session.id)?.engage?.map((item) => item.memberId)).toEqual([
       "agent-2",
     ]);
+  });
+
+  it("место и проект отфильтровывают чаты ниже", async () => {
+    const plain = {
+      id: "sess-plain",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    };
+    const projectChat = {
+      id: "sess-project",
+      agentId: "agent-1",
+      title: "Поставка",
+      projectId: "proj-sklad",
+      createdAt: 1,
+      updatedAt: 3,
+      messageCount: 0,
+    };
+    await putSession(plain);
+    await putSession(projectChat);
+    await putProject({
+      id: "proj-sklad",
+      name: "Склад",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: ["sess-project"],
+    });
+    sessions.value = [plain, projectChat];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.text().includes("Склад")).toBe(true);
+    expect(wrapper.text()).toContain("Смета");
+    expect(wrapper.text()).toContain("Поставка");
+    const none = wrapper.findAll(".messenger__row").find((row) => row.text() === "No project");
+    await none!.trigger("click");
+    expect(wrapper.text()).toContain("Смета");
+    expect(wrapper.findAll(".messenger-row").some((row) => row.text().includes("Поставка"))).toBe(false);
+    const project = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Склад"));
+    await project!.trigger("click");
+    expect(project!.classes()).toContain("is-on");
+    expect(wrapper.findAll(".messenger-row").some((row) => row.text().includes("Поставка"))).toBe(true);
+    expect(wrapper.findAll(".messenger-row").some((row) => row.text().includes("Смета"))).toBe(false);
+  });
+
+  it("канал в проекте фильтруется вместе с чатами и остаётся каналом", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    await putProject({
+      id: "proj-sklad",
+      name: "Склад",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: [],
+    });
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const create = wrapper.findAll("button").find((row) => row.text() === "New channel");
+    await create!.trigger("click");
+    await wrapper.get(".messenger__form input[type='text']").setValue("Бригада");
+    const projectSelect = wrapper.get(".messenger__form select");
+    await projectSelect.setValue("proj-sklad");
+    await wrapper.get(".messenger__check input").setValue(true);
+    await wrapper.get(".messenger__form").trigger("submit");
+    await expect.poll(() => wrapper.attributes("data-room")).toBe("channel");
+    expect(wrapper.get(".messenger__path").text()).toContain("Бригада");
+    expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
+    const rooms = await listRooms();
+    const channel = rooms.find((room) => room.title === "Бригада");
+    expect(channel?.kind).toBe("channel");
+    expect(channel?.projectId).toBe("proj-sklad");
+
+    await wrapper.get(".messenger__back").trigger("click");
+    await flushPromises();
+    const project = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Склад"));
+    await project!.trigger("click");
+    expect(wrapper.findAll(".messenger-row").some((row) => row.text().includes("Бригада"))).toBe(true);
+    const none = wrapper.findAll(".messenger__row").find((row) => row.text() === "No project");
+    await none!.trigger("click");
+    expect(wrapper.findAll(".messenger-row").some((row) => row.text().includes("Бригада"))).toBe(false);
   });
 
   it("чат и канал в списке начинаются с разных значков", async () => {
