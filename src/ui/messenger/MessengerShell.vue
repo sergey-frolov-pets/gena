@@ -47,9 +47,30 @@ import MessengerRow from "./MessengerRow.vue";
 const { t, locale } = useLocale();
 
 const NARROW_QUERY = "(max-width: 720px)";
+/** Свёрнутая левая панель на широком экране. Значение «1» — панель спрятана. */
+const LIST_COLLAPSED_KEY = "gena-messenger-list-collapsed";
+
+function readListCollapsed(): boolean {
+  try {
+    return localStorage.getItem(LIST_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeListCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(LIST_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Приватный режим: выбор просто не запоминается между визитами.
+  }
+}
 
 const path = ref<ShellPath>({ ...HOME_PATH });
 const narrow = ref(false);
+const listCollapsed = ref(typeof localStorage === "undefined" ? false : readListCollapsed());
+/** На узком экране список и чат не стоят рядом, поэтому сворачивать нечего. */
+const listFolded = computed(() => !narrow.value && listCollapsed.value);
 const servers = ref<GenaServer[]>([]);
 const projects = ref<Project[]>([]);
 const rooms = ref<Room[]>([]);
@@ -1391,6 +1412,11 @@ function toggleRoster(): void {
   if (rosterOpen.value) void loadMemberships();
 }
 
+function toggleList(): void {
+  listCollapsed.value = !listCollapsed.value;
+  writeListCollapsed(listCollapsed.value);
+}
+
 function placeTitleOf(placeId: string): string {
   if (!placeId || placeId === LOCAL_PLACE_ID) return t("messenger.localPlace");
   return servers.value.find((server) => server.id === placeId)?.name || t("messenger.placeUnknown");
@@ -1455,7 +1481,26 @@ async function onInviteAccepted(): Promise<void> {
     </div>
 
     <div class="messenger__body" :class="{ 'messenger__body--split': !narrow }">
-      <div v-if="showList" class="messenger__list">
+      <div
+        v-if="showList"
+        class="messenger__list"
+        :class="{ 'messenger__list--collapsed': listFolded }"
+      >
+        <button
+          v-if="!narrow"
+          type="button"
+          class="messenger__fold-list"
+          :aria-expanded="!listFolded"
+          :aria-label="listFolded ? t('messenger.listShow') : t('messenger.listHide')"
+          v-tip="listFolded ? t('messenger.listShow') : t('messenger.listHide')"
+          @click="toggleList"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path v-if="listFolded" d="m9 6 6 6-6 6" />
+            <path v-else d="m15 6-6 6 6 6" />
+          </svg>
+        </button>
+        <div v-show="!listFolded" class="messenger__list-body">
         <template v-if="path.level === 'home'">
           <label class="messenger__search">
             <span class="messenger__sr">{{ t("messenger.search") }}</span>
@@ -1785,6 +1830,7 @@ async function onInviteAccepted(): Promise<void> {
             <small>{{ t("messenger.startChat") }}</small>
           </button>
         </template>
+        </div>
       </div>
 
       <div v-if="rosterSheet" class="messenger__sheet">
@@ -1973,14 +2019,53 @@ async function onInviteAccepted(): Promise<void> {
   flex-direction: column;
   gap: 4px;
   padding: 8px;
-  overflow: auto;
+  overflow: hidden;
   min-height: 0;
+}
+.messenger__list-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.messenger__fold-list {
+  flex: none;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.messenger__fold-list:hover,
+.messenger__fold-list:focus-visible {
+  color: var(--text);
+  background: var(--panel-2);
+}
+[dir="rtl"] .messenger__fold-list svg {
+  transform: scaleX(-1);
 }
 .messenger__body--split .messenger__list {
   width: 300px;
   flex: 0 0 300px;
   border-inline-end: 1px solid var(--border);
   background: var(--panel);
+}
+.messenger__body--split .messenger__list--collapsed {
+  width: 44px;
+  flex-basis: 44px;
+  align-items: center;
+  padding-inline: 8px;
+}
+.messenger__list--collapsed .messenger__fold-list {
+  align-self: center;
 }
 .messenger__body:not(.messenger__body--split) .messenger__list,
 .messenger__sheet {

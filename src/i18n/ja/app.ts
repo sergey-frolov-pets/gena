@@ -82,6 +82,8 @@ export const appMessages = {
   "messenger.tabFiles": "ファイル",
   "messenger.roster": "メンバー",
   "messenger.rosterClose": "閉じる",
+  "messenger.listHide": "パネルを閉じる",
+  "messenger.listShow": "パネルを表示",
   "messenger.people": "人",
   "messenger.models": "モデル",
   "messenger.agents": "エージェント",

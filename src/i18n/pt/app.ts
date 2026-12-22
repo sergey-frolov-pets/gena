@@ -82,6 +82,8 @@ export const appMessages = {
   "messenger.tabFiles": "Ficheiros",
   "messenger.roster": "Membros",
   "messenger.rosterClose": "Fechar",
+  "messenger.listHide": "Recolher painel",
+  "messenger.listShow": "Mostrar painel",
   "messenger.people": "Pessoas",
   "messenger.models": "Modelos",
   "messenger.agents": "Agentes",
