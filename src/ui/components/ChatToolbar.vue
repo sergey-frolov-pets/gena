@@ -42,8 +42,6 @@ defineProps<{
   tokenMode: boolean;
   /** Показывать значения, а не токены. */
   viewValues: boolean;
-  privacyModelOn: boolean;
-  privacyModelDown: boolean;
   privacyShieldHint: string;
   mdMenuOpen: boolean;
   mdSaved: boolean;
@@ -234,7 +232,7 @@ defineExpose({ menuEl });
     <button
       type="button"
       class="chat-panel__tool"
-      :class="{ 'is-on': tokenMode, 'is-server': privacyModelOn, 'is-labeled': showLabels }"
+      :class="{ 'is-on': tokenMode, 'is-labeled': showLabels }"
       data-tool="shield"
       v-tip="privacyShieldHint"
       :aria-label="privacyShieldHint"
@@ -245,12 +243,6 @@ defineExpose({ menuEl });
         <path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z" />
         <path d="M9 12l2 2 4-4" />
       </svg>
-      <span
-        v-if="privacyModelOn"
-        class="chat-panel__shield-badge"
-        :class="{ 'is-down': privacyModelDown }"
-        aria-hidden="true"
-      >S</span>
       <span v-if="showLabels" class="chat-panel__tool-label">{{ t("chat.toolMasks") }}</span>
     </button>
     <div class="chat-panel__md-pick" data-md-trigger>

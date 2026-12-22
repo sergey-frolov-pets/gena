@@ -23,8 +23,6 @@ const toolbarProps = {
   historyOpen: false,
   tokenMode: false,
   viewValues: false,
-  privacyModelOn: false,
-  privacyModelDown: false,
   privacyShieldHint: "Защищённый режим",
   mdMenuOpen: false,
   mdSaved: false,

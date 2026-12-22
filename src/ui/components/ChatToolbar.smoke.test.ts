@@ -4,7 +4,6 @@
  * кнопки на месте и отправляют свои события. Нужен, чтобы перенос из ChatView
  * не разошёлся с шаблоном — юнит-тестов логики для этого мало.
  */
-import { readFile } from "node:fs/promises";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import ChatToolbar from "./ChatToolbar.vue";
@@ -30,8 +29,6 @@ function mountToolbar(overrides: Record<string, unknown> = {}) {
       historyOpen: false,
       tokenMode: false,
       viewValues: false,
-      privacyModelOn: false,
-      privacyModelDown: false,
       privacyShieldHint: "Защищённый режим",
       mdMenuOpen: false,
       mdSaved: false,
@@ -119,30 +116,28 @@ describe("ChatToolbar (smoke)", () => {
     expect(wrapper.emitted("toggleGuestMode")).toHaveLength(1);
   });
 
-  it("бейдж «S» появляется, когда защиту держит модель", () => {
-    const wrapper = mountToolbar({ privacyModelOn: true, tokenMode: true });
-    expect(wrapper.find(".chat-panel__shield-badge").exists()).toBe(true);
-    expect(wrapper.get(".chat-panel__shield-badge").classes()).not.toContain("is-down");
+  it("щит в токеновом режиме нажат и без буквы S", () => {
+    const wrapper = mountToolbar({ tokenMode: true, privacyShieldHint: "Поиск данных моделью на сервере: включён" });
+    const shield = tool(wrapper, "shield")[0];
+    expect(shield.attributes("aria-pressed")).toBe("true");
+    expect(shield.attributes("aria-label")).toBe("Поиск данных моделью на сервере: включён");
+    expect(wrapper.find(".chat-panel__shield-badge").exists()).toBe(false);
+    expect(shield.text()).not.toContain("S");
   });
 
-  it("S-бейдж в углу кнопки (1px), а не на контуре щита (5px)", async () => {
-    // Регресс: вынос стилей из ChatView вернул right/bottom: 5px — буква
-    // садилась на обводку щита. Фикс 75e17e4: 1px.
-    // Путь от cwd (корень репо): в jsdom import.meta.url не file://.
-    const css = new TextDecoder().decode(
-      await readFile("src/ui/styles/chat/controls.css"),
-    );
-    const block = css.match(/\.chat-panel__shield-badge\s*\{[^}]+\}/)?.[0] ?? "";
-    expect(block).toMatch(/right:\s*1px/);
-    expect(block).toMatch(/bottom:\s*1px/);
-    expect(block).not.toMatch(/right:\s*5px/);
-    expect(block).not.toMatch(/bottom:\s*5px/);
-  });
+  it("на узком экране подписи кнопок шапки скрыты", () => {
+    const labeled = mountToolbar({ showLabels: true });
+    expect(labeled.findAll(".chat-panel__tool-label").map((node) => node.text())).toEqual([
+      "New",
+      "Summary",
+      "Masks",
+      "Save",
+    ]);
 
-  it("щит в токеновом режиме нажат, бейдж упавшей модели помечен", () => {
-    const wrapper = mountToolbar({ privacyModelOn: true, privacyModelDown: true, tokenMode: true });
-    expect(tool(wrapper, "shield")[0].attributes("aria-pressed")).toBe("true");
-    expect(wrapper.get(".chat-panel__shield-badge").classes()).toContain("is-down");
+    const icons = mountToolbar({ showLabels: false });
+    expect(icons.find(".chat-panel__tool-label").exists()).toBe(false);
+    expect(tool(icons, "new")[0].attributes("aria-label")).toBe("New dialog");
+    expect(tool(icons, "shield")[0].attributes("aria-label")).toBe("Защищённый режим");
   });
 
   it("меню «Сохранить в md» открывается по кнопке и отдаёт элемент наружу", async () => {
