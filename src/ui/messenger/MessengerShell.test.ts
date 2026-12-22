@@ -11,7 +11,10 @@ const DB_NAME = "gena";
 const mounted: VueWrapper[] = [];
 
 function mountShell(slots?: { chat: string }): VueWrapper {
-  const wrapper = mount(MessengerShell, slots ? { slots } : undefined);
+  const wrapper = mount(MessengerShell, {
+    ...(slots ? { slots } : {}),
+    global: { directives: { tip: {} } },
+  });
   mounted.push(wrapper);
   return wrapper;
 }
@@ -388,6 +391,25 @@ describe("MessengerShell", () => {
     await expect.poll(async () => (await listRooms()).find((room) => room.sessionId === session.id)?.engage?.map((item) => item.memberId)).toEqual([
       "agent-2",
     ]);
+  });
+
+  it("на широком экране панель сворачивается и выбор запоминается", async () => {
+    localStorage.removeItem("gena-messenger-list-collapsed");
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    const wrapper = mountShell();
+    await flushPromises();
+    const fold = wrapper.get(".messenger__fold-list");
+    expect(fold.attributes("aria-label")).toBe("Collapse panel");
+    expect(wrapper.find(".messenger__search").exists()).toBe(true);
+    await fold.trigger("click");
+    expect(wrapper.get(".messenger__list").classes()).toContain("messenger__list--collapsed");
+    expect(wrapper.get(".messenger__list-body").attributes("style") ?? "").toContain("display: none");
+    expect(wrapper.get(".messenger__fold-list").attributes("aria-label")).toBe("Show panel");
+    expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("1");
+    await wrapper.get(".messenger__fold-list").trigger("click");
+    expect(wrapper.find(".messenger__search").exists()).toBe(true);
+    expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("0");
   });
 
   it("состав показывает вас и модель места", async () => {

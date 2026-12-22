@@ -82,6 +82,8 @@ export const appMessages = {
   "messenger.tabFiles": "文件",
   "messenger.roster": "成员",
   "messenger.rosterClose": "关闭",
+  "messenger.listHide": "收起面板",
+  "messenger.listShow": "显示面板",
   "messenger.people": "人员",
   "messenger.models": "模型",
   "messenger.agents": "代理",

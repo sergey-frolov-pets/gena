@@ -82,6 +82,8 @@ export const appMessages = {
   "messenger.tabFiles": "फ़ाइलें",
   "messenger.roster": "सदस्य",
   "messenger.rosterClose": "बंद करें",
+  "messenger.listHide": "पैनल समेटें",
+  "messenger.listShow": "पैनल दिखाएँ",
   "messenger.people": "लोग",
   "messenger.models": "मॉडल",
   "messenger.agents": "एजेंट",
