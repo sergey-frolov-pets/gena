@@ -52,7 +52,13 @@ function sessionRow(session: RecentSession): RecentRow {
   };
 }
 
-function channelRow(room: Room): RecentRow {
+function channelProjectId(room: Room, sessions: readonly RecentSession[]): string | null {
+  if (room.projectId) return room.projectId;
+  const session = room.sessionId ? sessions.find((item) => item.id === room.sessionId) : undefined;
+  return session?.projectId ?? null;
+}
+
+function channelRow(room: Room, sessions: readonly RecentSession[]): RecentRow {
   return {
     kind: "channel",
     id: room.id,
@@ -66,7 +72,7 @@ function channelRow(room: Room): RecentRow {
     room: {
       id: room.id,
       kind: room.kind,
-      projectId: room.projectId ?? null,
+      projectId: channelProjectId(room, sessions),
       sessionId: room.sessionId ?? null,
     },
   };
@@ -99,7 +105,7 @@ export function recentFeed(
   for (const room of rooms) {
     if (room.kind !== "channel") continue;
     if (sessionIds.has(room.id)) continue;
-    rows.push(channelRow(room));
+    rows.push(channelRow(room, sessions));
   }
   const favorites = rows.filter((row) => row.pinned).sort(byFresh);
   const recent = rows.filter((row) => !row.pinned).sort(byFresh);

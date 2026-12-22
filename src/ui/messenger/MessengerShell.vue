@@ -28,6 +28,12 @@ import type { Room } from "@/domain/messenger/room";
 import { chatRoomId, projectRoomId, roomOfSession, type EngageEntry } from "@/domain/messenger/room";
 import type { Membership } from "@/domain/messenger/member";
 import { recentFeed, type RecentRow } from "@/domain/messenger/recent";
+import {
+  PROJECT_FILTER_ALL,
+  PROJECT_FILTER_NONE,
+  matchesListFilter,
+  matchesProjectId,
+} from "@/domain/messenger/list-filter";
 import { SEARCH_SERVER_DEBOUNCE_MS, searchLocal, type SearchHit } from "@/domain/messenger/search";
 import { HOME_PATH, openPlace, openRoom, shellBack, type ShellPath } from "@/domain/messenger/nav";
 import { LOCAL_PLACE_ID, placeOfSession } from "@/domain/messenger/place";
@@ -106,6 +112,11 @@ const channelPicked = ref<string[]>([]);
 const channelCapTokens = ref("");
 const channelCapMoney = ref("");
 const channelError = ref("");
+const channelProjectId = ref("");
+/** Выбранное место на «Последних». Пусто — все места. */
+const filterPlaceId = ref<string | null>(null);
+/** Фильтр проекта: все, без проекта или id проекта. */
+const filterProject = ref(PROJECT_FILTER_ALL);
 const inviteOpen = ref(false);
 const issueOpen = ref(false);
 const roomForm = ref(false);
@@ -135,8 +146,13 @@ function peopleRoomTag(roomId: string): string {
   return `${PEOPLE_ROOM_TAG_PREFIX}${roomId}`;
 }
 
+function currentPlaceId(): string | null {
+  if (path.value.level === "home") return filterPlaceId.value;
+  return path.value.placeId;
+}
+
 async function loadPlacePeople(): Promise<void> {
-  const placeId = path.value.placeId;
+  const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID) {
     placePeople.value = [];
     return;
@@ -149,15 +165,15 @@ async function loadPlacePeople(): Promise<void> {
   try {
     const client = await clientFor(server);
     const people = await client.listPeople();
-    if (path.value.placeId !== placeId) return;
+    if (currentPlaceId() !== placeId) return;
     placePeople.value = people;
   } catch {
-    if (path.value.placeId === placeId) placePeople.value = [];
+    if (currentPlaceId() === placeId) placePeople.value = [];
   }
 }
 
 async function loadPeopleSelf(): Promise<void> {
-  const placeId = path.value.placeId;
+  const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID) {
     peopleSelf.value = null;
     return;
@@ -170,19 +186,19 @@ async function loadPeopleSelf(): Promise<void> {
   try {
     const client = await clientFor(server);
     const [status, people] = await Promise.all([client.status(), client.listPeople()]);
-    if (path.value.placeId !== placeId) return;
+    if (currentPlaceId() !== placeId) return;
     peopleSelf.value =
       status.role === "owner"
         ? people.find((person) => person.id === "person:owner") ?? null
         : people.find((person) => person.accessId && person.accessId === status.accessId) ?? null;
   } catch {
-    if (path.value.placeId === placeId) peopleSelf.value = null;
+    if (currentPlaceId() === placeId) peopleSelf.value = null;
   }
 }
 
 async function loadPeopleRooms(): Promise<void> {
-  const placeId = path.value.placeId;
-  if (!placeId || placeId === LOCAL_PLACE_ID || path.value.level === "home") {
+  const placeId = path.value.level === "home" ? filterPlaceId.value : path.value.placeId;
+  if (!placeId || placeId === LOCAL_PLACE_ID) {
     peopleRooms.value = [];
     peopleSelf.value = null;
     placePeople.value = [];
@@ -198,10 +214,12 @@ async function loadPeopleRooms(): Promise<void> {
   try {
     const client = await clientFor(server);
     const rooms = await client.listPeopleRooms();
-    if (path.value.placeId !== placeId) return;
+    const current = path.value.level === "home" ? filterPlaceId.value : path.value.placeId;
+    if (current !== placeId) return;
     peopleRooms.value = rooms;
   } catch {
-    if (path.value.placeId === placeId) peopleRooms.value = [];
+    const current = path.value.level === "home" ? filterPlaceId.value : path.value.placeId;
+    if (current === placeId) peopleRooms.value = [];
   }
 }
 
@@ -308,6 +326,21 @@ const feed = computed(() =>
   recentFeed(sessions.value, rooms.value, servers.value, t("messenger.localPlace")),
 );
 
+const visibleFavorites = computed(() =>
+  feed.value.favorites.filter((row) => matchesListFilter(row, filterPlaceId.value, filterProject.value)),
+);
+const visibleRecent = computed(() =>
+  feed.value.recent.filter((row) => matchesListFilter(row, filterPlaceId.value, filterProject.value)),
+);
+const visibleProjects = computed(() => {
+  const placeId = filterPlaceId.value;
+  if (!placeId) return projects.value;
+  return projects.value.filter((project) => placeIdOfProject(project) === placeId);
+});
+const visibleServerChannels = computed(() =>
+  serverChannels.value.filter((room) => matchesProjectId(room.projectId, filterProject.value)),
+);
+
 function withRemote(hit: SearchHit): SearchHit {
   const session = sessions.value.find((item) => item.id === hit.sessionId);
   if (!session) return hit;
@@ -388,7 +421,7 @@ const placeKind = computed(() => {
 });
 
 const placeChannels = computed(() => {
-  const placeId = path.value.placeId;
+  const placeId = listPlaceId.value;
   if (!placeId) return [];
   return rooms.value.filter((room) => room.kind === "channel" && room.placeId === placeId);
 });
@@ -403,11 +436,11 @@ const placePeopleContacts = computed(() => {
 });
 const canIssue = computed(() => actor.value.status === "owner" || actor.value.status === "admin");
 const canCreatePeopleRoom = computed(
-  () => path.value.placeId !== LOCAL_PLACE_ID && path.value.level === "place" && canManageChannel(),
+  () => Boolean(listPlaceId.value && listPlaceId.value !== LOCAL_PLACE_ID) && canManageChannel(),
 );
 
 const placeSessions = computed(() => {
-  const placeId = path.value.placeId;
+  const placeId = listPlaceId.value;
   if (!placeId) return [];
   const channelSessions = new Set(
     placeChannels.value.map((room) => room.sessionId).filter((id): id is string => Boolean(id)),
@@ -417,15 +450,19 @@ const placeSessions = computed(() => {
   );
 });
 
+const listPlaceId = computed(() => filterPlaceId.value ?? path.value.placeId);
+
 const placeProjects = computed(() => {
-  const placeId = path.value.placeId;
+  const placeId = listPlaceId.value;
   if (!placeId) return [];
   return projects.value.filter((project) => placeIdOfProject(project) === placeId);
 });
 
 const canCreateChannel = computed(() => {
-  if (path.value.placeId === LOCAL_PLACE_ID) return true;
-  return path.value.level === "place" && (actor.value.status === "owner" || actor.value.status === "admin");
+  const placeId = listPlaceId.value;
+  if (!placeId) return false;
+  if (placeId === LOCAL_PLACE_ID) return true;
+  return actor.value.status === "owner" || actor.value.status === "admin";
 });
 
 const projectPanels = computed(() => showsProjectPanels(path.value.roomKind));
@@ -440,7 +477,7 @@ const openProject = computed(() => {
 });
 
 const actor = computed(() => {
-  const placeId = path.value.placeId;
+  const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID) return deviceActor({ placeIsLocal: true });
   const role = servers.value.find((server) => server.id === placeId)?.lastCheck?.role;
   return deviceActor({
@@ -477,14 +514,16 @@ const rosterRows = computed(() => {
   });
 });
 
-const rosterSheet = computed(() => rosterOpen.value && narrow.value && path.value.level !== "home");
+const rosterSheet = computed(
+  () => rosterOpen.value && narrow.value && (path.value.level !== "home" || Boolean(filterPlaceId.value)),
+);
 const showList = computed(() => {
   if (rosterSheet.value) return false;
   return !narrow.value || path.value.level !== "room";
 });
 const showRoom = computed(() => path.value.level === "room" && !rosterSheet.value);
 const showChat = computed(() => showRoom.value && (roomTabs.value.length === 1 || roomTab.value === "chat"));
-const showRoster = computed(() => rosterOpen.value && path.value.level !== "home");
+const showRoster = computed(() => rosterOpen.value && (path.value.level !== "home" || Boolean(filterPlaceId.value)));
 
 function sessionPlaceId(session: Session): string | null {
   const place = placeOfSession(session);
@@ -499,10 +538,16 @@ function editProject(project: Project): void {
 }
 
 function storedRoom(session: Session): Room | undefined {
-  return rooms.value.find((room) => {
-    if (room.sessionId && room.sessionId === session.id) return true;
-    return Boolean(session.projectId && room.kind === "project" && room.projectId === session.projectId);
-  });
+  const own = rooms.value.find((room) => room.sessionId === session.id);
+  if (own) return own;
+  if (!session.projectId) return undefined;
+  return rooms.value.find((room) => room.kind === "project" && room.projectId === session.projectId);
+}
+
+function channelProjectIdOf(room: Room): string | null {
+  if (room.projectId) return room.projectId;
+  const session = room.sessionId ? sessions.value.find((item) => item.id === room.sessionId) : undefined;
+  return session?.projectId ?? null;
 }
 
 function resetRoomChrome(): void {
@@ -526,26 +571,33 @@ function goBack(): void {
   preferAgentId.value = null;
   resetRoomChrome();
   clearMessages();
-  void reloadShell();
+  void reloadShell().then(() => loadPeopleRooms());
 }
 
 function choosePlace(placeId: string): void {
-  path.value = openPlace(placeId);
+  filterPlaceId.value = filterPlaceId.value === placeId ? null : placeId;
+  if (
+    filterProject.value !== PROJECT_FILTER_ALL &&
+    filterProject.value !== PROJECT_FILTER_NONE &&
+    !visibleProjects.value.some((project) => project.id === filterProject.value)
+  ) {
+    filterProject.value = PROJECT_FILTER_ALL;
+  }
   inviteOpen.value = false;
   issueOpen.value = false;
-  gitPath.value = "";
-  localPersonNote.value = false;
-  roomModelIds.value = null;
+  channelForm.value = false;
+  projectForm.value = false;
   query.value = "";
-  resetRoomChrome();
-  void reloadShell().then(() => loadPeopleRooms());
-  void loadPeopleSelf();
-  void loadMemberships();
+  void loadPeopleRooms();
+}
+
+function chooseProjectFilter(next: string): void {
+  filterProject.value = filterProject.value === next && next !== PROJECT_FILTER_ALL ? PROJECT_FILTER_ALL : next;
 }
 
 async function loadMemberships(): Promise<void> {
-  const placeId = path.value.placeId;
-  if (!placeId || path.value.level === "home") {
+  const placeId = currentPlaceId();
+  if (!placeId) {
     memberships.value = [];
     return;
   }
@@ -673,6 +725,7 @@ async function chooseHit(hit: SearchHit): Promise<void> {
 }
 
 function openProjectRoom(project: Project): void {
+  if (path.value.level === "home") filterPlaceId.value = placeIdOfProject(project);
   const session = placeSessions.value
     .filter((item) => item.projectId === project.id)
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -684,7 +737,7 @@ function openProjectRoom(project: Project): void {
 }
 
 function startChat(agentId: string | null, projectId: string | null = null): void {
-  const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
+  const placeId = currentPlaceId() ?? LOCAL_PLACE_ID;
   setActiveServer(placeId === LOCAL_PLACE_ID ? null : placeId);
   setActiveProject(projectId);
   localPersonNote.value = false;
@@ -824,7 +877,7 @@ const channelGate = computed(() => {
 });
 
 async function openPeopleRoom(room: ServerPeopleRoom): Promise<void> {
-  const placeId = path.value.placeId;
+  const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID) return;
   const tag = peopleRoomTag(room.id);
   let session = sessions.value.find((item) => item.tags?.includes(tag) && item.serverRef === placeId);
@@ -836,7 +889,7 @@ async function openPeopleRoom(room: ServerPeopleRoom): Promise<void> {
     await loadSessions();
   }
   setActiveServer(placeId);
-  setActiveProject(null);
+  setActiveProject(room.projectId ?? null);
   startNew.value = false;
   preferAgentId.value = session.agentId;
   chatInstance.value += 1;
@@ -844,13 +897,14 @@ async function openPeopleRoom(room: ServerPeopleRoom): Promise<void> {
   resetRoomChrome();
   path.value = openRoom(placeId, session.id, room.title, {
     kind: room.kind === "channel" ? "channel" : "chat",
+    projectId: room.projectId ?? null,
     roomId: room.id,
   });
   await refreshPeopleMemberships(room.id);
 }
 
 async function openServerPerson(personId: string, name: string): Promise<void> {
-  const placeId = path.value.placeId;
+  const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID) {
     openLocalPerson(name);
     return;
@@ -887,7 +941,8 @@ async function openChannel(room: Room): Promise<void> {
     : undefined;
   if (!session) return;
   setActiveServer(room.placeId === LOCAL_PLACE_ID ? null : room.placeId);
-  setActiveProject(null);
+  const projectId = channelProjectIdOf(room);
+  setActiveProject(projectId);
   startNew.value = false;
   preferAgentId.value = session.agentId;
   chatInstance.value += 1;
@@ -896,6 +951,7 @@ async function openChannel(room: Room): Promise<void> {
   resetRoomChrome();
   path.value = openRoom(room.placeId, session.id, room.title, {
     kind: "channel",
+    projectId,
     roomId: room.id,
   });
   void loadMemberships();
@@ -913,7 +969,7 @@ function canManageChannel(): boolean {
 }
 
 async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
-  const placeId = path.value.placeId;
+  const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID || !canManageChannel()) return;
   const title = channelTitle.value.trim();
   const picked = channelPicked.value.filter((id) => agents.value.some((agent) => agent.id === id));
@@ -925,7 +981,11 @@ async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
   if (!server) return;
   try {
     const client = await clientFor(server);
-    const room = await client.createPeopleRoom({ kind, title });
+    const room = await client.createPeopleRoom({
+      kind,
+      title,
+      ...(channelProjectId.value ? { projectId: channelProjectId.value } : {}),
+    });
     for (const id of picked) {
       const agent = agents.value.find((item) => item.id === id);
       if (agent) await client.addPeopleRoomModel(room.id, agent.id, agent.name);
@@ -947,7 +1007,8 @@ async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
 
 async function createLocalChannel(): Promise<void> {
   if (!canCreateChannel.value) return;
-  if (path.value.placeId && path.value.placeId !== LOCAL_PLACE_ID) {
+  const createPlaceId = currentPlaceId();
+  if (createPlaceId && createPlaceId !== LOCAL_PLACE_ID) {
     await createServerRoom(roomForm.value ? "chat" : "channel");
     return;
   }
@@ -957,8 +1018,9 @@ async function createLocalChannel(): Promise<void> {
     channelError.value = t("messenger.channelNeedAgent");
     return;
   }
-  const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
-  const session = await createSession(picked[0]!, title);
+  const placeId = listPlaceId.value ?? LOCAL_PLACE_ID;
+  const projectId = channelProjectId.value || undefined;
+  const session = await createSession(picked[0]!, title, projectId);
   const now = Date.now();
   const room: Room = {
     id: newId("channel"),
@@ -966,6 +1028,7 @@ async function createLocalChannel(): Promise<void> {
     kind: "channel",
     title,
     sessionId: session.id,
+    ...(projectId ? { projectId } : {}),
     engage: picked.map((memberId) => ({ memberId })),
     capTokens: capAmount(channelCapTokens.value) || undefined,
     capMoney: capAmount(channelCapMoney.value) || undefined,
@@ -1000,6 +1063,7 @@ function closeChannelForm(): void {
   channelPicked.value = [];
   channelCapTokens.value = "";
   channelCapMoney.value = "";
+  channelProjectId.value = "";
   channelError.value = "";
 }
 
@@ -1057,7 +1121,7 @@ async function confirmDelete(): Promise<void> {
     await reloadShell();
     if (path.value.level === "room") {
       const gone = pending.keys.some((key) => key.endsWith(`:${path.value.sessionId}`) || key.endsWith(`:${path.value.roomId}`));
-      if (gone && path.value.placeId) path.value = openPlace(path.value.placeId);
+      if (gone) path.value = { ...HOME_PATH };
     }
     if (path.value.placeId && path.value.placeId !== LOCAL_PLACE_ID) await loadPeopleRooms();
   } catch (err) {
@@ -1105,7 +1169,7 @@ async function deleteListItem(key: string): Promise<void> {
 async function createPlaceProject(): Promise<void> {
   const name = projectTitle.value.trim();
   if (!name) return;
-  const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
+  const placeId = listPlaceId.value ?? LOCAL_PLACE_ID;
   try {
     const project = placeId === LOCAL_PLACE_ID
       ? await createProject(name)
@@ -1127,8 +1191,13 @@ function startPlaceChat(): void {
 }
 
 function startHomeChat(): void {
-  path.value = openPlace(LOCAL_PLACE_ID);
-  if (agents.value[0]) startChat(agents.value[0].id);
+  const agentId = agents.value[0]?.id ?? null;
+  if (!agentId) return;
+  const projectId =
+    filterProject.value !== PROJECT_FILTER_ALL && filterProject.value !== PROJECT_FILTER_NONE
+      ? filterProject.value
+      : null;
+  startChat(agentId, projectId);
 }
 
 async function addChannelPerson(name: string, accessId = ""): Promise<void> {
@@ -1364,6 +1433,7 @@ watch(projects, () => {
 
 watch(activeProjectId, (id) => {
   if (!id || path.value.level !== "room") return;
+  if (path.value.roomKind === "channel") return;
   if (path.value.roomKind === "project" && path.value.projectId === id) return;
   void reloadShell().then(() => {
     if (path.value.level !== "room" || activeProjectId.value !== id) return;
@@ -1440,7 +1510,7 @@ async function onInviteAccepted(): Promise<void> {
         <small v-if="roomCaption" class="messenger__caption">{{ roomCaption }}</small>
       </span>
       <button
-        v-if="path.level !== 'home'"
+        v-if="path.level !== 'home' || filterPlaceId"
         type="button"
         class="messenger__roster"
         :aria-pressed="rosterOpen"
@@ -1490,7 +1560,7 @@ async function onInviteAccepted(): Promise<void> {
           </svg>
         </button>
         <div v-show="!listFolded" class="messenger__list-body">
-        <template v-if="path.level === 'home'">
+        <template v-if="path.level !== 'place'">
           <label class="messenger__search">
             <span class="messenger__sr">{{ t("messenger.search") }}</span>
             <input v-model="query" type="search" :placeholder="t('messenger.searchHint')" :aria-label="t('messenger.searchHint')" />
@@ -1529,16 +1599,144 @@ async function onInviteAccepted(): Promise<void> {
               :key="place.id"
               type="button"
               class="messenger__row messenger__row--nested"
+              :class="{ 'is-on': filterPlaceId === place.id }"
+              :aria-pressed="filterPlaceId === place.id"
               @click="choosePlace(place.id)"
             >
               <span>{{ place.title }}</span>
               <small>{{ place.id === LOCAL_PLACE_ID ? t("messenger.placeLocalHint") : t("messenger.placeServerHint") }}</small>
             </button>
 
-            <template v-if="feed.favorites.length > 0">
+            <div v-if="filterPlaceId" class="messenger__toolbar">
+              <button v-if="canCreateChannel" type="button" class="messenger__action" @click="roomForm = false; channelForm = true; projectForm = false; channelProjectId = filterProject !== PROJECT_FILTER_ALL && filterProject !== PROJECT_FILTER_NONE ? filterProject : ''">{{ t("messenger.newChannel") }}</button>
+              <button type="button" class="messenger__action" @click="projectForm = true; channelForm = false">{{ t("messenger.newProject") }}</button>
+              <button v-if="!inviteOpen" type="button" class="messenger__action" @click="inviteOpen = true; issueOpen = false">{{ t("messenger.acceptInvite") }}</button>
+              <button v-if="canIssue && !issueOpen" type="button" class="messenger__action" @click="issueOpen = true; inviteOpen = false">{{ t("messenger.issueInvite") }}</button>
+            </div>
+            <InviteAccept
+              v-if="filterPlaceId && inviteOpen"
+              :actor="actor"
+              :place-title="placeTitleOf"
+              @close="inviteOpen = false"
+              @accepted="onInviteAccepted"
+            />
+            <InviteIssue
+              v-if="filterPlaceId && issueOpen"
+              :actor="{ ...actor, memberId: peopleSelf?.id || undefined }"
+              :place-id="filterPlaceId"
+              :channels="placeChannels.map((room) => ({ id: room.id, title: room.title }))"
+              :chats="placeSessions.map((session) => ({ id: session.id, title: session.title || t('messenger.untitled') }))"
+              :projects="placeProjects.map((project) => ({ id: project.id, title: project.name }))"
+              :agents="agents"
+              @close="issueOpen = false"
+            />
+            <form v-if="filterPlaceId && projectForm" class="messenger__form" @submit.prevent="createPlaceProject">
+              <label>
+                <span>{{ t("messenger.projectName") }}</span>
+                <input v-model="projectTitle" type="text" />
+              </label>
+              <p v-if="projectError" class="messenger__empty">{{ projectError }}</p>
+              <div class="messenger__toolbar">
+                <button type="submit" class="messenger__action">{{ t("messenger.projectCreate") }}</button>
+                <button type="button" class="messenger__action" @click="projectForm = false; projectTitle = ''; projectError = ''">{{ t("messenger.cancel") }}</button>
+              </div>
+            </form>
+            <form
+              v-if="filterPlaceId && (canCreateChannel || canCreatePeopleRoom) && channelForm"
+              class="messenger__form"
+              @submit.prevent="createLocalChannel"
+            >
+              <label>
+                <span>{{ t("messenger.channelName") }}</span>
+                <input
+                  v-model="channelTitle"
+                  type="text"
+                  :placeholder="t('messenger.channelTitle')"
+                />
+              </label>
+              <label>
+                <span>{{ t("messenger.channelProject") }}</span>
+                <select v-model="channelProjectId">
+                  <option value="">{{ t("messenger.projectNone") }}</option>
+                  <option v-for="project in placeProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+                </select>
+              </label>
+              <p class="messenger__label">{{ t("messenger.channelWho") }}</p>
+              <label v-for="agent in agents" :key="agent.id" class="messenger__check">
+                <input
+                  type="checkbox"
+                  :checked="channelPicked.includes(agent.id)"
+                  @change="toggleChannelAgent(agent.id)"
+                />
+                <span>{{ agent.name }}</span>
+              </label>
+              <label>
+                <span>{{ t("messenger.capTokensLabel") }}</span>
+                <input v-model="channelCapTokens" type="number" min="0" :placeholder="t('messenger.capNone')" />
+              </label>
+              <label>
+                <span>{{ t("messenger.capMoneyLabel") }}</span>
+                <input v-model="channelCapMoney" type="number" min="0" step="0.01" :placeholder="t('messenger.capNone')" />
+              </label>
+              <p v-if="channelError" class="messenger__empty">{{ channelError }}</p>
+              <div class="messenger__toolbar">
+                <button type="submit" class="messenger__action">{{ t("messenger.channelCreate") }}</button>
+                <button type="button" class="messenger__action" @click="closeChannelForm">{{ t("messenger.cancel") }}</button>
+              </div>
+            </form>
+
+            <p class="messenger__label">{{ t("messenger.projects") }}</p>
+            <button
+              type="button"
+              class="messenger__row messenger__row--nested"
+              :class="{ 'is-on': filterProject === PROJECT_FILTER_ALL }"
+              :aria-pressed="filterProject === PROJECT_FILTER_ALL"
+              @click="chooseProjectFilter(PROJECT_FILTER_ALL)"
+            >
+              <span>{{ t("messenger.projectAll") }}</span>
+            </button>
+            <button
+              type="button"
+              class="messenger__row messenger__row--nested"
+              :class="{ 'is-on': filterProject === PROJECT_FILTER_NONE }"
+              :aria-pressed="filterProject === PROJECT_FILTER_NONE"
+              @click="chooseProjectFilter(PROJECT_FILTER_NONE)"
+            >
+              <span>{{ t("messenger.projectNone") }}</span>
+            </button>
+            <div v-for="project in visibleProjects" :key="project.id" class="messenger__project">
+              <button
+                type="button"
+                class="messenger__row messenger__row--nested"
+                :class="{ 'is-on': filterProject === project.id }"
+                :aria-pressed="filterProject === project.id"
+                @click="chooseProjectFilter(project.id)"
+              >
+                <span class="messenger__title">
+                  <span
+                    class="messenger__dot"
+                    :style="{ background: colorOfProject(project) }"
+                    aria-hidden="true"
+                  />
+                  {{ project.name }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="messenger__project-edit"
+                :aria-label="t('project.editTitle')"
+                @click="editProject(project)"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 20h4l10-10-4-4L4 16v4z" />
+                </svg>
+              </button>
+            </div>
+
+            <template v-if="visibleFavorites.length > 0">
               <p class="messenger__label">{{ t("messenger.favorites") }}</p>
               <MessengerRow
-                v-for="row in feed.favorites"
+                v-for="row in visibleFavorites"
                 :key="`fav:${row.kind}:${row.id}`"
                 nested
                 :kind="row.kind === 'channel' ? 'channel' : 'chat'"
@@ -1557,11 +1755,11 @@ async function onInviteAccepted(): Promise<void> {
             </template>
 
             <p class="messenger__label">{{ t("messenger.recentChats") }}</p>
-            <p v-if="feed.favorites.length === 0 && feed.recent.length === 0" class="messenger__empty">
+            <p v-if="visibleFavorites.length === 0 && visibleRecent.length === 0 && visibleServerChannels.length === 0" class="messenger__empty">
               {{ t("messenger.emptyRecent") }}
             </p>
             <MessengerRow
-              v-for="row in feed.recent"
+              v-for="row in visibleRecent"
               :key="`recent:${row.kind}:${row.id}`"
               nested
               :kind="row.kind === 'channel' ? 'channel' : 'chat'"
@@ -1577,6 +1775,75 @@ async function onInviteAccepted(): Promise<void> {
               @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
               @remove="askDelete([rowKey(row.kind, row.id)], row.title || t('messenger.untitled'), row.kind === 'channel')"
             />
+            <MessengerRow
+              v-for="room in visibleServerChannels"
+              :key="`server:${room.id}`"
+              nested
+              kind="channel"
+              :title="room.title"
+              :preview="t('messenger.kindChannel')"
+              :time="rowTime(room.updatedAt || Date.now())"
+              :pinned="false"
+              :selecting="selecting"
+              :selected="selectedKeys.includes(rowKey('server', room.id))"
+              :can-delete="canManageChannel()"
+              :can-favorite="false"
+              @open="openPeopleRoom(room)"
+              @toggle="toggleSelected(rowKey('server', room.id))"
+              @remove="askDelete([rowKey('server', room.id)], room.title, true)"
+            />
+            <template v-if="filterPlaceId && filterPlaceId !== LOCAL_PLACE_ID">
+              <p class="messenger__label">{{ t("messenger.people") }}</p>
+              <button
+                v-for="person in placePeopleContacts"
+                :key="person.id"
+                type="button"
+                class="messenger__row messenger__row--nested"
+                @click="openServerPerson(person.id, person.name)"
+              >
+                <span>{{ person.name }}</span>
+              </button>
+              <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
+              <MessengerRow
+                v-for="room in serverPeopleRooms.filter((item) => matchesProjectId(item.projectId, filterProject))"
+                :key="`people:${room.id}`"
+                nested
+                kind="chat"
+                :title="room.title"
+                :preview="t('messenger.kindChat')"
+                :time="rowTime(room.updatedAt || Date.now())"
+                :pinned="false"
+                :selecting="selecting"
+                :selected="selectedKeys.includes(rowKey('server', room.id))"
+                :can-delete="canManageChannel()"
+                :can-favorite="false"
+                @open="openPeopleRoom(room)"
+                @toggle="toggleSelected(rowKey('server', room.id))"
+                @remove="askDelete([rowKey('server', room.id)], room.title, false)"
+              />
+              <button
+                v-if="canCreatePeopleRoom"
+                type="button"
+                class="messenger__action"
+                @click="roomForm = true; channelForm = true; channelProjectId = ''"
+              >
+                {{ t("messenger.newRoom") }}
+              </button>
+            </template>
+            <template v-if="filterPlaceId">
+              <p class="messenger__label">{{ t("messenger.contacts") }}</p>
+              <p v-if="agents.length === 0" class="messenger__empty">{{ t("messenger.emptyContacts") }}</p>
+              <button
+                v-for="agent in agents"
+                :key="agent.id"
+                type="button"
+                class="messenger__row messenger__row--nested"
+                @click="startChat(agent.id, filterProject !== PROJECT_FILTER_ALL && filterProject !== PROJECT_FILTER_NONE ? filterProject : null)"
+              >
+                <span>{{ agent.name }}</span>
+                <small>{{ t("messenger.startChat") }}</small>
+              </button>
+            </template>
           </template>
         </template>
 
@@ -1731,6 +1998,13 @@ async function onInviteAccepted(): Promise<void> {
                 :placeholder="roomForm ? t('messenger.roomTitle') : t('messenger.channelTitle')"
               />
             </label>
+            <label v-if="!roomForm">
+              <span>{{ t("messenger.channelProject") }}</span>
+              <select v-model="channelProjectId">
+                <option value="">{{ t("messenger.projectNone") }}</option>
+                <option v-for="project in placeProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+              </select>
+            </label>
             <p class="messenger__label">{{ t("messenger.channelWho") }}</p>
             <label v-for="agent in agents" :key="agent.id" class="messenger__check">
               <input
@@ -1833,11 +2107,11 @@ async function onInviteAccepted(): Promise<void> {
           :room-cap-tokens="rosterCapTokens"
           :room-cap-money="rosterCapMoney"
           :can-manage="actor.status === 'owner' || actor.status === 'admin'"
-          :local-people="path.placeId === LOCAL_PLACE_ID"
-          :server-people="path.placeId !== LOCAL_PLACE_ID"
+          :local-people="(listPlaceId ?? LOCAL_PLACE_ID) === LOCAL_PLACE_ID"
+          :server-people="Boolean(listPlaceId && listPlaceId !== LOCAL_PLACE_ID)"
           :can-add-own-model="Boolean(openServerRoom && actor.canAddOwnModel)"
           :own-models="ownModels"
-          :need-access="path.placeId !== LOCAL_PLACE_ID"
+          :need-access="Boolean(listPlaceId && listPlaceId !== LOCAL_PLACE_ID)"
           @close="rosterOpen = false"
           @add-person="addChannelPerson"
           @open-person="openServerPerson"
@@ -1907,11 +2181,11 @@ async function onInviteAccepted(): Promise<void> {
           :room-cap-tokens="rosterCapTokens"
           :room-cap-money="rosterCapMoney"
           :can-manage="actor.status === 'owner' || actor.status === 'admin'"
-          :local-people="path.placeId === LOCAL_PLACE_ID"
-          :server-people="path.placeId !== LOCAL_PLACE_ID"
+          :local-people="(listPlaceId ?? LOCAL_PLACE_ID) === LOCAL_PLACE_ID"
+          :server-people="Boolean(listPlaceId && listPlaceId !== LOCAL_PLACE_ID)"
           :can-add-own-model="Boolean(openServerRoom && actor.canAddOwnModel)"
           :own-models="ownModels"
-          :need-access="path.placeId !== LOCAL_PLACE_ID"
+          :need-access="Boolean(listPlaceId && listPlaceId !== LOCAL_PLACE_ID)"
           @close="rosterOpen = false"
           @add-person="addChannelPerson"
           @open-person="openServerPerson"

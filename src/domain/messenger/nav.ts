@@ -1,6 +1,6 @@
 /**
  * Путь оболочки: последние, место, комната.
- * Стрелка назад поднимает на один уровень. С последних подниматься некуда.
+ * Стрелка назад возвращает к последним. С последних подниматься некуда.
  */
 
 import type { RoomKind } from "./room";
@@ -65,7 +65,6 @@ export function openRoom(
 }
 
 export function shellBack(path: ShellPath): ShellPath {
-  if (path.level === "room" && path.placeId) return openPlace(path.placeId);
-  if (path.level === "place" || path.level === "room") return { ...HOME_PATH };
+  if (path.level === "room" || path.level === "place") return { ...HOME_PATH };
   return path;
 }

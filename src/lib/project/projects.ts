@@ -17,9 +17,11 @@ import {
   getSession,
   listMessages,
   listProjects,
+  listRooms,
   listServers,
   listSessions,
   putProject,
+  putRoom,
   putSession,
 } from "@/storage/db";
 import type { CachedSummary, Project, Session } from "@/storage/types";
@@ -213,7 +215,25 @@ export async function setProjectSessions(id: string, sessionIds: string[]): Prom
   project.sessionIds = next;
   project.updatedAt = Date.now();
   await putProject(project);
+  await syncChannelRoomProjects(await listSessions());
   return project;
+}
+
+/** Канал остаётся каналом: проект комнаты следует за проектом его сессии. */
+async function syncChannelRoomProjects(sessions: Session[]): Promise<void> {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const rooms = await listRooms();
+  for (const room of rooms) {
+    if (room.kind !== "channel" || !room.sessionId) continue;
+    const session = byId.get(room.sessionId);
+    if (!session) continue;
+    const next = session.projectId;
+    if ((room.projectId ?? undefined) === next) continue;
+    const updated = { ...room, updatedAt: Date.now() };
+    if (next) updated.projectId = next;
+    else delete updated.projectId;
+    await putRoom(updated);
+  }
 }
 
 export async function addSessionToProject(id: string, sessionId: string): Promise<Project> {
@@ -264,6 +284,7 @@ export async function migrateProjectLinks(): Promise<void> {
     }
   }
   for (const project of projects) await syncProjectSessionIds(project.id);
+  await syncChannelRoomProjects(await listSessions());
 }
 
 export async function removeSessionFromProject(id: string, sessionId: string): Promise<Project> {

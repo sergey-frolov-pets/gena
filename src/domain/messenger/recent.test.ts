@@ -47,6 +47,19 @@ describe("recentFeed", () => {
     expect(feed.recent[0]?.kind).toBe("channel");
   });
 
+  it("канал без своего проекта берёт проект сессии", () => {
+    const feed = recentFeed(
+      [{ id: "sess-channel", title: "Команда", updatedAt: 4, projectId: "sklad" }],
+      [{ ...channel, id: "channel-3", pinned: false, placeId: LOCAL_PLACE_ID, sessionId: "sess-channel" }],
+      [],
+      "Это устройство",
+    );
+    expect(feed.recent).toHaveLength(1);
+    expect(feed.recent[0]?.kind).toBe("channel");
+    expect(feed.recent[0]?.room.kind).toBe("channel");
+    expect(feed.recent[0]?.room.projectId).toBe("sklad");
+  });
+
   it("комната чата не дублирует сессию", () => {
     const feed = recentFeed(
       [{ id: "s1", title: "Чат", updatedAt: 1 }],

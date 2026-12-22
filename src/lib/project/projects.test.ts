@@ -22,9 +22,11 @@ import {
   closeDb,
   listMessages,
   listProjects,
+  listRooms,
   listSessions,
   putMessage,
   putProject,
+  putRoom,
   putSession,
 } from "@/storage/db";
 
@@ -191,6 +193,32 @@ describe("projects: состав и канон projectId", () => {
     expect((await listProjects()).find((item) => item.id === project.id)?.sessionIds).toEqual([
       "sess-legacy-1",
     ]);
+  });
+
+  it("канал, которому назначили проект, остаётся каналом этого проекта", async () => {
+    const project = await createProject("Склад");
+    const session = await createSession("agent-ch", "Команда");
+    await putRoom({
+      id: "channel-crew",
+      placeId: "local",
+      kind: "channel",
+      title: "Команда",
+      sessionId: session.id,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    await addSessionToProject(project.id, session.id);
+
+    const room = (await listRooms()).find((item) => item.id === "channel-crew");
+    expect(room?.kind).toBe("channel");
+    expect(room?.projectId).toBe(project.id);
+    expect((await listSessions()).find((item) => item.id === session.id)?.projectId).toBe(project.id);
+
+    await removeSessionFromProject(project.id, session.id);
+    const cleared = (await listRooms()).find((item) => item.id === "channel-crew");
+    expect(cleared?.kind).toBe("channel");
+    expect(cleared?.projectId).toBeUndefined();
   });
 
   it("счётчик диалогов по проектам и без проекта", () => {
