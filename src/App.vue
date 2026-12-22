@@ -38,6 +38,7 @@ import { useTheme } from "@/lib/ui/theme";
 import { watchForUpdate } from "./shared/version-update";
 import { isBundleStale } from "./shared/bundle-version";
 import { useLocale } from "./i18n";
+import { openInvitesBoard } from "@/lib/messenger/invites-board";
 import { reportAppVisit, reportPage } from "./analytics/usage";
 
 type Tab = "connections" | "chat" | "sessions" | "tokens" | "balances" | "about";
@@ -49,6 +50,12 @@ const menuRoot = ref<HTMLElement | null>(null);
 function openTab(next: Tab): void {
   tab.value = next;
   menuOpen.value = false;
+}
+
+function openInvitesFromMenu(): void {
+  menuOpen.value = false;
+  tab.value = "chat";
+  openInvitesBoard();
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -253,6 +260,13 @@ onBeforeUnmount(() => {
         </svg>
       </button>
       <div v-if="menuOpen" class="menu" role="menu">
+        <button type="button" role="menuitem" @click="openInvitesFromMenu">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M3 7l9 6 9-6" />
+          </svg>
+          {{ t("app.nav.invites") }}
+        </button>
         <button type="button" role="menuitem" @click="openTab('connections')">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
@@ -331,7 +345,7 @@ onBeforeUnmount(() => {
       </div>
       <ConnectionsView v-if="tab === 'connections'" />
       <MessengerShell v-else-if="tab === 'chat'">
-        <template #chat="{ sessionId, startNew, agentId, chatKey, projectChrome, channelGate, peopleRoom, mentionPeople, roomModelIds, focusMessageId, focusRemoteId, projectSettingsId, projectSettingsRequest }">
+        <template #chat="{ sessionId, startNew, agentId, chatKey, projectChrome, channelGate, channelWorkflow, peopleRoom, mentionPeople, roomModelIds, focusMessageId, focusRemoteId, projectSettingsId, projectSettingsRequest }">
           <div :key="chatKey" class="messenger-chat-host">
             <ChatView
               :open-session-id="sessionId"
@@ -339,6 +353,7 @@ onBeforeUnmount(() => {
               :prefer-agent-id="agentId"
               :project-chrome="projectChrome"
               :channel-gate="channelGate"
+              :channel-workflow="channelWorkflow"
               :people-room="peopleRoom"
               :mention-people="mentionPeople"
               :room-model-ids="roomModelIds"

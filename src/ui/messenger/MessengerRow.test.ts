@@ -69,6 +69,17 @@ describe("MessengerRow", () => {
     wrapper.unmount();
   });
 
+  it("значок закрепления стоит слева от времени и вызывает favorite", async () => {
+    const wrapper = mount(MessengerRow, { props: rowProps });
+    const pin = wrapper.get(".messenger-row__pin");
+    const time = wrapper.get(".messenger-row__time");
+    expect(pin.element.nextElementSibling).toBe(time.element);
+    expect(pin.attributes("aria-label")).toBe("Pin");
+    await pin.trigger("click");
+    expect(wrapper.emitted("favorite")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it("без проекта кружка нет и значок не мигает", () => {
     const wrapper = mount(MessengerRow, { props: rowProps });
     expect(wrapper.find(".messenger-row__project").exists()).toBe(false);

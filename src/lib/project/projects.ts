@@ -320,6 +320,7 @@ export async function updateProject(
     backlogAt?: number;
     injectSummary?: boolean;
     injectBacklog?: boolean;
+    roles?: { id: string; name: string }[];
   },
 ): Promise<Project> {
   const projects = await listProjects();
@@ -343,6 +344,11 @@ export async function updateProject(
   }
   if (patch.injectBacklog !== undefined) {
     project.injectBacklog = patch.injectBacklog || undefined;
+  }
+  if (patch.roles !== undefined) {
+    project.roles = patch.roles
+      .map((role) => ({ id: role.id.trim(), name: role.name.trim() }))
+      .filter((role) => role.id && role.name);
   }
   project.updatedAt = Date.now();
   await putProject(project);

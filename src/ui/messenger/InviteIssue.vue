@@ -14,6 +14,7 @@ import { useLocale } from "@/i18n";
 export interface InviteTarget {
   id: string;
   title: string;
+  roles?: { roleId: string; roleName: string }[];
 }
 
 const props = defineProps<{
@@ -40,6 +41,9 @@ const qrUrl = ref("");
 const error = ref("");
 const copied = ref(false);
 const busy = ref(false);
+const roleId = ref("");
+const allowDelegate = ref(false);
+const channelRoles = computed(() => props.channels.find((item) => item.id === targetId.value)?.roles ?? []);
 
 const kinds: InviteKind[] = ["person", "model", "agent", "place", "channel", "chat", "project"];
 
@@ -93,6 +97,9 @@ async function issue(): Promise<void> {
         expiresAt: Number.isFinite(expiresAt) ? expiresAt : undefined,
         deviceLimit: deviceLimit.value > 0 ? deviceLimit.value : undefined,
         personName: kind.value === "person" ? personName.value : undefined,
+        roleId: kind.value === "channel" ? roleId.value || undefined : undefined,
+        roleName: kind.value === "channel" ? channelRoles.value.find((role) => role.roleId === roleId.value)?.roleName : undefined,
+        allowDelegate: kind.value === "channel" ? allowDelegate.value : undefined,
         contact:
           (kind.value === "model" || kind.value === "agent") && agent
             ? {
@@ -161,6 +168,17 @@ async function copyCode(): Promise<void> {
           <option value="">{{ t("messenger.inviteTarget") }}</option>
           <option v-for="item in targetOptions" :key="item.id" :value="item.id">{{ item.title }}</option>
         </select>
+      </label>
+      <label v-if="kind === 'channel' && channelRoles.length > 0">
+        <span>{{ t("messenger.inviteRole") }}</span>
+        <select v-model="roleId">
+          <option value="">{{ t("messenger.inviteRole") }}</option>
+          <option v-for="role in channelRoles" :key="role.roleId" :value="role.roleId">{{ role.roleName }}</option>
+        </select>
+      </label>
+      <label v-if="kind === 'channel'" class="invite-issue__check">
+        <input v-model="allowDelegate" type="checkbox" />
+        <span>{{ t("messenger.inviteDelegate") }}</span>
       </label>
       <label>
         <span>{{ t("messenger.inviteExpires") }}</span>

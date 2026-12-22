@@ -31,6 +31,16 @@ export interface Room {
   capTokens?: number;
   capMoney?: number;
   capCalls?: number;
+  /** Роли этого канала и кто их исполняет. */
+  channelRoles?: { roleId: string; roleName: string; memberIds: string[] }[];
+  /** Человек передал роль своей модели или агенту и остаётся в роли. */
+  roleDelegates?: { personId: string; roleId: string; memberId: string }[];
+  workflowText?: string;
+  workflowMermaid?: string;
+  workflowPrompt?: string;
+  /** JSON очереди ролей: `{ "order": ["role-id"] }`. */
+  workflowScript?: string;
+  workflowTrial?: string;
   createdAt: number;
   updatedAt: number;
 }

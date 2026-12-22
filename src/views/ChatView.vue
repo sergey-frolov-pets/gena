@@ -78,6 +78,7 @@ import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import ChatToolbar from "@/ui/components/ChatToolbar.vue";
+import { nextQueueSpeaker, parseWorkflowScript } from "@/domain/messenger/channel-roles";
 import { consumeCreateIntent } from "@/lib/chat/create-intent";
 import { channelBlock, memberCapOf } from "@/domain/messenger/channel-gate";
 import ServerSheet from "@/ui/components/ServerSheet.vue";
@@ -208,6 +209,7 @@ import SendPrivacyConfirm from "@/ui/components/SendPrivacyConfirm.vue";
 import ChatFeedSelection from "@/views/chat/ChatFeedSelection.vue";
 import ChatSelectionBanner from "@/views/chat/ChatSelectionBanner.vue";
 import { confirmPlainSend } from "@/lib/privacy/confirm-plain-send";
+import { takeProjectSettingsRequest } from "@/lib/messenger/project-settings-request";
 import { useAttachments } from "@/views/chat/useAttachments";
 import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
@@ -1006,6 +1008,13 @@ const props = withDefaults(
     /** Комната проекта показывает чип проекта. Быстрый вопрос и чат — нет. */
     projectChrome?: boolean;
     /** Канал: перечень вовлечения и уже потраченные потолки. */
+    /** Очередь ролей канала. Нет скрипта — ход выбирается как раньше. */
+    channelWorkflow?: {
+      seats: { roleId: string; roleName: string; memberIds: string[] }[];
+      delegates: { personId: string; roleId: string; memberId: string }[];
+      script: string;
+      prompt: string;
+    } | null;
     channelGate?: {
       engage: { memberId: string; limitTokens?: number; limitMoney?: number }[];
       roomCap: { tokens?: number; money?: number; calls?: number };
@@ -1037,6 +1046,7 @@ const props = withDefaults(
     preferAgentId: null,
     projectChrome: true,
     channelGate: null,
+    channelWorkflow: null,
     peopleRoom: null,
     mentionPeople: () => [],
     roomModelIds: null,
@@ -2296,7 +2306,7 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
       agent,
       key,
       {
-        message: text,
+        message: props.channelWorkflow?.prompt ? `${props.channelWorkflow.prompt}\n\n${text}` : text,
         media,
         attachments,
         sessionId: session.id,
@@ -2496,6 +2506,14 @@ async function sendWithoutModel(): Promise<boolean> {
     if (!props.peopleRoom) return false;
   } else if (!props.peopleRoom && !props.channelGate) {
     return false;
+  } else if (!called && props.channelWorkflow?.script) {
+    const script = parseWorkflowScript(props.channelWorkflow.script);
+    const turns = messages.value.filter((item) => item.role === "assistant").length;
+    const speaker = nextQueueSpeaker(script, props.channelWorkflow.seats, props.channelWorkflow.delegates, turns);
+    if (speaker && agents.value.some((agent) => agent.id === speaker)) {
+      if (agentId.value !== speaker) await chooseAgent(speaker);
+      return false;
+    }
   }
 
   const session = activeSession.value;
@@ -3892,7 +3910,7 @@ watch(
   () => props.projectSettingsRequest,
   async (request) => {
     const id = props.projectSettingsId;
-    if (!request || !id) return;
+    if (!takeProjectSettingsRequest(request) || !id) return;
     await refreshHeaderProjects();
     openProjectEditById(id);
   },

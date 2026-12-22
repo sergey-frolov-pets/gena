@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { inviteCode, type Invite } from "@/domain/messenger/invite";
-import { closeDb, getAgent, putInvite } from "@/storage/db";
+import { closeDb, getAgent, getInvite, getRoom, putInvite, putRoom } from "@/storage/db";
 import { listMemberships } from "@/storage/db";
-import { acceptInviteCode, issueInvite, placeHasMember, previewInviteCode } from "./invite-accept";
+import { acceptInviteCode, issueInvite, placeHasMember, previewInviteCode, revokeInvite } from "./invite-accept";
 
 const DB_NAME = "gena";
 const owner = { memberKind: "person" as const, status: "owner" as const, canAddOwnModel: true };
@@ -86,5 +86,38 @@ describe("acceptInviteCode", () => {
 
     const again = await acceptInviteCode(issued.code, { ...member, memberId: "person-other" }, 10);
     expect(again).toMatchObject({ ok: false, reason: "exhausted" });
+  });
+
+  it("принятие роли сажает человека, хранит имя и отзыв закрывает приглашение", async () => {
+    await putRoom({
+      id: "channel-role",
+      placeId: "local",
+      kind: "channel",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const issued = await issueInvite({
+      kind: "channel",
+      targetId: "channel-role",
+      placeId: "local",
+      createdBy: "person:local",
+      roleId: "author",
+      roleName: "Автор",
+      allowDelegate: true,
+    }, owner, 20);
+    expect(issued.ok).toBe(true);
+    if (!issued.ok) return;
+    const accepted = await acceptInviteCode(issued.code, { ...owner, memberId: "person-anna", name: "Анна" }, 21);
+    expect(accepted.ok).toBe(true);
+    const room = await getRoom("channel-role");
+    expect(room?.channelRoles).toEqual([{ roleId: "author", roleName: "Автор", memberIds: ["person-anna"] }]);
+    const stored = await getInvite(issued.invite.id);
+    expect(stored?.accepted).toEqual([{ memberId: "person-anna", name: "Анна", at: 21 }]);
+    const membership = (await listMemberships("channel", "channel-role")).find((row) => row.memberId === "person-anna");
+    expect(membership).toMatchObject({ name: "Анна", role: "Автор", canAddOwnModel: true });
+    expect(await revokeInvite(issued.invite.id, { ...member, memberId: "person-anna" })).toBe(false);
+    expect(await revokeInvite(issued.invite.id, { ...owner, memberId: "person:local" })).toBe(true);
+    expect((await getInvite(issued.invite.id))?.revoked).toBe(true);
   });
 });

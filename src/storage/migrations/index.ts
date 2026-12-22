@@ -11,6 +11,7 @@ import { migrationV10 } from "./v10";
 import { migrationV11 } from "./v11";
 import { migrationV12 } from "./v12";
 import { migrationV13 } from "./v13";
+import { migrationV14 } from "./v14";
 import { migrationV2 } from "./v2";
 import { migrationV3 } from "./v3";
 import { migrationV4 } from "./v4";
@@ -36,6 +37,7 @@ export const MIGRATIONS: Migration[] = [
   migrationV11,
   migrationV12,
   migrationV13,
+  migrationV14,
 ];
 
 /** Версия базы = последняя ступень. */
