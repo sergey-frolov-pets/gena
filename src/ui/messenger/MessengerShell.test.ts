@@ -517,6 +517,74 @@ describe("MessengerShell", () => {
     expect(chat!.text()).not.toContain("Chat ·");
     expect(channel!.text()).not.toContain("Channel ·");
     expect(chat!.find(".messenger-row__meta").exists()).toBe(false);
+    expect(chat!.get(".messenger-row__preview").text()).toBe("This device · Helper");
+    expect(channel!.get(".messenger-row__preview").text()).toBe("This device");
+  });
+
+  it("вторая строка показывает место и кого можно звать", async () => {
+    const session = {
+      id: "sess-detail",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 1,
+    };
+    await putSession(session);
+    await putMessage({
+      id: "msg-detail",
+      sessionId: session.id,
+      role: "user",
+      content: "Смета на неделю готова",
+      createdAt: 2,
+    });
+    await putRoom({
+      id: "room-detail",
+      placeId: "local",
+      kind: "channel",
+      title: "Редакция",
+      sessionId: "sess-channel-detail",
+      engage: [{ memberId: "agent-1" }, { memberId: "agent-2" }],
+      createdAt: 1,
+      updatedAt: 3,
+    });
+    await putSession({
+      id: "sess-channel-detail",
+      agentId: "agent-1",
+      title: "Редакция",
+      createdAt: 1,
+      updatedAt: 3,
+      messageCount: 0,
+    });
+    sessions.value = [
+      session,
+      {
+        id: "sess-channel-detail",
+        agentId: "agent-1",
+        title: "Редакция",
+        createdAt: 1,
+        updatedAt: 3,
+        messageCount: 0,
+      },
+    ];
+    sessionsLoaded.value = true;
+    agents.value = [agent(), { ...agent(), id: "agent-2", name: "Writer" }];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect
+      .poll(() =>
+        wrapper
+          .findAll(".messenger-row")
+          .find((row) => row.text().includes("Редакция"))
+          ?.get(".messenger-row__preview")
+          .text(),
+      )
+      .toBe("This device · Helper, Writer");
+    const chat = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
+    const channel = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Редакция"));
+    expect(chat!.get(".messenger-row__preview").text()).toBe("This device · Helper");
+    expect(channel!.get(".messenger-row__mark").text()).toBe("📢");
+    expect(chat!.text()).not.toContain("Смета на неделю готова");
   });
 
   it("на широком экране панель сворачивается и выбор запоминается", async () => {
