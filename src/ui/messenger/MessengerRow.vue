@@ -1,15 +1,21 @@
 <script setup lang="ts">
 /**
- * Строка чата или канала: тип, превью, время и меню.
+ * Строка чата или канала: значок типа, название, превью, время и меню.
  * В режиме выбора строка только отмечается.
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useLocale } from "@/i18n";
+
+/** Значки из согласованного макета списка. */
+const ROW_MARK = {
+  chat: "💬",
+  channel: "📢",
+} as const;
 
 const props = withDefaults(
   defineProps<{
+    kind: keyof typeof ROW_MARK;
     title: string;
-    meta: string;
     preview: string;
     time: string;
     pinned: boolean;
@@ -32,6 +38,11 @@ const emit = defineEmits<{
 const { t } = useLocale();
 const menuOpen = ref(false);
 
+const mark = computed(() => ROW_MARK[props.kind]);
+const kindLabel = computed(() =>
+  props.kind === "channel" ? t("messenger.kindChannel") : t("messenger.kindChat"),
+);
+
 function onRow(): void {
   if (props.selecting) emit("toggle");
   else emit("open");
@@ -50,13 +61,18 @@ function pick(action: "open" | "favorite" | "remove"): void {
     <label v-if="selecting" class="messenger-row__pick">
       <input type="checkbox" :checked="selected" @change="emit('toggle')" />
     </label>
-    <button type="button" class="messenger-row__main" @click="onRow">
-      <span class="messenger-row__top">
+    <button
+      type="button"
+      class="messenger-row__main"
+      :aria-label="`${kindLabel}: ${title}`"
+      @click="onRow"
+    >
+      <span class="messenger-row__mark" aria-hidden="true">{{ mark }}</span>
+      <span class="messenger-row__body">
         <span class="messenger-row__title">{{ title }}</span>
-        <span class="messenger-row__time">{{ time }}</span>
+        <span class="messenger-row__preview">{{ preview }}</span>
       </span>
-      <span class="messenger-row__meta">{{ meta }}</span>
-      <span class="messenger-row__preview">{{ preview }}</span>
+      <span class="messenger-row__time">{{ time }}</span>
     </button>
     <div v-if="!selecting" class="messenger-row__menu">
       <button
@@ -84,8 +100,8 @@ function pick(action: "open" | "favorite" | "remove"): void {
 <style scoped>
 .messenger-row {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
   width: 100%;
 }
 .messenger-row.is-nested {
@@ -97,44 +113,51 @@ function pick(action: "open" | "favorite" | "remove"): void {
 .messenger-row__pick {
   display: inline-flex;
   align-items: center;
-  margin: 10px 0 0;
+  margin: 0;
 }
 .messenger-row__main {
-  display: flex;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
   flex: 1 1 auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 8px;
+  padding: 6px 4px;
   text-align: start;
 }
-.messenger-row__top {
+.messenger-row__mark {
+  font-size: 15px;
+  line-height: 1;
+}
+.messenger-row__body {
   display: flex;
-  width: 100%;
-  gap: 8px;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 .messenger-row__title {
-  flex: 1 1 auto;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
 }
-.messenger-row__time,
-.messenger-row__meta,
-.messenger-row__preview {
+.messenger-row__preview,
+.messenger-row__time {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.25;
 }
 .messenger-row__preview {
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.messenger-row__time {
+  flex: none;
 }
 .messenger-row__menu {
   position: relative;
@@ -143,7 +166,7 @@ function pick(action: "open" | "favorite" | "remove"): void {
 .messenger-row__more {
   border: 0;
   background: transparent;
-  padding: 8px 6px;
+  padding: 6px 4px;
   color: var(--muted);
 }
 .messenger-row__actions {

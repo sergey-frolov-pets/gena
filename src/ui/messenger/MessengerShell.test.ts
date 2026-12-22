@@ -2,7 +2,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, listRooms, putInvite, putMessage, putProject, putSession } from "@/storage/db";
+import { closeDb, listRooms, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import MessengerShell from "./MessengerShell.vue";
@@ -391,6 +391,43 @@ describe("MessengerShell", () => {
     await expect.poll(async () => (await listRooms()).find((room) => room.sessionId === session.id)?.engage?.map((item) => item.memberId)).toEqual([
       "agent-2",
     ]);
+  });
+
+  it("чат и канал в списке начинаются с разных значков", async () => {
+    const session = {
+      id: "sess-mark",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    };
+    await putSession(session);
+    await putRoom({
+      id: "room-mark",
+      placeId: "local",
+      kind: "channel",
+      title: "Редакция",
+      createdAt: 1,
+      updatedAt: 3,
+    });
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.findAll(".messenger-row").some((row) => row.text().includes("Редакция"))).toBe(true);
+    const chat = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
+    const channel = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Редакция"));
+    expect(chat).toBeTruthy();
+    expect(channel).toBeTruthy();
+    expect(chat!.get(".messenger-row__mark").text()).toBe("💬");
+    expect(channel!.get(".messenger-row__mark").text()).toBe("📢");
+    expect(chat!.get(".messenger-row__title").text()).toBe("Смета");
+    expect(channel!.get(".messenger-row__title").text()).toBe("Редакция");
+    expect(chat!.text()).not.toContain("Chat ·");
+    expect(channel!.text()).not.toContain("Channel ·");
+    expect(chat!.find(".messenger-row__meta").exists()).toBe(false);
   });
 
   it("на широком экране панель сворачивается и выбор запоминается", async () => {
