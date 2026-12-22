@@ -498,12 +498,6 @@ function editProject(project: Project): void {
   projectSettingsRequest.value += 1;
 }
 
-function rowMeta(row: RecentRow): string {
-  if (row.place.kind === "local") return t("messenger.localPlace");
-  if (!row.place.placeId) return t("messenger.placeUnknown");
-  return servers.value.find((server) => server.id === row.place.placeId)?.name || t("messenger.placeUnknown");
-}
-
 function storedRoom(session: Session): Room | undefined {
   return rooms.value.find((room) => {
     if (room.sessionId && room.sessionId === session.id) return true;
@@ -1020,11 +1014,6 @@ function rowTime(updatedAt: number): string {
 function sessionPreview(sessionId: string | undefined): string {
   if (!sessionId) return t("messenger.emptyPhrase");
   return lastPreview(allMessages.value, sessionId) || t("messenger.emptyPhrase");
-}
-
-function sessionAgentName(sessionId: string): string {
-  const session = sessions.value.find((item) => item.id === sessionId);
-  return agents.value.find((item) => item.id === session?.agentId)?.name ?? "";
 }
 
 function toggleSelected(key: string): void {
@@ -1552,8 +1541,8 @@ async function onInviteAccepted(): Promise<void> {
                 v-for="row in feed.favorites"
                 :key="`fav:${row.kind}:${row.id}`"
                 nested
-                :title="`${row.kind === 'channel' ? t('messenger.kindChannel') : t('messenger.kindChat')} · ${row.title || t('messenger.untitled')}`"
-                :meta="rowMeta(row)"
+                :kind="row.kind === 'channel' ? 'channel' : 'chat'"
+                :title="row.title || t('messenger.untitled')"
                 :preview="row.kind === 'session' ? sessionPreview(row.id) : sessionPreview(rooms.find((item) => item.id === row.id)?.sessionId)"
                 :time="rowTime(row.updatedAt)"
                 :pinned="row.pinned"
@@ -1575,8 +1564,8 @@ async function onInviteAccepted(): Promise<void> {
               v-for="row in feed.recent"
               :key="`recent:${row.kind}:${row.id}`"
               nested
-              :title="`${row.kind === 'channel' ? t('messenger.kindChannel') : t('messenger.kindChat')} · ${row.title || t('messenger.untitled')}`"
-              :meta="rowMeta(row)"
+              :kind="row.kind === 'channel' ? 'channel' : 'chat'"
+              :title="row.title || t('messenger.untitled')"
               :preview="row.kind === 'session' ? sessionPreview(row.id) : sessionPreview(rooms.find((item) => item.id === row.id)?.sessionId)"
               :time="rowTime(row.updatedAt)"
               :pinned="row.pinned"
@@ -1669,8 +1658,8 @@ async function onInviteAccepted(): Promise<void> {
             v-for="room in placeChannels"
             :key="room.id"
             nested
+            kind="channel"
             :title="room.title"
-            :meta="t('messenger.kindChannel')"
             :preview="sessionPreview(room.sessionId)"
             :time="rowTime(room.updatedAt)"
             :pinned="room.pinned === true"
@@ -1686,8 +1675,8 @@ async function onInviteAccepted(): Promise<void> {
             v-for="room in serverChannels"
             :key="room.id"
             nested
+            kind="channel"
             :title="room.title"
-            :meta="t('messenger.kindChannel')"
             :preview="t('messenger.kindChannel')"
             :time="rowTime(room.updatedAt || Date.now())"
             :pinned="false"
@@ -1706,8 +1695,8 @@ async function onInviteAccepted(): Promise<void> {
               v-for="room in serverPeopleRooms"
               :key="room.id"
               nested
+              kind="chat"
               :title="room.title"
-              :meta="t('messenger.kindChat')"
               :preview="t('messenger.kindChat')"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
@@ -1803,8 +1792,8 @@ async function onInviteAccepted(): Promise<void> {
             v-for="session in placeSessions"
             :key="session.id"
             nested
+            kind="chat"
             :title="session.title || t('messenger.untitled')"
-            :meta="sessionAgentName(session.id) || t('messenger.kindChat')"
             :preview="sessionPreview(session.id)"
             :time="rowTime(session.updatedAt)"
             :pinned="session.pinned === true"
