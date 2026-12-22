@@ -135,12 +135,21 @@ async function accept(): Promise<void> {
   justify-content: space-between;
   gap: 8px;
 }
-.invite__close,
+.invite__close {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
 .invite__form button,
 .invite__card button {
-  border: 0;
-  background: transparent;
-  padding: 4px 6px;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 .invite__form,
 .invite__card {

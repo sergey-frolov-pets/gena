@@ -291,8 +291,20 @@ function submitOwnModel(): void {
   width: auto;
 }
 .roster__engage input {
-  width: auto;
+  width: 1rem;
+  height: 1rem;
   margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  flex: 0 0 auto;
+}
+.roster__add button {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 .roster__role,
 .roster__limit {

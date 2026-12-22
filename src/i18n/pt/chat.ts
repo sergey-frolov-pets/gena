@@ -3,6 +3,11 @@ import type { LocaleMessages } from "../types";
 export const chatMessages = {
   "chat.agent": "Agente",
   "chat.write": "Escrever uma mensagem…",
+  "chat.toolNew": "Nova",
+  "chat.toolSummary": "Resumo",
+  "chat.toolMasks": "Máscaras",
+  "chat.toolSave": "Guardar",
+  "chat.toolSpeak": "Ouvir",
   "chat.quickReplies": "Mensagens padrão",
   "chat.attachFile": "Anexar arquivo ou imagem",
   "chat.resumeTurn": "Continuando a solicitação anterior…",

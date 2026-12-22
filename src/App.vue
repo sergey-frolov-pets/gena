@@ -348,6 +348,7 @@ onBeforeUnmount(() => {
               :focus-remote-id="focusRemoteId"
               :project-settings-id="projectSettingsId"
               :project-settings-request="projectSettingsRequest"
+              :keep-composer="true"
               @open-tokens="openTab('tokens')"
               @open-about="openTab('about')"
             />
@@ -532,6 +533,12 @@ onBeforeUnmount(() => {
 .topbar-tools :deep(.chat-panel__tool) {
   width: var(--icon-btn-size);
   height: var(--icon-btn-size);
+}
+
+.topbar-tools :deep(.chat-panel__tool.is-labeled) {
+  width: auto;
+  min-width: var(--icon-btn-size);
+  padding: 0 8px;
 }
 
 .back-btn {

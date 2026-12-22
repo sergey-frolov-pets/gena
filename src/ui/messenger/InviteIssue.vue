@@ -199,12 +199,21 @@ async function copyCode(): Promise<void> {
   justify-content: space-between;
   gap: 8px;
 }
-.invite-issue__close,
+.invite-issue__close {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
 .invite-issue__form button,
 .invite-issue__result button {
-  border: 0;
-  background: transparent;
-  padding: 4px 6px;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 .invite-issue__form,
 .invite-issue__result {

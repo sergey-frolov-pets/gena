@@ -3,6 +3,11 @@ import type { LocaleMessages } from "../types";
 export const chatMessages = {
   "chat.agent": "Агент",
   "chat.write": "Написать сообщение…",
+  "chat.toolNew": "Новый",
+  "chat.toolSummary": "Сводка",
+  "chat.toolMasks": "Маски",
+  "chat.toolSave": "Сохранить",
+  "chat.toolSpeak": "Озвучить",
   "chat.quickReplies": "Стандартные сообщения",
   "chat.attachFile": "Прикрепить файл или изображение",
   "chat.resumeTurn": "Продолжаю предыдущий запрос…",

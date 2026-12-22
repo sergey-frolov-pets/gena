@@ -239,6 +239,27 @@ func TestScopedGuestDoesNotSeeRootChannel(t *testing.T) {
 	}
 }
 
+func TestOwnerDeletesRoomAndMemberCannot(t *testing.T) {
+	srv, _ := newAuthServer(t)
+	annaAccess, annaToken := issueCode(t, srv, "Анна")
+	anna := addPerson(t, srv, "Анна", annaAccess, "member", false)
+	room := createRoom(t, srv, "secret", "channel", "Смена", "", []string{anna.ID})
+
+	code, _ := do(t, srv, http.MethodDelete, "/api/rooms/"+room.ID, nil, annaToken)
+	if code != http.StatusForbidden {
+		t.Fatalf("участник удалил канал: код %d", code)
+	}
+
+	code, raw := do(t, srv, http.MethodDelete, "/api/rooms/"+room.ID, nil, "secret")
+	if code != http.StatusOK {
+		t.Fatalf("владелец не удалил канал: код %d %s", code, raw)
+	}
+	code, _ = do(t, srv, http.MethodGet, "/api/rooms/"+room.ID, nil, "secret")
+	if code != http.StatusNotFound {
+		t.Fatalf("удалённый канал ещё читается: код %d", code)
+	}
+}
+
 func TestRoomLimitsAndMemberDM(t *testing.T) {
 	srv, _ := newAuthServer(t)
 	annaAccess, annaToken := issueCode(t, srv, "Анна")

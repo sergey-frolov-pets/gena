@@ -3,6 +3,11 @@ import type { LocaleMessages } from "../types";
 export const chatMessages = {
   "chat.agent": "智能体",
   "chat.write": "输入消息…",
+  "chat.toolNew": "新建",
+  "chat.toolSummary": "摘要",
+  "chat.toolMasks": "遮罩",
+  "chat.toolSave": "保存",
+  "chat.toolSpeak": "朗读",
   "chat.quickReplies": "常用消息",
   "chat.attachFile": "附加文件或图片",
   "chat.resumeTurn": "正在继续上一个请求…",

@@ -1025,6 +1025,8 @@ const props = withDefaults(
     projectSettingsId?: string | null;
     /** Счётчик запросов настроек: одно и то же id можно открыть повторно. */
     projectSettingsRequest?: number;
+    /** В мессенджере поле ввода остаётся открытым, в том числе на телефоне. */
+    keepComposer?: boolean;
   }>(),
   {
     openSessionId: null,
@@ -1039,6 +1041,7 @@ const props = withDefaults(
     focusRemoteId: null,
     projectSettingsId: null,
     projectSettingsRequest: 0,
+    keepComposer: false,
   },
 );
 
@@ -1307,7 +1310,7 @@ function pendingTurnFor(sessionId: string): PendingTurn | null {
 const compact = ref(
   typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches,
 );
-const composerOpen = ref(!compact.value);
+const composerOpen = ref(props.keepComposer || !compact.value);
 const composerForm = ref<HTMLFormElement | null>(null);
 
 /* Низ ленты не должен уезжать под ввод: на телефоне док ложится поверх чата. */
@@ -1531,6 +1534,10 @@ function guardBlur(): void {
 
 function syncCompact(matches: boolean): void {
   compact.value = matches;
+  if (props.keepComposer) {
+    composerOpen.value = true;
+    return;
+  }
   // Пустой диалог без поля бесполезен на любой ширине.
   if (sessionsLoaded.value && !activeSessionId.value) composerOpen.value = true;
 }
@@ -1538,6 +1545,10 @@ function syncCompact(matches: boolean): void {
 // Новый диалог (в том числе после закрытия последнего) — поле ввода сразу.
 // Ждём загрузки диалогов: до неё «нет открытого» ничего не значит.
 watch([activeSessionId, sessionsLoaded], ([id, loaded]) => {
+  if (props.keepComposer) {
+    composerOpen.value = true;
+    return;
+  }
   if (!compact.value || !loaded) return;
   if (!id) composerOpen.value = true;
 });
@@ -1551,6 +1562,7 @@ function openComposer(): void {
 
 /** Кнопка «Токены» в свёрнутом доке: включает режим (если надо) и открывает ввод. */
 function closeComposer(): void {
+  if (props.keepComposer) return;
   composerOpen.value = false;
   fieldPick.value = null;
   fieldPickAnchor.value = null;
@@ -1573,6 +1585,7 @@ function onChatTap(event: MouseEvent): void {
   // Низ панели (док, панель токенов, плашки) — не «полотно чата».
   if (target && dockEl.value?.contains(target)) return;
   if (target?.closest("button, a, input, textarea, select, details, summary")) return;
+  if (props.keepComposer) return;
   if (composerOpen.value) closeComposer();
   else openComposer();
 }
@@ -1584,7 +1597,7 @@ function onChatTap(event: MouseEvent): void {
  * выделения или подсказку ⟦…⟧ закрывало ввод вместе с ними. Проверяем весь док.
  */
 function onComposerBlur(event: FocusEvent): void {
-  if (!compact.value) return;
+  if (props.keepComposer || !compact.value) return;
   if (Date.now() < blurGuardUntil) return;
   const next = event.relatedTarget as Node | null;
   if (next && dockEl.value?.contains(next)) return;
@@ -4258,6 +4271,7 @@ provideChatState({
       :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
       :hide-project-chip="props.projectChrome === false"
       :hide-history="true"
+      :show-labels="props.keepComposer"
       @new-session="newSession"
       @toggle-guest-mode="toggleGuestMode"
       @toggle-token-mode="onShieldClick"

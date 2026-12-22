@@ -7,9 +7,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { hitFromServer, mergeSearchHits } from "@/application/server-search";
 import { openServerSession } from "@/lib/server/server-sessions";
 import ArtifactList from "@/components/ArtifactList.vue";
-import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
+import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, pinSession, removeSession, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
 import { projectScope } from "@/lib/project/project-scope";
-import { listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom, putSession } from "@/storage/db";
+import { createProject, createServerProject } from "@/lib/project/projects";
+import { deleteMembership, deleteRoom, listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom, putSession } from "@/storage/db";
+import ConfirmModal from "@/components/ConfirmModal.vue";
+import { formatRowTime, lastPreview } from "@/domain/messenger/preview";
 import { clientFor } from "@/lib/server/gena-server";
 import type { ServerPeopleRoom, ServerPerson, ServerRoomEngage } from "@/lib/server/gena-server";
 import { isServerProject } from "@/lib/app/artifacts";
@@ -39,8 +42,9 @@ import GitArtifact from "./GitArtifact.vue";
 import RoomFiles from "./RoomFiles.vue";
 import AgentWorkspace from "./AgentWorkspace.vue";
 import RoomRoster from "./RoomRoster.vue";
+import MessengerRow from "./MessengerRow.vue";
 
-const { t } = useLocale();
+const { t, locale } = useLocale();
 
 const NARROW_QUERY = "(max-width: 720px)";
 
@@ -61,16 +65,23 @@ const preferAgentId = ref<string | null>(null);
 const chatInstance = ref(0);
 const roomTab = ref<RoomTab>("chat");
 const workspaceServerId = ref("");
+const workspaceChecked = ref(false);
 const rosterOpen = ref(false);
-const placesOpen = ref(false);
+const selecting = ref(false);
+const selectedKeys = ref<string[]>([]);
+const projectForm = ref(false);
+const projectTitle = ref("");
+const projectError = ref("");
+const pendingDelete = ref<{ keys: string[]; title: string; channel: boolean; many: boolean } | null>(null);
+const deleteError = ref("");
 const settingsProjectId = ref<string | null>(null);
 const projectSettingsRequest = ref(0);
 const canManageProject = ref(true);
 const channelForm = ref(false);
 const channelTitle = ref("");
 const channelPicked = ref<string[]>([]);
-const channelCapTokens = ref(0);
-const channelCapMoney = ref(0);
+const channelCapTokens = ref("");
+const channelCapMoney = ref("");
 const channelError = ref("");
 const inviteOpen = ref(false);
 const issueOpen = ref(false);
@@ -213,12 +224,14 @@ function syncNarrow(): void {
 
 async function refreshWorkspaceServer(): Promise<void> {
   const placeId = path.value.placeId;
+  workspaceChecked.value = false;
   const candidates = servers.value.filter((server) => !placeId || placeId === LOCAL_PLACE_ID || server.id === placeId);
   for (const server of candidates) {
     try {
       const info = await (await clientFor(server)).status();
       if (info.workspace) {
         workspaceServerId.value = server.id;
+        workspaceChecked.value = true;
         return;
       }
     } catch {
@@ -226,6 +239,7 @@ async function refreshWorkspaceServer(): Promise<void> {
     }
   }
   workspaceServerId.value = "";
+  workspaceChecked.value = true;
 }
 
 async function reloadShell(): Promise<void> {
@@ -323,6 +337,24 @@ const crumbPath = computed(() => {
   if (path.value.level === "home") return t("messenger.recent");
   if (path.value.level === "place") return placeTitle.value;
   return `${placeTitle.value} / ${path.value.roomTitle}`;
+});
+
+const roomCaption = computed(() => {
+  if (path.value.level !== "room") return "";
+  const title = path.value.roomTitle;
+  if (path.value.roomKind === "channel") return `${t("messenger.kindChannel")} · ${title}`;
+  if (path.value.roomKind === "project") return `${t("messenger.kindProject")} · ${title}`;
+  const session = sessions.value.find((item) => item.id === path.value.sessionId);
+  const agent = agents.value.find((item) => item.id === (session?.agentId ?? preferAgentId.value));
+  if (agent) return t("messenger.chatWith", { name: agent.name });
+  return `${t("messenger.kindChat")} · ${title || t("messenger.untitled")}`;
+});
+
+const workspaceOff = computed(() => {
+  if (!workspaceChecked.value || workspaceServerId.value) return false;
+  if (path.value.level !== "room" || !path.value.placeId || path.value.placeId === LOCAL_PLACE_ID) return false;
+  if (peopleRoom.value) return false;
+  return path.value.roomKind === "chat" || path.value.roomKind === "quick";
 });
 
 const placeKind = computed(() => {
@@ -435,18 +467,6 @@ function sessionPlaceId(session: Session): string | null {
   const place = placeOfSession(session);
   if (place.kind === "local") return LOCAL_PLACE_ID;
   return place.placeId;
-}
-
-function projectOfId(projectId: string | null | undefined): Project | undefined {
-  if (!projectId) return undefined;
-  return projects.value.find((project) => project.id === projectId);
-}
-
-function rowProject(row: RecentRow): Project | undefined {
-  const fromRoom = projectOfId(row.room.projectId);
-  if (fromRoom) return fromRoom;
-  const session = sessions.value.find((item) => item.id === row.id);
-  return projectOfId(session?.projectId);
 }
 
 function editProject(project: Project): void {
@@ -839,15 +859,10 @@ async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
     }
     await client.patchPeopleRoom(room.id, {
       engage: picked.map((memberId) => ({ memberId })),
-      capTokens: channelCapTokens.value > 0 ? channelCapTokens.value : 0,
-      capMoney: channelCapMoney.value > 0 ? channelCapMoney.value : 0,
+      capTokens: capAmount(channelCapTokens.value),
+      capMoney: capAmount(channelCapMoney.value),
     });
-    channelForm.value = false;
-    roomForm.value = false;
-    channelTitle.value = "";
-    channelPicked.value = [];
-    channelCapTokens.value = 0;
-    channelCapMoney.value = 0;
+    closeChannelForm();
     channelError.value = "";
     await loadPeopleRooms();
     const saved = peopleRooms.value.find((item) => item.id === room.id) ?? room;
@@ -879,8 +894,8 @@ async function createLocalChannel(): Promise<void> {
     title,
     sessionId: session.id,
     engage: picked.map((memberId) => ({ memberId })),
-    capTokens: channelCapTokens.value > 0 ? channelCapTokens.value : undefined,
-    capMoney: channelCapMoney.value > 0 ? channelCapMoney.value : undefined,
+    capTokens: capAmount(channelCapTokens.value) || undefined,
+    capMoney: capAmount(channelCapMoney.value) || undefined,
     createdAt: now,
     updatedAt: now,
   };
@@ -895,14 +910,153 @@ async function createLocalChannel(): Promise<void> {
     canAddOwnModel: true,
     name: t("messenger.you"),
   });
-  channelForm.value = false;
-  channelTitle.value = "";
-  channelPicked.value = [];
-  channelCapTokens.value = 0;
-  channelCapMoney.value = 0;
-  channelError.value = "";
+  closeChannelForm();
   await reloadShell();
   await openChannel(room);
+}
+
+function capAmount(value: string): number {
+  const amount = Number(String(value).replace(",", "."));
+  return Number.isFinite(amount) && amount > 0 ? amount : 0;
+}
+
+function closeChannelForm(): void {
+  channelForm.value = false;
+  roomForm.value = false;
+  channelTitle.value = "";
+  channelPicked.value = [];
+  channelCapTokens.value = "";
+  channelCapMoney.value = "";
+  channelError.value = "";
+}
+
+function rowKey(kind: string, id: string): string {
+  return `${kind}:${id}`;
+}
+
+function rowTime(updatedAt: number): string {
+  return formatRowTime(updatedAt, Date.now(), locale.value);
+}
+
+function sessionPreview(sessionId: string | undefined): string {
+  if (!sessionId) return t("messenger.emptyPhrase");
+  return lastPreview(allMessages.value, sessionId) || t("messenger.emptyPhrase");
+}
+
+function sessionAgentName(sessionId: string): string {
+  const session = sessions.value.find((item) => item.id === sessionId);
+  return agents.value.find((item) => item.id === session?.agentId)?.name ?? "";
+}
+
+function toggleSelected(key: string): void {
+  selectedKeys.value = selectedKeys.value.includes(key)
+    ? selectedKeys.value.filter((item) => item !== key)
+    : [...selectedKeys.value, key];
+}
+
+function startSelect(): void {
+  selecting.value = true;
+  selectedKeys.value = [];
+}
+
+function stopSelect(): void {
+  selecting.value = false;
+  selectedKeys.value = [];
+}
+
+async function toggleFavoriteSession(sessionId: string, pinned: boolean): Promise<void> {
+  await pinSession(sessionId, !pinned);
+}
+
+async function toggleFavoriteRoom(room: Room): Promise<void> {
+  await putRoom({ ...room, pinned: room.pinned !== true, updatedAt: Date.now() });
+  await reloadShell();
+}
+
+function askDelete(keys: string[], title: string, channel: boolean): void {
+  deleteError.value = "";
+  pendingDelete.value = { keys, title, channel, many: keys.length > 1 };
+}
+
+async function confirmDelete(): Promise<void> {
+  const pending = pendingDelete.value;
+  if (!pending) return;
+  pendingDelete.value = null;
+  try {
+    for (const key of pending.keys) await deleteListItem(key);
+    stopSelect();
+    await loadSessions();
+    await reloadShell();
+    if (path.value.level === "room") {
+      const gone = pending.keys.some((key) => key.endsWith(`:${path.value.sessionId}`) || key.endsWith(`:${path.value.roomId}`));
+      if (gone && path.value.placeId) path.value = openPlace(path.value.placeId);
+    }
+    if (path.value.placeId && path.value.placeId !== LOCAL_PLACE_ID) await loadPeopleRooms();
+  } catch (err) {
+    deleteError.value = err instanceof Error ? err.message : t("messenger.deleteFailed");
+  }
+}
+
+async function deleteListItem(key: string): Promise<void> {
+  const split = key.indexOf(":");
+  const kind = key.slice(0, split);
+  const id = key.slice(split + 1);
+  if (kind === "session") {
+    const result = await removeSession(id);
+    if (result.message) throw new Error(result.message);
+    return;
+  }
+  if (kind === "channel") {
+    const room = rooms.value.find((item) => item.id === id);
+    if (!room) return;
+    if (room.sessionId) {
+      const result = await removeSession(room.sessionId);
+      if (result.message) throw new Error(result.message);
+    }
+    const members = await listMemberships("channel", room.id);
+    for (const member of members) await deleteMembership(member.id);
+    await deleteRoom(room.id);
+    return;
+  }
+  if (kind === "server") {
+    const placeId = path.value.placeId;
+    const server = placeId ? servers.value.find((item) => item.id === placeId) : undefined;
+    if (!server) throw new Error(t("messenger.deleteFailed"));
+    const client = await clientFor(server);
+    await client.deletePeopleRoom(id);
+    const tag = peopleRoomTag(id);
+    const session = sessions.value.find((item) => item.tags?.includes(tag) && item.serverRef === placeId);
+    if (session) await removeSession(session.id);
+  }
+}
+
+async function createPlaceProject(): Promise<void> {
+  const name = projectTitle.value.trim();
+  if (!name) return;
+  const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
+  try {
+    const project = placeId === LOCAL_PLACE_ID
+      ? await createProject(name)
+      : await createServerProject(placeId, name);
+    projectForm.value = false;
+    projectTitle.value = "";
+    projectError.value = "";
+    await reloadShell();
+    openProjectRoom(project);
+  } catch (err) {
+    projectError.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+function startPlaceChat(): void {
+  const agentId = agents.value[0]?.id ?? null;
+  if (!agentId) return;
+  startChat(agentId);
+}
+
+function startHomeChat(): void {
+  path.value = openPlace(LOCAL_PLACE_ID);
+  if (agents.value[0]) startChat(agents.value[0].id);
 }
 
 async function addChannelPerson(name: string, accessId = ""): Promise<void> {
@@ -1132,7 +1286,7 @@ watch(
 
 function tabLabel(tab: RoomTab): string {
   if (tab === "artifacts") return t("messenger.tabArtifacts");
-  if (tab === "files") return t("messenger.tabFiles");
+  if (tab === "files") return agentWorkspace.value ? t("messenger.tabAgentFiles") : t("messenger.tabFiles");
   return t("messenger.tabChat");
 }
 
@@ -1170,7 +1324,10 @@ async function onInviteAccepted(): Promise<void> {
       >
         ←
       </button>
-      <strong class="messenger__path">{{ crumbPath }}</strong>
+      <span class="messenger__heading">
+        <strong class="messenger__path">{{ crumbPath }}</strong>
+        <small v-if="roomCaption" class="messenger__caption">{{ roomCaption }}</small>
+      </span>
       <button
         v-if="path.level !== 'home'"
         type="button"
@@ -1205,8 +1362,8 @@ async function onInviteAccepted(): Promise<void> {
       <div v-if="showList" class="messenger__list">
         <template v-if="path.level === 'home'">
           <label class="messenger__search">
-            <span class="messenger__label">{{ t("messenger.search") }}</span>
-            <input v-model="query" type="search" :placeholder="t('messenger.search')" />
+            <span class="messenger__sr">{{ t("messenger.search") }}</span>
+            <input v-model="query" type="search" :placeholder="t('messenger.searchHint')" :aria-label="t('messenger.searchHint')" />
           </label>
 
           <template v-if="query.trim()">
@@ -1223,79 +1380,116 @@ async function onInviteAccepted(): Promise<void> {
           </template>
 
           <template v-else>
-            <button
-              type="button"
-              class="messenger__fold"
-              :aria-expanded="placesOpen"
-              @click="placesOpen = !placesOpen"
-            >
-              <span>{{ t("messenger.places") }}</span>
-              <span class="messenger__fold-mark" aria-hidden="true">{{ placesOpen ? "▾" : "▸" }}</span>
-            </button>
-            <template v-if="placesOpen">
-              <button
-                v-for="place in feed.places"
-                :key="place.id"
-                type="button"
-                class="messenger__row messenger__row--nested"
-                @click="choosePlace(place.id)"
-              >
-                <span>{{ place.title }}</span>
+            <div class="messenger__toolbar">
+              <button type="button" class="messenger__action" @click="selecting ? stopSelect() : startSelect()">
+                {{ selecting ? t("messenger.selectDone") : t("messenger.select") }}
               </button>
-            </template>
+              <button type="button" class="messenger__action" @click="startHomeChat">{{ t("messenger.newChat") }}</button>
+            </div>
+            <p v-if="selecting" class="messenger__empty">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</p>
+            <div v-if="selecting && selectedKeys.length > 0" class="messenger__toolbar">
+              <button type="button" class="messenger__action" @click="askDelete(selectedKeys, '', false)">{{ t("messenger.deleteSelected") }}</button>
+              <button type="button" class="messenger__action" @click="stopSelect">{{ t("messenger.cancel") }}</button>
+            </div>
+            <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
+
+            <p class="messenger__label">{{ t("messenger.places") }}</p>
+            <button
+              v-for="place in feed.places"
+              :key="place.id"
+              type="button"
+              class="messenger__row messenger__row--nested"
+              @click="choosePlace(place.id)"
+            >
+              <span>{{ place.title }}</span>
+              <small>{{ place.id === LOCAL_PLACE_ID ? t("messenger.placeLocalHint") : t("messenger.placeServerHint") }}</small>
+            </button>
 
             <template v-if="feed.favorites.length > 0">
               <p class="messenger__label">{{ t("messenger.favorites") }}</p>
-              <button
+              <MessengerRow
                 v-for="row in feed.favorites"
                 :key="`fav:${row.kind}:${row.id}`"
-                type="button"
-                class="messenger__row messenger__row--nested"
-                @click="chooseRow(row)"
-              >
-                <span class="messenger__title">
-                  <span
-                    v-if="rowProject(row)"
-                    class="messenger__dot"
-                    :style="{ background: colorOfProject(rowProject(row)!) }"
-                    aria-hidden="true"
-                  />
-                  {{ row.title || t("messenger.untitled") }}
-                </span>
-                <small>{{ rowMeta(row) }}</small>
-              </button>
+                nested
+                :title="`${row.kind === 'channel' ? t('messenger.kindChannel') : t('messenger.kindChat')} · ${row.title || t('messenger.untitled')}`"
+                :meta="rowMeta(row)"
+                :preview="row.kind === 'session' ? sessionPreview(row.id) : sessionPreview(rooms.find((item) => item.id === row.id)?.sessionId)"
+                :time="rowTime(row.updatedAt)"
+                :pinned="row.pinned"
+                :selecting="selecting"
+                :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
+                :can-delete="true"
+                @open="chooseRow(row)"
+                @toggle="toggleSelected(rowKey(row.kind, row.id))"
+                @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
+                @remove="askDelete([rowKey(row.kind, row.id)], row.title || t('messenger.untitled'), row.kind === 'channel')"
+              />
             </template>
 
             <p class="messenger__label">{{ t("messenger.recentChats") }}</p>
             <p v-if="feed.favorites.length === 0 && feed.recent.length === 0" class="messenger__empty">
               {{ t("messenger.emptyRecent") }}
             </p>
-            <button
+            <MessengerRow
               v-for="row in feed.recent"
               :key="`recent:${row.kind}:${row.id}`"
-              type="button"
-              class="messenger__row messenger__row--nested"
-              @click="chooseRow(row)"
-            >
-              <span class="messenger__title">
-                <span
-                  v-if="rowProject(row)"
-                  class="messenger__dot"
-                  :style="{ background: colorOfProject(rowProject(row)!) }"
-                  aria-hidden="true"
-                />
-                {{ row.title || t("messenger.untitled") }}
-              </span>
-              <small>{{ rowMeta(row) }}</small>
-            </button>
+              nested
+              :title="`${row.kind === 'channel' ? t('messenger.kindChannel') : t('messenger.kindChat')} · ${row.title || t('messenger.untitled')}`"
+              :meta="rowMeta(row)"
+              :preview="row.kind === 'session' ? sessionPreview(row.id) : sessionPreview(rooms.find((item) => item.id === row.id)?.sessionId)"
+              :time="rowTime(row.updatedAt)"
+              :pinned="row.pinned"
+              :selecting="selecting"
+              :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
+              :can-delete="true"
+              @open="chooseRow(row)"
+              @toggle="toggleSelected(rowKey(row.kind, row.id))"
+              @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
+              @remove="askDelete([rowKey(row.kind, row.id)], row.title || t('messenger.untitled'), row.kind === 'channel')"
+            />
           </template>
         </template>
 
         <template v-else>
           <template v-if="path.level === 'place'">
-            <button v-if="!inviteOpen" type="button" class="messenger__row messenger__row--nested" @click="inviteOpen = true; issueOpen = false">
-              <span>{{ t("messenger.acceptInvite") }}</span>
-            </button>
+            <div class="messenger__toolbar">
+              <button type="button" class="messenger__action" @click="selecting ? stopSelect() : startSelect()">
+                {{ selecting ? t("messenger.selectDone") : t("messenger.select") }}
+              </button>
+              <button type="button" class="messenger__action" :disabled="agents.length === 0" @click="startPlaceChat">{{ t("messenger.newChat") }}</button>
+              <button v-if="canCreateChannel" type="button" class="messenger__action" @click="roomForm = false; channelForm = true; projectForm = false">{{ t("messenger.newChannel") }}</button>
+              <button type="button" class="messenger__action" @click="projectForm = true; channelForm = false">{{ t("messenger.newProject") }}</button>
+            </div>
+            <p v-if="selecting" class="messenger__empty">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</p>
+            <div v-if="selecting && selectedKeys.length > 0" class="messenger__toolbar">
+              <button type="button" class="messenger__action" @click="askDelete(selectedKeys, '', false)">{{ t("messenger.deleteSelected") }}</button>
+              <button type="button" class="messenger__action" @click="stopSelect">{{ t("messenger.cancel") }}</button>
+            </div>
+            <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
+            <form v-if="projectForm" class="messenger__form" @submit.prevent="createPlaceProject">
+              <label>
+                <span>{{ t("messenger.projectName") }}</span>
+                <input v-model="projectTitle" type="text" />
+              </label>
+              <p v-if="projectError" class="messenger__empty">{{ projectError }}</p>
+              <div class="messenger__toolbar">
+                <button type="submit" class="messenger__action">{{ t("messenger.projectCreate") }}</button>
+                <button type="button" class="messenger__action" @click="projectForm = false; projectTitle = ''; projectError = ''">{{ t("messenger.cancel") }}</button>
+              </div>
+            </form>
+            <div class="messenger__toolbar">
+              <button v-if="!inviteOpen" type="button" class="messenger__action" @click="inviteOpen = true; issueOpen = false">
+                {{ t("messenger.acceptInvite") }}
+              </button>
+              <button
+                v-if="canIssue && !issueOpen"
+                type="button"
+                class="messenger__action"
+                @click="issueOpen = true; inviteOpen = false"
+              >
+                {{ t("messenger.issueInvite") }}
+              </button>
+            </div>
             <InviteAccept
               v-if="inviteOpen"
               :actor="actor"
@@ -1303,14 +1497,6 @@ async function onInviteAccepted(): Promise<void> {
               @close="inviteOpen = false"
               @accepted="onInviteAccepted"
             />
-            <button
-              v-if="canIssue && !issueOpen"
-              type="button"
-              class="messenger__row messenger__row--nested"
-              @click="issueOpen = true; inviteOpen = false"
-            >
-              <span>{{ t("messenger.issueInvite") }}</span>
-            </button>
             <InviteIssue
               v-if="issueOpen"
               :actor="{ ...actor, memberId: peopleSelf?.id || undefined }"
@@ -1337,51 +1523,68 @@ async function onInviteAccepted(): Promise<void> {
           </template>
 
           <p class="messenger__label">{{ t("messenger.channels") }}</p>
-          <button
+          <p v-if="placeChannels.length === 0 && serverChannels.length === 0" class="messenger__empty">{{ t("messenger.emptyChannels") }}</p>
+          <MessengerRow
             v-for="room in placeChannels"
             :key="room.id"
-            type="button"
-            class="messenger__row messenger__row--nested"
-            @click="openChannel(room)"
-          >
-            <span>{{ room.title }}</span>
-          </button>
-          <button
+            nested
+            :title="room.title"
+            :meta="t('messenger.kindChannel')"
+            :preview="sessionPreview(room.sessionId)"
+            :time="rowTime(room.updatedAt)"
+            :pinned="room.pinned === true"
+            :selecting="selecting"
+            :selected="selectedKeys.includes(rowKey('channel', room.id))"
+            :can-delete="true"
+            @open="openChannel(room)"
+            @toggle="toggleSelected(rowKey('channel', room.id))"
+            @favorite="toggleFavoriteRoom(room)"
+            @remove="askDelete([rowKey('channel', room.id)], room.title, true)"
+          />
+          <MessengerRow
             v-for="room in serverChannels"
             :key="room.id"
-            type="button"
-            class="messenger__row messenger__row--nested"
-            @click="openPeopleRoom(room)"
-          >
-            <span>{{ room.title }}</span>
-          </button>
-          <button
-            v-if="canCreateChannel"
-            type="button"
-            class="messenger__row messenger__row--nested"
-            @click="roomForm = false; channelForm = !channelForm"
-          >
-            <span>{{ t("messenger.newChannel") }}</span>
-          </button>
+            nested
+            :title="room.title"
+            :meta="t('messenger.kindChannel')"
+            :preview="t('messenger.kindChannel')"
+            :time="rowTime(room.updatedAt || Date.now())"
+            :pinned="false"
+            :selecting="selecting"
+            :selected="selectedKeys.includes(rowKey('server', room.id))"
+            :can-delete="canManageChannel()"
+            :can-favorite="false"
+            @open="openPeopleRoom(room)"
+            @toggle="toggleSelected(rowKey('server', room.id))"
+            @remove="askDelete([rowKey('server', room.id)], room.title, true)"
+          />
 
           <template v-if="path.level === 'place' && path.placeId !== LOCAL_PLACE_ID">
             <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
-            <button
+            <MessengerRow
               v-for="room in serverPeopleRooms"
               :key="room.id"
-              type="button"
-              class="messenger__row messenger__row--nested"
-              @click="openPeopleRoom(room)"
-            >
-              <span>{{ room.title }}</span>
-            </button>
+              nested
+              :title="room.title"
+              :meta="t('messenger.kindChat')"
+              :preview="t('messenger.kindChat')"
+              :time="rowTime(room.updatedAt || Date.now())"
+              :pinned="false"
+              :selecting="selecting"
+              :selected="selectedKeys.includes(rowKey('server', room.id))"
+              :can-delete="canManageChannel()"
+              :can-favorite="false"
+              @open="openPeopleRoom(room)"
+              @toggle="toggleSelected(rowKey('server', room.id))"
+              @remove="askDelete([rowKey('server', room.id)], room.title, false)"
+            />
             <button
               v-if="canCreatePeopleRoom"
               type="button"
-              class="messenger__row messenger__row--nested"
+              class="messenger__action"
               @click="roomForm = true; channelForm = true"
             >
-              <span>{{ t("messenger.newRoom") }}</span>
+              {{ t("messenger.newRoom") }}
             </button>
           </template>
 
@@ -1390,11 +1593,15 @@ async function onInviteAccepted(): Promise<void> {
             class="messenger__form"
             @submit.prevent="createLocalChannel"
           >
-            <input
-              v-model="channelTitle"
-              type="text"
-              :placeholder="roomForm ? t('messenger.roomTitle') : t('messenger.channelTitle')"
-            />
+            <label>
+              <span>{{ t("messenger.channelName") }}</span>
+              <input
+                v-model="channelTitle"
+                type="text"
+                :placeholder="roomForm ? t('messenger.roomTitle') : t('messenger.channelTitle')"
+              />
+            </label>
+            <p class="messenger__label">{{ t("messenger.channelWho") }}</p>
             <label v-for="agent in agents" :key="agent.id" class="messenger__check">
               <input
                 type="checkbox"
@@ -1403,15 +1610,25 @@ async function onInviteAccepted(): Promise<void> {
               />
               <span>{{ agent.name }}</span>
             </label>
-            <input v-model.number="channelCapTokens" type="number" min="0" :placeholder="t('messenger.capTokens')" />
-            <input v-model.number="channelCapMoney" type="number" min="0" step="0.01" :placeholder="t('messenger.capMoney')" />
+            <label>
+              <span>{{ t("messenger.capTokensLabel") }}</span>
+              <input v-model="channelCapTokens" type="number" min="0" :placeholder="t('messenger.capNone')" />
+            </label>
+            <label>
+              <span>{{ t("messenger.capMoneyLabel") }}</span>
+              <input v-model="channelCapMoney" type="number" min="0" step="0.01" :placeholder="t('messenger.capNone')" />
+            </label>
             <p v-if="channelError" class="messenger__empty">{{ channelError }}</p>
-            <button type="submit" class="messenger__row">
-              {{ roomForm ? t("messenger.roomCreate") : t("messenger.channelCreate") }}
-            </button>
+            <div class="messenger__toolbar">
+              <button type="submit" class="messenger__action">
+                {{ roomForm ? t("messenger.roomCreate") : t("messenger.channelCreate") }}
+              </button>
+              <button type="button" class="messenger__action" @click="closeChannelForm">{{ t("messenger.cancel") }}</button>
+            </div>
           </form>
 
           <p class="messenger__label">{{ t("messenger.projects") }}</p>
+          <p v-if="placeProjects.length === 0" class="messenger__empty">{{ t("messenger.emptyProjects") }}</p>
           <div v-for="project in placeProjects" :key="project.id" class="messenger__project">
             <button
               type="button"
@@ -1440,26 +1657,27 @@ async function onInviteAccepted(): Promise<void> {
           </div>
 
           <p class="messenger__label">{{ t("messenger.chats") }}</p>
-          <button
+          <p v-if="placeSessions.length === 0" class="messenger__empty">{{ t("messenger.emptyChats") }}</p>
+          <MessengerRow
             v-for="session in placeSessions"
             :key="session.id"
-            type="button"
-            class="messenger__row messenger__row--nested"
-            :class="{ 'is-on': session.id === path.sessionId }"
-            @click="chooseSession(session)"
-          >
-            <span class="messenger__title">
-              <span
-                v-if="projectOfId(session.projectId)"
-                class="messenger__dot"
-                :style="{ background: colorOfProject(projectOfId(session.projectId)!) }"
-                aria-hidden="true"
-              />
-              {{ session.title || t("messenger.untitled") }}
-            </span>
-          </button>
+            nested
+            :title="session.title || t('messenger.untitled')"
+            :meta="sessionAgentName(session.id) || t('messenger.kindChat')"
+            :preview="sessionPreview(session.id)"
+            :time="rowTime(session.updatedAt)"
+            :pinned="session.pinned === true"
+            :selecting="selecting"
+            :selected="selectedKeys.includes(rowKey('session', session.id))"
+            :can-delete="true"
+            @open="chooseSession(session)"
+            @toggle="toggleSelected(rowKey('session', session.id))"
+            @favorite="toggleFavoriteSession(session.id, session.pinned === true)"
+            @remove="askDelete([rowKey('session', session.id)], session.title || t('messenger.untitled'), false)"
+          />
 
           <p class="messenger__label">{{ t("messenger.contacts") }}</p>
+          <p v-if="agents.length === 0" class="messenger__empty">{{ t("messenger.emptyContacts") }}</p>
           <button
             v-for="agent in agents"
             :key="agent.id"
@@ -1468,6 +1686,7 @@ async function onInviteAccepted(): Promise<void> {
             @click="startChat(agent.id)"
           >
             <span>{{ agent.name }}</span>
+            <small>{{ t("messenger.startChat") }}</small>
           </button>
         </template>
       </div>
@@ -1499,6 +1718,7 @@ async function onInviteAccepted(): Promise<void> {
 
       <div v-else-if="showRoom" class="messenger__main">
         <p v-if="localPersonNote" class="messenger__empty">{{ t("messenger.peopleLocalOnly") }}</p>
+        <p v-if="workspaceOff" class="messenger__empty">{{ t("messenger.workspaceOff") }}</p>
         <div v-show="showChat && !localPersonNote" class="messenger__chat">
           <slot
             name="chat"
@@ -1569,6 +1789,15 @@ async function onInviteAccepted(): Promise<void> {
         />
       </div>
     </div>
+    <ConfirmModal
+      :open="pendingDelete !== null"
+      :title="pendingDelete?.many ? t('messenger.deleteManyTitle') : pendingDelete?.channel ? t('messenger.deleteChannelTitle', { title: pendingDelete?.title ?? '' }) : t('messenger.deleteChatTitle', { title: pendingDelete?.title ?? '' })"
+      :message="pendingDelete?.many ? t('messenger.deleteManyText') : pendingDelete?.channel ? t('messenger.deleteChannelText') : t('messenger.deleteChatText')"
+      :confirm-label="t('messenger.delete')"
+      :cancel-label="t('messenger.cancel')"
+      @confirm="confirmDelete"
+      @cancel="pendingDelete = null"
+    />
   </section>
 </template>
 
@@ -1650,8 +1879,8 @@ async function onInviteAccepted(): Promise<void> {
   min-height: 0;
 }
 .messenger__body--split .messenger__list {
-  width: 260px;
-  flex: 0 0 260px;
+  width: 300px;
+  flex: 0 0 300px;
   border-inline-end: 1px solid var(--border);
   background: var(--panel);
 }
@@ -1797,12 +2026,71 @@ async function onInviteAccepted(): Promise<void> {
 .messenger__form {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 6px;
   padding: 4px;
 }
 .messenger__check {
   display: flex;
-  gap: 6px;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
   align-items: center;
+  width: auto;
+  margin: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.messenger__check input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  flex: 0 0 auto;
+}
+.messenger__action {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.messenger__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+}
+.messenger__heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.messenger__caption {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.messenger__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.messenger__form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.messenger__form label.messenger__check {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto;
 }
 </style>

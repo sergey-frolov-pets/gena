@@ -611,6 +611,37 @@ func (s *PeopleStore) PatchRoomLimits(roomID string, engage []RoomEngage, capTok
 	return *room, nil
 }
 
+// DeleteRoom убирает комнату, её участников и сообщения.
+func (s *PeopleStore) DeleteRoom(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	room, ok := s.rooms[id]
+	if !ok {
+		return ErrNotFound
+	}
+	removedMembers := make([]*RoomMember, 0)
+	for key, member := range s.members {
+		if member.RoomID == id {
+			removedMembers = append(removedMembers, member)
+			delete(s.members, key)
+		}
+	}
+	messages := s.messages[id]
+	delete(s.rooms, id)
+	delete(s.messages, id)
+	if err := s.saveLocked(); err != nil {
+		s.rooms[id] = room
+		for _, member := range removedMembers {
+			s.members[memberKey(member.RoomID, member.PersonID)] = member
+		}
+		if messages != nil {
+			s.messages[id] = messages
+		}
+		return err
+	}
+	return nil
+}
+
 // PatchMemberRole меняет роль участника комнаты.
 func (s *PeopleStore) PatchMemberRole(roomID, personID, role string) (RoomMember, error) {
 	role = strings.TrimSpace(role)

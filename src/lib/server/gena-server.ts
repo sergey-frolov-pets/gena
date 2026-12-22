@@ -567,6 +567,12 @@ export class GenaServerClient {
     });
   }
 
+  deletePeopleRoom(id: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(this.url, this.token, this.path("/api/rooms", id), {
+      method: "DELETE",
+    });
+  }
+
   patchPeopleRoomMember(id: string, personId: string, role: string): Promise<ServerRoomMember> {
     return request<ServerRoomMember>(
       this.url,

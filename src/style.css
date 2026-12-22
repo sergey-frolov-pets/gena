@@ -51,11 +51,39 @@ textarea {
   width: 100%;
 }
 
+/* Текстовое поле тянется на всю строку. Чекбокс и радио от этого
+   раздуваются, а подпись уезжает на противоположный край. */
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+  vertical-align: middle;
+}
+
 label {
   display: block;
   font-size: 13px;
   color: var(--muted);
   margin-bottom: 4px;
+}
+
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  cursor: pointer;
 }
 
 .field {
