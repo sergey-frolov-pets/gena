@@ -66,6 +66,7 @@ import AppFooter from "@/components/AppFooter.vue";
 import ChatComposer from "@/ui/components/ChatComposer.vue";
 import { useRoomMentions } from "@/views/chat/useRoomMentions";
 import {
+  addressedModel,
   mentionedModel,
   type MentionTarget,
 } from "@/domain/messenger/mentions";
@@ -2493,18 +2494,20 @@ async function pullPeopleRoom(): Promise<void> {
   }
 }
 
-/** Комната людей и канал без @ к модели: текст остаётся у людей, модель не зовётся. */
+/**
+ * Комната людей и канал: без @ модель не зовётся, если их несколько.
+ * Единственная модель или агент получает сообщение и без @.
+ */
 async function sendWithoutModel(): Promise<boolean> {
   const text = draft.value;
-  const called = mentionedModel(
-    text,
-    mentionTargets.value,
-    props.channelGate
-      ? new Set(props.channelGate.engage.map((entry) => entry.memberId))
-      : props.roomModelIds
-        ? new Set(props.roomModelIds)
-        : null,
-  );
+  const allowed = props.channelGate
+    ? new Set(props.channelGate.engage.map((entry) => entry.memberId))
+    : props.roomModelIds
+      ? new Set(props.roomModelIds)
+      : null;
+  const called = props.peopleRoom || props.channelGate
+    ? addressedModel(text, mentionTargets.value, allowed)
+    : mentionedModel(text, mentionTargets.value, allowed);
   if (called) {
     if (agentId.value !== called.id) await chooseAgent(called.id);
     if (!props.peopleRoom) return false;
