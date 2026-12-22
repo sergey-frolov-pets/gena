@@ -38,6 +38,8 @@ export const appMessages = {
   "messenger.replying": "يجيب",
   "messenger.noReply": "لا يوجد رد",
   "messenger.newReply": "رد جديد",
+  "messenger.filterUnanswered": "محادثات بلا رد",
+  "messenger.filterUnread": "محادثات برد جديد",
   "messenger.emptyRecent": "لا توجد محادثات بعد. افتح مكانًا واختر نموذجًا أو وكيلًا.",
   "messenger.pickPlace": "اختر مكانًا أو افتح محادثة حديثة.",
   "messenger.pickRoom": "اختر مشروعًا أو محادثة أو جهة اتصال.",

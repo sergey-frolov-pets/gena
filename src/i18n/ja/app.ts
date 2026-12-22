@@ -38,6 +38,8 @@ export const appMessages = {
   "messenger.replying": "返信中",
   "messenger.noReply": "返信なし",
   "messenger.newReply": "新しい返信",
+  "messenger.filterUnanswered": "返信のないチャット",
+  "messenger.filterUnread": "新しい返信があるチャット",
   "messenger.emptyRecent": "チャットはまだありません。場所を開き、モデルかエージェントを選んでください。",
   "messenger.pickPlace": "場所を選ぶか、最近の会話を開いてください。",
   "messenger.pickRoom": "プロジェクト、チャット、連絡先を選んでください。",

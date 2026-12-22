@@ -800,7 +800,9 @@ describe("MessengerShell", () => {
     const openRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
     const readRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Отчёт"));
     expect(openRow!.get(".messenger-row__status").text()).toBe("No reply");
+    expect(openRow!.classes()).toContain("is-unanswered");
     expect(readRow!.find(".messenger-row__status").exists()).toBe(false);
+    expect(readRow!.classes()).not.toContain("is-unanswered");
   });
 
   it("ответ, пришедший после ухода из чата, помечен как новый", async () => {
@@ -836,5 +838,110 @@ describe("MessengerShell", () => {
     await expect.poll(() => wrapper.text()).toContain("New reply");
     const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Закупка"));
     expect(row!.get(".messenger-row__status").text()).toBe("New reply");
+    expect(row!.classes()).toContain("is-unread");
+  });
+
+  it("кнопки хедера оставляют чаты без ответа и с новым ответом", async () => {
+    const unanswered = {
+      id: "sess-filter-gap",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 1,
+    };
+    const unread = {
+      id: "sess-filter-new",
+      agentId: "agent-1",
+      title: "Закупка",
+      createdAt: 1,
+      updatedAt: 4,
+      messageCount: 2,
+    };
+    const plain = {
+      id: "sess-filter-plain",
+      agentId: "agent-1",
+      title: "Отчёт",
+      createdAt: 1,
+      updatedAt: 6,
+      messageCount: 2,
+    };
+    await putSession(unanswered);
+    await putSession(unread);
+    await putSession(plain);
+    await putMessage({
+      id: "msg-filter-gap",
+      sessionId: unanswered.id,
+      role: "user",
+      content: "посчитай",
+      createdAt: 2,
+    });
+    await putMessage({
+      id: "msg-filter-new-user",
+      sessionId: unread.id,
+      role: "user",
+      content: "цена",
+      createdAt: 3,
+    });
+    await putMessage({
+      id: "msg-filter-new-answer",
+      sessionId: unread.id,
+      role: "assistant",
+      content: "сто",
+      createdAt: 4,
+    });
+    await putMessage({
+      id: "msg-filter-plain-user",
+      sessionId: plain.id,
+      role: "user",
+      content: "итог",
+      createdAt: 5,
+    });
+    await putMessage({
+      id: "msg-filter-plain-answer",
+      sessionId: plain.id,
+      role: "assistant",
+      content: "готово",
+      createdAt: 6,
+    });
+    localStorage.setItem(
+      "gena.chat.read",
+      JSON.stringify({
+        "sess-filter-gap": 2,
+        "sess-filter-new": 3,
+        "sess-filter-plain": 6,
+      }),
+    );
+    sessions.value = [unanswered, unread, plain];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.text()).toContain("New reply");
+    const gapRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
+    expect(gapRow!.classes()).toContain("is-unanswered");
+
+    await wrapper.get("[data-list=unanswered]").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Смета");
+    expect(wrapper.text()).not.toContain("Закупка");
+    expect(wrapper.text()).not.toContain("Отчёт");
+
+    await wrapper.get("[data-list=unanswered]").trigger("click");
+    await wrapper.get("[data-list=unread]").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Закупка");
+    expect(wrapper.text()).not.toContain("Смета");
+    expect(wrapper.text()).not.toContain("Отчёт");
+
+    await wrapper.get("[data-list=unanswered]").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Смета");
+    expect(wrapper.text()).toContain("Закупка");
+    expect(wrapper.text()).not.toContain("Отчёт");
+
+    await wrapper.get("[data-list=reset]").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Отчёт");
   });
 });

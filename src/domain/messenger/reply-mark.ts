@@ -26,6 +26,18 @@ export function lastTurnMessage(messages: readonly ReplyMarkMessage[]): ReplyMar
   return null;
 }
 
+/** Выключенные кнопки пропускают любую строку. Включённые оставляют свою пометку. */
+export function matchesReplyFilter(
+  mark: ReplyMark | null,
+  unanswered: boolean,
+  unread: boolean,
+): boolean {
+  if (!unanswered && !unread) return true;
+  if (mark === "unanswered") return unanswered;
+  if (mark === "unread") return unread;
+  return false;
+}
+
 export function replyMark(
   messages: readonly ReplyMarkMessage[],
   busy: boolean,

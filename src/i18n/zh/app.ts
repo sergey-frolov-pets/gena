@@ -38,6 +38,8 @@ export const appMessages = {
   "messenger.replying": "正在回复",
   "messenger.noReply": "没有回复",
   "messenger.newReply": "新回复",
+  "messenger.filterUnanswered": "没有回复的聊天",
+  "messenger.filterUnread": "有新回复的聊天",
   "messenger.emptyRecent": "还没有聊天。打开一个位置并选择模型或代理。",
   "messenger.pickPlace": "选择位置，或打开最近的对话。",
   "messenger.pickRoom": "选择项目、聊天或联系人。",

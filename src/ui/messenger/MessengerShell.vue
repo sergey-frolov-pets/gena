@@ -27,9 +27,11 @@ import { colorOfProject } from "@/lib/project/project-color";
 import { busySessionIds } from "@/lib/chat/busy-sessions";
 import {
   lastTurnMessage,
+  matchesReplyFilter,
   readReplyMarks,
   replyMark,
   writeReplyMarks,
+  type ReplyMark,
 } from "@/domain/messenger/reply-mark";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
@@ -167,6 +169,8 @@ const filterMemberships = ref<Membership[]>([]);
 const filterPlaceId = ref<string | null>(null);
 /** Фильтр проекта: все, без проекта или id проекта. */
 const filterProject = ref(PROJECT_FILTER_ALL);
+const filterUnanswered = ref(false);
+const filterUnread = ref(false);
 const inviteOpen = ref(false);
 const rolesOpen = ref(false);
 const issueOpen = ref(false);
@@ -402,7 +406,9 @@ const listFilterOn = computed(() =>
       filterProject.value !== PROJECT_FILTER_ALL ||
       filterModelId.value ||
       filterPersonId.value ||
-      filterComposition.value,
+      filterComposition.value ||
+      filterUnanswered.value ||
+      filterUnread.value,
   ),
 );
 
@@ -428,8 +434,15 @@ function factsForRow(row: RecentRow): ListRowFacts {
   };
 }
 
+function sessionPassesReplyFilter(sessionId: string | null | undefined): boolean {
+  return matchesReplyFilter(replyKind(sessionId) || null, filterUnanswered.value, filterUnread.value);
+}
+
 function rowPassesFilter(row: RecentRow): boolean {
-  return matchesListFilter(row, filterPlaceId.value, filterProject.value, listFilterExtra.value, factsForRow(row));
+  return (
+    matchesListFilter(row, filterPlaceId.value, filterProject.value, listFilterExtra.value, factsForRow(row)) &&
+    sessionPassesReplyFilter(recentSessionId(row))
+  );
 }
 
 const visibleFavorites = computed(() => feed.value.favorites.filter(rowPassesFilter));
@@ -440,7 +453,23 @@ const visibleProjects = computed(() => {
   return projects.value.filter((project) => placeIdOfProject(project) === placeId);
 });
 const visibleServerChannels = computed(() =>
-  serverChannels.value.filter((room) => matchesProjectId(room.projectId, filterProject.value)),
+  serverChannels.value.filter(
+    (room) =>
+      matchesProjectId(room.projectId, filterProject.value) &&
+      sessionPassesReplyFilter(peopleRoomSessionId(room.id)),
+  ),
+);
+const visibleServerPeopleRooms = computed(() =>
+  serverPeopleRooms.value.filter((room) => sessionPassesReplyFilter(peopleRoomSessionId(room.id))),
+);
+const visiblePlaceChannels = computed(() =>
+  placeChannels.value.filter((room) => sessionPassesReplyFilter(room.sessionId)),
+);
+const visiblePlaceServerChannels = computed(() =>
+  serverChannels.value.filter((room) => sessionPassesReplyFilter(peopleRoomSessionId(room.id))),
+);
+const visiblePlaceSessions = computed(() =>
+  placeSessions.value.filter((session) => sessionPassesReplyFilter(session.id)),
 );
 
 const filterPeople = computed(() => {
@@ -466,7 +495,9 @@ function withRemote(hit: SearchHit): SearchHit {
 }
 
 const hits = computed(() =>
-  mergeSearchHits(searchLocal(sessions.value, allMessages.value, query.value).map(withRemote), remoteHits.value),
+  mergeSearchHits(searchLocal(sessions.value, allMessages.value, query.value).map(withRemote), remoteHits.value).filter(
+    (hit) => sessionPassesReplyFilter(hit.sessionId),
+  ),
 );
 
 async function loadServerHits(needle: string): Promise<void> {
@@ -720,6 +751,8 @@ function resetListFilters(): void {
   filterModelId.value = null;
   filterPersonId.value = null;
   filterComposition.value = COMPOSITION_FILTER_ANY;
+  filterUnanswered.value = false;
+  filterUnread.value = false;
   filterOpen.value = false;
   inviteOpen.value = false;
   issueOpen.value = false;
@@ -1410,12 +1443,23 @@ function markOpenReplyRead(): void {
   markReplyRead(path.value.sessionId);
 }
 
-function replyStatus(sessionId: string | null | undefined): string {
+function replyKind(sessionId: string | null | undefined): ReplyMark | "" {
   if (!sessionId) return "";
-  const mark = replyMark(messagesOf(sessionId), sessionIsBusy(sessionId), replyReads.value[sessionId] ?? null);
+  return replyMark(messagesOf(sessionId), sessionIsBusy(sessionId), replyReads.value[sessionId] ?? null) ?? "";
+}
+
+function replyStatus(sessionId: string | null | undefined): string {
+  const mark = replyKind(sessionId);
   if (mark === "unanswered") return t("messenger.noReply");
   if (mark === "unread") return t("messenger.newReply");
   return "";
+}
+
+function toggleReplyFilter(kind: ReplyMark): void {
+  if (kind === "unanswered") filterUnanswered.value = !filterUnanswered.value;
+  else filterUnread.value = !filterUnread.value;
+  createMenuOpen.value = false;
+  filterOpen.value = false;
 }
 
 function recentProjectId(row: RecentRow): string | null {
@@ -2006,6 +2050,36 @@ async function onInviteAccepted(): Promise<void> {
           </svg>
         </button>
         <button
+          type="button"
+          class="list-search__icon"
+          data-list="unanswered"
+          :class="{ 'is-on': filterUnanswered }"
+          :aria-label="t('messenger.filterUnanswered')"
+          :aria-pressed="filterUnanswered"
+          v-tip="t('messenger.filterUnanswered')"
+          @click="toggleReplyFilter('unanswered')"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
+            <path d="M9 11h6" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="list-search__icon"
+          data-list="unread"
+          :class="{ 'is-on': filterUnread }"
+          :aria-label="t('messenger.filterUnread')"
+          :aria-pressed="filterUnread"
+          v-tip="t('messenger.filterUnread')"
+          @click="toggleReplyFilter('unread')"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
+            <circle cx="12" cy="11" r="1.15" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <button
           v-if="listFilterOn"
           type="button"
           class="list-search__icon"
@@ -2388,6 +2462,7 @@ async function onInviteAccepted(): Promise<void> {
                 :project-name="projectMarkName(recentProjectId(row))"
                 :busy="sessionIsBusy(recentSessionId(row))"
                 :status="replyStatus(recentSessionId(row))"
+                :reply="replyKind(recentSessionId(row))"
                 :selecting="selecting"
                 :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
                 :can-delete="true"
@@ -2417,6 +2492,7 @@ async function onInviteAccepted(): Promise<void> {
               :project-name="projectMarkName(recentProjectId(row))"
               :busy="sessionIsBusy(recentSessionId(row))"
               :status="replyStatus(recentSessionId(row))"
+              :reply="replyKind(recentSessionId(row))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
               :can-delete="true"
@@ -2440,6 +2516,7 @@ async function onInviteAccepted(): Promise<void> {
               :project-name="projectMarkName(room.projectId)"
               :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
               :status="replyStatus(peopleRoomSessionId(room.id))"
+              :reply="replyKind(peopleRoomSessionId(room.id))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey('server', room.id))"
               :can-delete="canManageChannel()"
@@ -2463,7 +2540,7 @@ async function onInviteAccepted(): Promise<void> {
               </button>
               <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
               <MessengerRow
-                v-for="room in serverPeopleRooms.filter((item) => matchesProjectId(item.projectId, filterProject))"
+                v-for="room in visibleServerPeopleRooms.filter((item) => matchesProjectId(item.projectId, filterProject))"
                 :key="`people:${room.id}`"
                 nested
                 kind="chat"
@@ -2475,6 +2552,7 @@ async function onInviteAccepted(): Promise<void> {
                 :project-name="projectMarkName(room.projectId)"
                 :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
                 :status="replyStatus(peopleRoomSessionId(room.id))"
+                :reply="replyKind(peopleRoomSessionId(room.id))"
                 :selecting="selecting"
                 :selected="selectedKeys.includes(rowKey('server', room.id))"
                 :can-delete="canManageChannel()"
@@ -2582,9 +2660,9 @@ async function onInviteAccepted(): Promise<void> {
           </template>
 
           <p class="messenger__label">{{ t("messenger.channels") }}</p>
-          <p v-if="placeChannels.length === 0 && serverChannels.length === 0" class="messenger__empty">{{ t("messenger.emptyChannels") }}</p>
+          <p v-if="visiblePlaceChannels.length === 0 && visiblePlaceServerChannels.length === 0" class="messenger__empty">{{ t("messenger.emptyChannels") }}</p>
           <MessengerRow
-            v-for="room in placeChannels"
+            v-for="room in visiblePlaceChannels"
             :key="room.id"
             nested
             kind="channel"
@@ -2596,6 +2674,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-name="projectMarkName(channelProjectIdOf(room))"
             :busy="sessionIsBusy(room.sessionId)"
             :status="replyStatus(room.sessionId)"
+            :reply="replyKind(room.sessionId)"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('channel', room.id))"
             :can-delete="true"
@@ -2607,7 +2686,7 @@ async function onInviteAccepted(): Promise<void> {
             @remove="askDelete([rowKey('channel', room.id)], room.title, true)"
           />
           <MessengerRow
-            v-for="room in serverChannels"
+            v-for="room in visiblePlaceServerChannels"
             :key="room.id"
             nested
             kind="channel"
@@ -2619,6 +2698,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-name="projectMarkName(room.projectId)"
             :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
             :status="replyStatus(peopleRoomSessionId(room.id))"
+            :reply="replyKind(peopleRoomSessionId(room.id))"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('server', room.id))"
             :can-delete="canManageChannel()"
@@ -2633,7 +2713,7 @@ async function onInviteAccepted(): Promise<void> {
           <template v-if="path.level === 'place' && path.placeId !== LOCAL_PLACE_ID">
             <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
             <MessengerRow
-              v-for="room in serverPeopleRooms"
+              v-for="room in visibleServerPeopleRooms"
               :key="room.id"
               nested
               kind="chat"
@@ -2645,6 +2725,7 @@ async function onInviteAccepted(): Promise<void> {
               :project-name="projectMarkName(room.projectId)"
               :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
               :status="replyStatus(peopleRoomSessionId(room.id))"
+              :reply="replyKind(peopleRoomSessionId(room.id))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey('server', room.id))"
               :can-delete="canManageChannel()"
@@ -2723,9 +2804,9 @@ async function onInviteAccepted(): Promise<void> {
           </form>
 
           <p class="messenger__label">{{ t("messenger.chats") }}</p>
-          <p v-if="placeSessions.length === 0" class="messenger__empty">{{ t("messenger.emptyChats") }}</p>
+          <p v-if="visiblePlaceSessions.length === 0" class="messenger__empty">{{ t("messenger.emptyChats") }}</p>
           <MessengerRow
-            v-for="session in placeSessions"
+            v-for="session in visiblePlaceSessions"
             :key="session.id"
             nested
             kind="chat"
@@ -2737,6 +2818,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-name="projectMarkName(session.projectId)"
             :busy="sessionIsBusy(session.id)"
             :status="replyStatus(session.id)"
+            :reply="replyKind(session.id)"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('session', session.id))"
             :can-delete="true"

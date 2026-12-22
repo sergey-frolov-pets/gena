@@ -38,6 +38,8 @@ export const appMessages = {
   "messenger.replying": "जवाब दे रहा है",
   "messenger.noReply": "कोई जवाब नहीं",
   "messenger.newReply": "नया जवाब",
+  "messenger.filterUnanswered": "बिना जवाब वाली चैट",
+  "messenger.filterUnread": "नए जवाब वाली चैट",
   "messenger.emptyRecent": "अभी कोई चैट नहीं है। स्थान खोलें और मॉडल या एजेंट चुनें।",
   "messenger.pickPlace": "स्थान चुनें या हाल की बातचीत खोलें।",
   "messenger.pickRoom": "प्रोजेक्ट, चैट या संपर्क चुनें।",

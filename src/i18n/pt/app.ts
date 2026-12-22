@@ -38,6 +38,8 @@ export const appMessages = {
   "messenger.replying": "Respondendo",
   "messenger.noReply": "Sem resposta",
   "messenger.newReply": "Nova resposta",
+  "messenger.filterUnanswered": "Conversas sem resposta",
+  "messenger.filterUnread": "Conversas com resposta nova",
   "messenger.emptyRecent": "Ainda não há conversas. Abra um lugar e escolha um modelo ou agente.",
   "messenger.pickPlace": "Escolha um lugar ou abra uma conversa recente.",
   "messenger.pickRoom": "Escolha um projeto, uma conversa ou um contato.",

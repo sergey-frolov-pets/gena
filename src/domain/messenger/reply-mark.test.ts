@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastTurnMessage, replyMark } from "./reply-mark";
+import { lastTurnMessage, matchesReplyFilter, replyMark } from "./reply-mark";
 
 describe("replyMark", () => {
   it("последняя реплика человека без ответа помечается как без ответа", () => {
@@ -29,6 +29,15 @@ describe("replyMark", () => {
 
   it("без отметки прочтения старый ответ не считается новым", () => {
     expect(replyMark([{ role: "assistant", createdAt: 5 }], false, null)).toBeNull();
+  });
+
+  it("кнопки без ответа и нового ответа можно включить вместе", () => {
+    expect(matchesReplyFilter("unanswered", false, false)).toBe(true);
+    expect(matchesReplyFilter(null, true, false)).toBe(false);
+    expect(matchesReplyFilter("unanswered", true, false)).toBe(true);
+    expect(matchesReplyFilter("unread", true, false)).toBe(false);
+    expect(matchesReplyFilter("unread", true, true)).toBe(true);
+    expect(matchesReplyFilter("unanswered", false, true)).toBe(false);
   });
 
   it("служебные сообщения хода последней репликой не становятся", () => {

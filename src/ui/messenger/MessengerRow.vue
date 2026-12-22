@@ -32,8 +32,9 @@ const props = withDefaults(
     projectName?: string;
     busy?: boolean;
     status?: string;
+    reply?: "" | "unanswered" | "unread";
   }>(),
-  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false, status: "" },
+  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false, status: "", reply: "" },
 );
 
 const emit = defineEmits<{
@@ -111,7 +112,16 @@ async function toggleMenu(): Promise<void> {
 </script>
 
 <template>
-  <div ref="rowEl" class="messenger-row" :class="{ 'is-nested': nested, 'is-selected': selected }">
+  <div
+    ref="rowEl"
+    class="messenger-row"
+    :class="{
+      'is-nested': nested,
+      'is-selected': selected,
+      'is-unanswered': reply === 'unanswered',
+      'is-unread': reply === 'unread',
+    }"
+  >
     <label v-if="selecting" class="messenger-row__pick">
       <input type="checkbox" :checked="selected" @change="emit('toggle')" />
     </label>
@@ -187,6 +197,13 @@ async function toggleMenu(): Promise<void> {
 .messenger-row.is-nested {
   padding-inline-start: 8px;
 }
+.messenger-row.is-unanswered {
+  background: var(--reply-unanswered);
+}
+.messenger-row.is-unread {
+  background: var(--reply-unread);
+}
+.messenger-row.is-selected,
 .messenger-row.is-selected .messenger-row__main {
   background: var(--panel-2);
 }
