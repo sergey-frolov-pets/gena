@@ -634,8 +634,16 @@ describe("MessengerShell", () => {
     const menu = row!.get(".messenger-row__actions").text();
     expect(menu).toContain("Move");
     expect(menu).toContain("Copy");
+    const shown: string[] = [];
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
+      shown.push(this.className);
+    };
     const move = row!.findAll("[role=menuitem]").find((item) => item.text() === "Move");
     await move!.trigger("click");
+    await flushPromises();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    expect(shown.some((name) => name.includes("messenger__relocate"))).toBe(true);
     expect(wrapper.get(".messenger__relocate").text()).toContain("Move “Смета”");
     expect(wrapper.get(".messenger__relocate").text()).toContain("This device");
     expect(wrapper.get(".messenger__relocate").text()).toContain("No project");
