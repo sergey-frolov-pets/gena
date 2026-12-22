@@ -1005,6 +1005,8 @@ const props = withDefaults(
     openSessionId?: string | null;
     startNew?: boolean;
     preferAgentId?: string | null;
+    /** Смена ключа — оболочка снова открыла чат. Сам компонент при этом не пересоздаётся. */
+    chatKey?: string;
     /** Комната проекта показывает чип проекта. Быстрый вопрос и чат — нет. */
     projectChrome?: boolean;
     /** Канал: перечень вовлечения и уже потраченные потолки. */
@@ -1044,6 +1046,7 @@ const props = withDefaults(
     openSessionId: null,
     startNew: false,
     preferAgentId: null,
+    chatKey: "",
     projectChrome: true,
     channelGate: null,
     channelWorkflow: null,
@@ -3106,21 +3109,28 @@ watch(sessionsLoaded, (loaded) => {
   void openLastSession(agentId.value);
 });
 
-let shellOpened = false;
+/** Ключ последнего открытия из оболочки. Повтор того же чата без смены ключа не перечитываем. */
+let appliedChatKey = "";
+let shellApplied = false;
 watch(
-  () => [props.openSessionId, props.startNew, props.preferAgentId, sessionsLoaded.value] as const,
-  ([sessionId, startNew, preferAgentId, loaded]) => {
-    if (!loaded || shellOpened) return;
+  () => [props.openSessionId, props.startNew, props.preferAgentId, props.chatKey, sessionsLoaded.value] as const,
+  ([sessionId, startNew, preferAgentId, chatKey, loaded]) => {
+    if (!loaded) return;
+    // Ушли к списку: ленту оболочка уже очистила, ход в фоне не трогаем.
     if (!sessionId && !startNew) return;
-    shellOpened = true;
     if (preferAgentId && agents.value.some((agent) => agent.id === preferAgentId)) {
       agentId.value = preferAgentId;
     }
+    const reopen = !shellApplied || chatKey !== appliedChatKey;
+    shellApplied = true;
+    appliedChatKey = chatKey;
     if (sessionId) {
+      // Первая реплика только что создала этот же диалог — ленту не перечитываем.
+      if (!reopen && activeSessionId.value === sessionId) return;
       void openSession(sessionId).then(() => focusFoundMessage());
       return;
     }
-    if (startNew) newSession();
+    if (startNew && reopen) newSession();
   },
   { immediate: true },
 );

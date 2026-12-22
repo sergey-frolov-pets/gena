@@ -31,8 +31,10 @@ const props = withDefaults(
     projectColor?: string;
     projectName?: string;
     busy?: boolean;
+    status?: string;
+    reply?: "" | "unanswered" | "unread";
   }>(),
-  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false },
+  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false, status: "", reply: "" },
 );
 
 const emit = defineEmits<{
@@ -58,6 +60,7 @@ const rowLabel = computed(() => {
   const parts = [`${kindLabel.value}: ${props.title}`];
   if (props.projectName) parts.push(`${t("project.ofChat")}: ${props.projectName}`);
   if (props.busy) parts.push(t("messenger.replying"));
+  if (props.status) parts.push(props.status);
   return parts.join(". ");
 });
 const projectTitle = computed(() =>
@@ -109,7 +112,16 @@ async function toggleMenu(): Promise<void> {
 </script>
 
 <template>
-  <div ref="rowEl" class="messenger-row" :class="{ 'is-nested': nested, 'is-selected': selected }">
+  <div
+    ref="rowEl"
+    class="messenger-row"
+    :class="{
+      'is-nested': nested,
+      'is-selected': selected,
+      'is-unanswered': reply === 'unanswered',
+      'is-unread': reply === 'unread',
+    }"
+  >
     <label v-if="selecting" class="messenger-row__pick">
       <input type="checkbox" :checked="selected" @change="emit('toggle')" />
     </label>
@@ -132,6 +144,7 @@ async function toggleMenu(): Promise<void> {
           <span class="messenger-row__name">{{ title }}</span>
         </span>
         <span class="messenger-row__preview">{{ preview }}</span>
+        <span v-if="status" class="messenger-row__status">{{ status }}</span>
       </span>
     </button>
     <button
@@ -184,6 +197,13 @@ async function toggleMenu(): Promise<void> {
 .messenger-row.is-nested {
   padding-inline-start: 8px;
 }
+.messenger-row.is-unanswered {
+  background: var(--reply-unanswered);
+}
+.messenger-row.is-unread {
+  background: var(--reply-unread);
+}
+.messenger-row.is-selected,
 .messenger-row.is-selected .messenger-row__main {
   background: var(--panel-2);
 }
@@ -254,10 +274,16 @@ async function toggleMenu(): Promise<void> {
   line-height: 1.25;
 }
 .messenger-row__preview,
+.messenger-row__status,
 .messenger-row__time {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.25;
+}
+.messenger-row__status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .messenger-row__pin {
   display: inline-flex;

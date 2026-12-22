@@ -20,6 +20,9 @@
   --accent: #4f8cff;
   --danger: #e5534b;
   --ok: #3fb950;
+  /* Фон строки списка: едва теплее или холоднее панели, без яркого пятна. */
+  --reply-unanswered: #252220;
+  --reply-unread: #1a2422;
   /* Режим токенов в тёмной теме: темнее обычной панели, тёплый,
      чтобы защищённый диалог отличался, но не светился.
      Обычные rgba, а не color-mix: на старых WebView он не поддерживается. */
@@ -66,6 +69,8 @@
   --accent: #0969da;
   --danger: #cf222e;
   --ok: #1a7f37;
+  --reply-unanswered: #f6f3ee;
+  --reply-unread: #eef4f0;
   --tokens-bg: #fdecec;
   --tokens-tint: rgba(207, 34, 46, 0.09);
   --tokens-edge: rgba(207, 34, 46, 0.30);

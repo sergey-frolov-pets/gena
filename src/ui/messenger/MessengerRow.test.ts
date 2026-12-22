@@ -80,6 +80,15 @@ describe("MessengerRow", () => {
     wrapper.unmount();
   });
 
+  it("строка без ответа и строка с новым ответом получают разный фон", () => {
+    const unanswered = mount(MessengerRow, { props: { ...rowProps, reply: "unanswered", status: "No reply" } });
+    const unread = mount(MessengerRow, { props: { ...rowProps, reply: "unread", status: "New reply" } });
+    expect(unanswered.get(".messenger-row").classes()).toContain("is-unanswered");
+    expect(unread.get(".messenger-row").classes()).toContain("is-unread");
+    unanswered.unmount();
+    unread.unmount();
+  });
+
   it("без проекта кружка нет и значок не мигает", () => {
     const wrapper = mount(MessengerRow, { props: rowProps });
     expect(wrapper.find(".messenger-row__project").exists()).toBe(false);
