@@ -1,6 +1,5 @@
 /**
- * Режим защиты: когда переключатель срабатывает, когда упирается в замок
- * и что происходит на экране «Новый диалог», где записи ещё нет.
+ * Режим защиты: защиту выбирают при создании, снять или включить позже нельзя.
  */
 import { ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
@@ -13,7 +12,6 @@ function setup(options: {
   links?: string[];
   entries?: number;
   names?: string[];
-  rewritten?: number;
 } = {}) {
   const sessionId = ref<string | null>(options.sessionId ?? null);
   const tokenOn = ref(options.tokenOn ?? false);
@@ -24,7 +22,7 @@ function setup(options: {
 
   const setSessionTokenMode = vi.fn(async (_id: string, on: boolean) => {
     tokenOn.value = on;
-    return { rewritten: options.rewritten ?? 0 };
+    return { rewritten: 0 };
   });
   const reloadMessages = vi.fn(async () => undefined);
 
@@ -54,34 +52,20 @@ function setup(options: {
 }
 
 describe("useTokenMode", () => {
-  it("на пустом диалоге включает намерение, а не сессию", async () => {
+  it("на пустом диалоге не включает защиту кнопкой", async () => {
     const h = setup({ entries: 2 });
     await h.toggleTokenMode();
-    expect(h.pendingMode.value).toBe(true);
+    expect(h.pendingMode.value).toBe(false);
     expect(h.setSessionTokenMode).not.toHaveBeenCalled();
-    expect(h.notices).toEqual(["chat.tokenModeOn"]);
-    expect(h.tokenSwitching.value).toBe(false);
+    expect(h.tokenLockOpen.value).toBe(true);
+    expect(h.tokenLockText.value).toBe("chat.tokenModeLocked");
   });
 
-  it("пустой справочник не мешает включить защиту", async () => {
-    const h = setup({ entries: 0 });
-    await h.toggleTokenMode();
-    expect(h.notices).toEqual(["chat.tokenModeNoEntries"]);
-  });
-
-  it("снимает защиту у диалога без связей", async () => {
+  it("защищённый диалог защиту не снимает", async () => {
     const h = setup({ sessionId: "s1", tokenOn: true });
-    await h.toggleTokenMode();
-    expect(h.setSessionTokenMode).toHaveBeenCalledWith("s1", false);
-    expect(h.tokenLockOpen.value).toBe(false);
-  });
-
-  it("связи «значение — токен» держат защиту и объясняют почему", async () => {
-    const h = setup({ sessionId: "s1", tokenOn: true, links: ["жена"] });
     await h.toggleTokenMode();
     expect(h.setSessionTokenMode).not.toHaveBeenCalled();
     expect(h.tokenLockOpen.value).toBe(true);
-    expect(h.tokenLockReason.value).toBe("links");
     expect(h.tokenLockText.value).toBe("chat.tokenModeLocked");
   });
 
@@ -92,23 +76,12 @@ describe("useTokenMode", () => {
     expect(h.tokenLockText.value).toBe("chat.tokenModeAgentLocked");
   });
 
-  it("переписанную историю перечитывает, нетронутую — нет", async () => {
-    const h = setup({ sessionId: "s1", rewritten: 3 });
-    await h.toggleTokenMode();
-    expect(h.reloadMessages).toHaveBeenCalledWith("s1");
-
-    const quiet = setup({ sessionId: "s2", rewritten: 0 });
-    await quiet.toggleTokenMode();
-    expect(quiet.reloadMessages).not.toHaveBeenCalled();
-  });
-
   it("подсказка `⟦…` показывает только имена этого диалога", () => {
     const h = setup({ sessionId: "s1", tokenOn: true });
     h.tokenTrigger.value = { query: "гор", start: 0, end: 3 } as never;
     expect(h.tokenPickNames.value).toEqual(["город"]);
     expect(h.tokenPickVisible.value).toBe(true);
 
-    // Вне защищённого режима триггер не подсказывает: значения не утекают.
     h.tokenOn.value = false;
     h.pendingMode.value = false;
     expect(h.tokenPickNames.value).toEqual([]);

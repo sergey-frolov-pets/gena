@@ -326,12 +326,11 @@ export async function setSessionTags(sessionId: string, tags: readonly string[])
 }
 
 /**
- * Перевести диалог в защищённый режим или вернуть к обычному хранению.
+ * Включить защищённый режим у только что созданного диалога.
  *
- * Переключение не только ставит флаг, но и переписывает уже сохранённые
- * сообщения: при включении значения справочника заменяются токенами,
- * при выключении — токены возвращаются в значения. Иначе история осталась бы
- * в токенах без режима, который её расшифровывает.
+ * Снять защиту нельзя: флаг ставится один раз, при создании. Включение
+ * переписывает уже сохранённые сообщения — значения справочника заменяются
+ * токенами, чтобы история не хранила настоящие значения.
  */
 export async function setSessionTokenMode(
   sessionId: string,
@@ -340,11 +339,16 @@ export async function setSessionTokenMode(
   const session = sessions.value.find((s) => s.id === sessionId);
   if (!session) return { rewritten: 0 };
 
+  // Защиту выбирают при создании. Уже созданный обычный диалог её не включает,
+  // а защищённый не снимает: иначе история снова хранила бы значения.
+  if (!enabled) return { rewritten: 0 };
+  if (session.tokenMode) return { rewritten: 0 };
+  if ((session.messageCount ?? 0) > 0) return { rewritten: 0 };
+
   // Флаг ставим сразу, до переписывания истории: переключение режима —
   // это в первую очередь подсветка и фон, а переписать сотни сообщений
   // в IndexedDB можно и секунду. Иначе первый клик выглядел «не сработал».
-  session.tokenMode = enabled ? true : undefined;
-  if (!enabled) delete session.tokenMode;
+  session.tokenMode = true;
   session.updatedAt = Date.now();
   await putSession(toRaw(session));
 

@@ -9,27 +9,19 @@ import { describe, expect, it } from "vitest";
 import ChatToolbar from "./ChatToolbar.vue";
 
 /** В приложении директивы регистрирует main.ts; в тесте — пустые заглушки.
-    Teleport заглушен: чип проекта в приложении уезжает в шапку, а здесь
-    остаётся в дереве компонента рядом с полоской кнопок. */
+    Teleport заглушен: кнопки в приложении уезжают в шапку, а здесь
+    остаются в дереве компонента. */
 const global = { directives: { tip: {}, longpress: {} }, stubs: { teleport: true } };
 
 function mountToolbar(overrides: Record<string, unknown> = {}) {
   return mount(ChatToolbar, {
     props: {
-      tabsCount: 0,
       title: "Диалог",
-      projects: [],
-      activeProjectId: null,
-      projectCounts: {},
-      looseCount: 0,
-      agentsCount: 1,
       guestView: false,
       canToggleGuestMode: false,
       guestModeBusy: false,
-      historyOpen: false,
       tokenMode: false,
       viewValues: false,
-      privacyShieldHint: "Защищённый режим",
       mdMenuOpen: false,
       mdSaved: false,
       mdWithThoughts: false,
@@ -48,29 +40,14 @@ const tool = (wrapper: ReturnType<typeof mountToolbar>, name: string) =>
   wrapper.findAll(`[data-tool="${name}"]`);
 
 describe("ChatToolbar (smoke)", () => {
-  it("шапка держит проект и карандаш, без заголовка диалога", () => {
+  it("в шапке нет выбора проекта, нового диалога и щита", () => {
     const wrapper = mountToolbar();
     expect(wrapper.find(".chat-panel__title-text").exists()).toBe(false);
-    expect(wrapper.find(".chat-panel__project-new").exists()).toBe(true);
-  });
-
-  it("новый диалог эмитит своё событие", async () => {
-    const wrapper = mountToolbar();
-    await tool(wrapper, "new")[0].trigger("click");
-    expect(wrapper.emitted("newSession")).toHaveLength(1);
-    // Серверной кнопки в шапке больше нет: серверный диалог создаётся
-    // выбором серверного проекта (см. событие `server` у переключателя).
-    expect(tool(wrapper, "server")).toHaveLength(0);
-  });
-
-  it("без агентов создание диалога недоступно", () => {
-    const wrapper = mountToolbar({ agentsCount: 0 });
-    expect(tool(wrapper, "new")[0].attributes("disabled")).toBeDefined();
-  });
-
-  it("карандаш проекта появляется, когда у диалога нет проекта", () => {
-    expect(mountToolbar({ activeProjectId: null }).find(".chat-panel__project-new").exists()).toBe(true);
-    expect(mountToolbar({ activeProjectId: "p1" }).find(".chat-panel__project-new").exists()).toBe(false);
+    expect(wrapper.find(".chat-panel__project-new").exists()).toBe(false);
+    expect(wrapper.find(".chat-panel__toolbar").exists()).toBe(false);
+    expect(tool(wrapper, "new")).toHaveLength(0);
+    expect(tool(wrapper, "shield")).toHaveLength(0);
+    expect(tool(wrapper, "history")).toHaveLength(0);
   });
 
   it("кнопка саммари эмитит summary и зеленеет, когда свежее", async () => {
@@ -81,22 +58,15 @@ describe("ChatToolbar (smoke)", () => {
     expect(wrapper.emitted("summary")).toHaveLength(1);
   });
 
-  it("кнопка истории переключает состояние через update:historyOpen", async () => {
-    const wrapper = mountToolbar();
-    await tool(wrapper, "history")[0].trigger("click");
-    expect(wrapper.emitted("update:historyOpen")).toEqual([[true]]);
-  });
-
   it("переключатель вида отдаёт значение наружу", async () => {
     const wrapper = mountToolbar({ tokenMode: true, viewValues: true });
     await tool(wrapper, "values")[0].trigger("click");
     expect(wrapper.emitted("update:viewValues")).toEqual([[false]]);
   });
 
-  it("кнопки справочника и вида появляются только в токеновом диалоге", () => {
+  it("кнопки справочника и вида появляются только в защищённом диалоге", () => {
     const plain = mountToolbar();
     const token = mountToolbar({ tokenMode: true });
-    expect(tool(plain, "shield")).toHaveLength(1); // щит есть всегда
     expect(tool(plain, "values")).toHaveLength(0);
     expect(tool(plain, "dictionary")).toHaveLength(0);
     expect(tool(token, "values")).toHaveLength(1);
@@ -116,28 +86,16 @@ describe("ChatToolbar (smoke)", () => {
     expect(wrapper.emitted("toggleGuestMode")).toHaveLength(1);
   });
 
-  it("щит в токеновом режиме нажат и без буквы S", () => {
-    const wrapper = mountToolbar({ tokenMode: true, privacyShieldHint: "Поиск данных моделью на сервере: включён" });
-    const shield = tool(wrapper, "shield")[0];
-    expect(shield.attributes("aria-pressed")).toBe("true");
-    expect(shield.attributes("aria-label")).toBe("Поиск данных моделью на сервере: включён");
-    expect(wrapper.find(".chat-panel__shield-badge").exists()).toBe(false);
-    expect(shield.text()).not.toContain("S");
-  });
-
   it("на узком экране подписи кнопок шапки скрыты", () => {
     const labeled = mountToolbar({ showLabels: true });
     expect(labeled.findAll(".chat-panel__tool-label").map((node) => node.text())).toEqual([
-      "New",
       "Summary",
-      "Masks",
       "Save",
     ]);
 
     const icons = mountToolbar({ showLabels: false });
     expect(icons.find(".chat-panel__tool-label").exists()).toBe(false);
-    expect(tool(icons, "new")[0].attributes("aria-label")).toBe("New dialog");
-    expect(tool(icons, "shield")[0].attributes("aria-label")).toBe("Защищённый режим");
+    expect(tool(icons, "summary")[0].attributes("aria-label")).toBe("Chat summary");
   });
 
   it("меню «Сохранить в md» открывается по кнопке и отдаёт элемент наружу", async () => {
@@ -170,9 +128,7 @@ describe("ChatToolbar (smoke)", () => {
   it("озвучка при доступном синтезе: кнопка речи и единое меню скорости", () => {
     const wrapper = mountToolbar({ speechAvailable: true, canSpeak: false });
     expect(tool(wrapper, "speak")).toHaveLength(1);
-    // Отдельной кнопки авто-озвучки больше нет — режим живёт в меню скорости.
     expect(tool(wrapper, "autospeak")).toHaveLength(0);
-    // Меню-чип показывает текущую скорость; toggle и список скоростей — внутри.
     expect(wrapper.get(".srm__chip").text()).toContain("1×");
     expect(tool(wrapper, "speak")[0].attributes("disabled")).toBeDefined();
   });
@@ -180,7 +136,6 @@ describe("ChatToolbar (smoke)", () => {
   it("скорость и авто-озвучка уходят наверх из меню", async () => {
     const wrapper = mountToolbar({ speechAvailable: true });
 
-    // Скорость: раскрываем меню и выбираем 1.5× в списке.
     await wrapper.get(".srm__chip").trigger("click");
     const rateRow = wrapper
       .findAll('[role="menuitemradio"]')
@@ -188,7 +143,6 @@ describe("ChatToolbar (smoke)", () => {
     await rateRow!.trigger("click");
     expect(wrapper.emitted("rateChange")).toEqual([[1.5]]);
 
-    // Авто-озвучка: переключатель в меню отдаёт значение наружу.
     await wrapper.get(".srm__chip").trigger("click");
     await wrapper.get(".srm__row--toggle").trigger("click");
     expect(wrapper.emitted("toggleAutoSpeak")).toEqual([[true]]);

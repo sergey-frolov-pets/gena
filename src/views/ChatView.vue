@@ -78,6 +78,7 @@ import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import ChatToolbar from "@/ui/components/ChatToolbar.vue";
+import { consumeCreateIntent } from "@/lib/chat/create-intent";
 import { channelBlock, memberCapOf } from "@/domain/messenger/channel-gate";
 import ServerSheet from "@/ui/components/ServerSheet.vue";
 
@@ -467,7 +468,7 @@ const {
 
 // Токен-подсистема целиком живёт в useChatTokens (срез 7e, поведение не менялось).
 const {
-  tokenLockOpen, tokenLockText, toggleTokenMode, tokenSheetOpen, tokenPickOpen, tokenNames,
+  tokenLockOpen, tokenLockText, tokenSheetOpen, tokenPickOpen, tokenNames,
   tokenTrigger, tokenPickNames, tokenPickVisible, toggleTokenPick, leaveTokenMode, 
   isPointerDown, onComposerPointerDown, onComposerPointerUp, onComposerSelectSoon, onComposerRelease, hideTokenPicks,
   onDocSelectionChange, dismissSelection, disposeSelectionGesture, toVisibleOffset, insertTokenName, onComposerInput,
@@ -1080,7 +1081,6 @@ const {
 const {
   hits: privacyHits,
   foundText: privacyFindText,
-  shieldHint: privacyShieldHint,
   highlightFindings: privacyHighlightFindings,
   openHitCount,
   activeHit,
@@ -1103,7 +1103,6 @@ const {
   selectHit,
   prepareSendCheck,
   resetCheck: resetPrivacyCheck,
-  runCheck,
   collectAutoTokens,
 } = usePrivacyGuard({
   t,
@@ -1154,17 +1153,6 @@ const {
   tokenForms,
 });
 
-/** Щит: включить защищённый режим (если ещё нет) и сразу проверить корпус. */
-async function onShieldClick(): Promise<void> {
-  if (!isTokenSession(activeSession.value)) {
-    await toggleTokenMode();
-  }
-  if (isTokenSession(activeSession.value)) {
-    await runCheck();
-  } else {
-    resetPrivacyCheck();
-  }
-}
 
 const privacySendOpen = ref(false);
 const privacySendStep = ref<1 | 2>(1);
@@ -1215,7 +1203,6 @@ const {
   loadGenaServers,
   onServerChoice,
   newServerSession,
-  chooseServerDialog,
   openRemoteSession,
 } = useServerSessions({
   activeSession: () => activeSession.value,
@@ -2074,11 +2061,6 @@ const titleShown = ref("");
 /** До какого времени гасим click после долгого тапа. */
 let pressGuardUntil = 0;
 
-function showTitle(title: string): void {
-  titleShown.value = title || t("chat.newDialog");
-  pressGuardUntil = Date.now() + 700;
-}
-
 /** Диалог, который переименовываем: модалка открывается долгим тапом по вкладке. */
 const renameTarget = ref<{ id: string; title: string } | null>(null);
 
@@ -2885,12 +2867,17 @@ async function claimPendingTokens(sessionId: string): Promise<void> {
   }
 }
 
+const pendingCreatedTitle = ref("");
+
 function newSession(): void {
   pendingSessionTokenIds.value = [];
   if (!agentId.value && agents.value.length > 0) {
     agentId.value = agents.value[0].id;
   }
   if (!agentId.value) return;
+  const intent = consumeCreateIntent();
+  pendingCreatedTitle.value = intent.title;
+  pendingTokenMode.value = intent.protectedChat;
   error.value = "";
   notice.value = "";
   stopDictation();
@@ -3194,6 +3181,8 @@ function takeComposer(): ComposerPayload | null {
 
 /** Заголовок нового диалога — первая строка реплики. */
 function sessionTitle(text: string): string {
+  const named = pendingCreatedTitle.value.trim();
+  if (named) return named.slice(0, 60);
   const line = (text || "").split("\n")[0].slice(0, 60).trim();
   return line || t("chat.newDialogTitle");
 }
@@ -3224,6 +3213,7 @@ async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
   const created = await createSessionForDraft(agent.id, sessionTitle(text));
+  pendingCreatedTitle.value = "";
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
   }
@@ -3853,8 +3843,6 @@ const chatPickStyle = computed(() => {
 /** Шапка, окно проекта и удаление — в композабле; «Все проекты» открывают шит. */
 const {
   headerProjects,
-  headerCounts,
-  headerLoose,
   emptyContext,
   projectModalOpen,
   projectEditing,
@@ -3865,8 +3853,6 @@ const {
   projectDeleteInfo,
   projectDeleteText,
   refreshHeaderProjects,
-  selectProject,
-  openProjectCreate,
   openProjectEditById,
   saveProject,
   moveDialogToProject,
@@ -3900,18 +3886,6 @@ function toggleAutoSpeak(value: boolean): void {
 /** Смена скорости речи из меню тулбара. */
 function onRateChange(value: number): void {
   if (Number.isFinite(value)) setSpeechRate(value);
-}
-
-/**
- * Шестерёнка в шапке правит проект диалога, а не фильтр списка.
- *
- * Чип показывает проект диалога, а на экране «Новый диалог» — проект,
- * выбранный в шапке. Карандаш должен править именно его.
- */
-function editChatProject(): void {
-  const id = chatProjectId.value;
-  if (id) openProjectEditById(id);
-  else openProjectCreate();
 }
 
 watch(
@@ -4240,29 +4214,16 @@ provideChatState({
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- ChatToolbar двумя параллельными Teleport'ами кладёт чип в
-         #topbar-project и кнопки во вторую строку #topbar-tools (на всю
-         ширину шапки). Сам якорь остаётся в панели — без вложенного телепорта. -->
+    <!-- ChatToolbar кладёт сводку, сохранение и озвучку в верхнюю строку
+         #topbar-actions. Проект и защита в шапке не выбираются. -->
     <ChatToolbar
       ref="toolbarRef"
-      :tabs-count="recentTabs.length"
       :title="activeSession?.title ?? null"
-      :projects="headerProjects"
-      :active-project-id="chatProjectId"
-      :chat-mode="!!activeSession"
-      :chat-title="activeSession?.title ?? ''"
-      :servers="servers"
-      :chat-server="emptyContext.server"
-      :project-counts="headerCounts"
-      :loose-count="headerLoose"
-      :agents-count="agents.length"
       :guest-view="activeSession?.continuation === 'view'"
       :can-toggle-guest-mode="canToggleGuestMode"
       :guest-mode-busy="guestModeBusy"
-      :history-open="historyOpen"
       :token-mode="isTokenSession(activeSession)"
       :view-values="viewValues"
-      :privacy-shield-hint="privacyShieldHint"
       :md-menu-open="mdMenuOpen"
       :md-saved="mdSaved"
       :md-with-thoughts="mdWithThoughts"
@@ -4273,14 +4234,9 @@ provideChatState({
       :can-speak="messages.length > 0 || !!liveStreaming"
       :can-summary="Boolean(activeSession)"
       :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
-      :hide-project-chip="props.projectChrome === false"
-      :hide-history="true"
       :show-labels="props.keepComposer && !compact"
-      @new-session="newSession"
       @toggle-guest-mode="toggleGuestMode"
-      @toggle-token-mode="onShieldClick"
       @open-dictionary="openDictionary"
-      @update:history-open="historyOpen = $event"
       @update:view-values="viewValues = $event"
       @update:md-with-thoughts="mdWithThoughts = $event"
       @toggle-md-menu="toggleMdMenu"
@@ -4288,11 +4244,6 @@ provideChatState({
       @speak-chat="speakChat"
       @toggle-auto-speak="toggleAutoSpeak"
       @rate-change="onRateChange"
-      @show-title="showTitle"
-      @select-project="selectProject"
-      @create-project="openProjectCreate"
-      @edit-project="editChatProject"
-      @server="chooseServerDialog"
       @summary="summarizeActiveDialog"
     />
 

@@ -526,6 +526,12 @@ export async function listMemberships(scope: Membership["scope"], scopeId: strin
   return rows.map(({ scopeKey: _scopeKey, ...membership }) => membership);
 }
 
+export async function listAllMemberships(): Promise<Membership[]> {
+  const db = await getDb();
+  const rows = await db.getAll("memberships");
+  return rows.map(({ scopeKey: _scopeKey, ...membership }) => membership);
+}
+
 export async function deleteMembership(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("memberships", id);

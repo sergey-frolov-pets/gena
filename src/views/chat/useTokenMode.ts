@@ -8,7 +8,6 @@
  */
 import { computed, ref } from "vue";
 import { filterTokenNames, type TokenTrigger } from "@/domain/token/trigger";
-import { tokenModeLockReason } from "@/lib/tokens/agent-lock";
 import type { TranslateFn } from "@/i18n/types";
 import type { Session } from "@/domain/session";
 import type { TokenEntry } from "@/lib/tokens/registry";
@@ -93,57 +92,15 @@ export function useTokenMode(deps: TokenModeDeps) {
   }
 
   /**
-   * Перевести диалог в защищённый режим или вернуть к обычному тексту.
-   *
-   * Работает и на экране «Новый диалог»: записи ещё нет — включаем намерение,
-   * оно применится к сессии при первой отправке. Пустой справочник не помеха:
-   * первый токен человек как раз и делает из выделения в поле ввода.
+   * Защиту выбирают при создании чата. Снять её или включить позже нельзя:
+   * любой вызов только объясняет замок.
    */
   async function toggleTokenMode(): Promise<void> {
     if (deps.busy() || tokenSwitching.value) return;
     deps.setError("");
     tokenSheetOpen.value = false;
-    const session = deps.session();
-    const next = !deps.isTokenSession(session);
-    tokenSwitching.value = true;
-    try {
-      // Снятие защиты смотрит только этот диалог: чужой справочник не мешает,
-      // пока здесь нет ни одной связи «значение — токен».
-      if (!next) {
-        await deps.ensureTokens();
-        // Замок подключения сильнее локальных связей: если агент требует
-        // защиту, объясняем именно его, а не пары «значение — токен».
-        const reason = tokenModeLockReason(deps.dialogTokenLinks(), deps.agentTokenOnly());
-        if (reason) {
-          tokenLockReason.value = reason;
-          tokenLockOpen.value = true;
-          return;
-        }
-      }
-      const tokensReady = deps.ensureTokens();
-      const noticeFor = () =>
-        deps.showNotice(
-          next
-            ? deps.t(deps.entries().length > 0 ? "chat.tokenModeOn" : "chat.tokenModeNoEntries")
-            : deps.t("chat.tokenModeOff"),
-        );
-      if (!session) {
-        deps.setPendingTokenMode(next);
-        await tokensReady;
-        noticeFor();
-        return;
-      }
-      const switching = deps.setSessionTokenMode(session.id, next);
-      await tokensReady;
-      const result = await switching;
-      noticeFor();
-      // История переписана — перечитываем, чтобы лента совпала с базой.
-      if (result.rewritten > 0) await deps.reloadMessages(session.id);
-    } catch (e) {
-      deps.setError(deps.describeError(e));
-    } finally {
-      tokenSwitching.value = false;
-    }
+    tokenLockReason.value = deps.agentTokenOnly() ? "agent" : "links";
+    tokenLockOpen.value = true;
   }
 
   async function leaveTokenMode(): Promise<void> {

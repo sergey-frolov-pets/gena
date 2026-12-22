@@ -228,9 +228,6 @@ onBeforeUnmount(() => {
           <span class="brand-sub">AI chat</span>
         </div>
       </div>
-      <!-- Слот для выбора проекта: сюда ChatView телепортирует ProjectSwitcher,
-           чтобы проект жил рядом с названием, а не в тулбаре над лентой. -->
-      <div id="topbar-project" class="topbar__project"></div>
       <button
         v-if="tab !== 'chat'"
         type="button"
@@ -239,6 +236,8 @@ onBeforeUnmount(() => {
       >
         {{ t("app.nav.chat") }}
       </button>
+      <!-- Сводка, сохранение и озвучка: ChatToolbar кладёт их слева от меню. -->
+      <div id="topbar-actions" class="topbar-actions"></div>
       <div ref="menuRoot" class="menu-anchor">
       <button
         type="button"
@@ -302,8 +301,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </div>
-      <!-- Действия чата: сюда ChatToolbar телепортирует полоску кнопок.
-           Пусто на других вкладках — строка схлопывается, хедер одной линией. -->
+      <!-- Вторая строка: создание, поиск, фильтр и выбор списка. -->
       <div id="topbar-tools" class="topbar-tools"></div>
     </header>
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
@@ -476,70 +474,31 @@ onBeforeUnmount(() => {
   padding: 2px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-  /* Две строки: название с проектом и, если чат открыт, ряд действий.
+  /* Две строки: название и, если чат открыт, ряд действий.
      Без действий ряд схлопывается, и хедер снова одной строкой. */
   flex-wrap: wrap;
   min-width: 0;
-  /* visible: absolute-меню (скорость, md, проект) не обрезать.
+  /* visible: absolute-меню (скорость, md) не обрезать.
      Сжатие шапки держит flex: 0 0 auto, overflow:hidden не нужен. */
   overflow: visible;
 }
 
-/* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
-.topbar__project {
-  display: contents;
-}
-
-/* Чип в шапке: без рамки/паддингов панели чата — иначе «выползают» за низ.
-   :deep — узлы приезжают Teleport'ом из ChatToolbar со своим scope. */
-.topbar :deep(.chat-panel__toolbar) {
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-  row-gap: 0;
-}
-
-.topbar :deep(.chat-panel__project-new) {
-  width: 24px;
-  height: 24px;
-}
-
-/* Ряд действий чата — вторая строка шапки на всю ширину (не узкая колонка чата). */
+/* Вторая строка шапки: поиск списка на всю ширину. */
 .topbar-tools {
   flex: 1 0 100%;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: stretch;
   gap: 4px;
   min-width: 0;
   min-height: 0;
-  padding: 0;
+  padding: 2px 0 4px;
 }
 
 .topbar-tools:empty {
   display: none;
 }
 
-/* Полоска из ChatToolbar: без нижней рамки панели, блок кнопок справа. */
-.topbar-tools :deep(.chat-tools) {
-  flex: 0 1 auto;
-  margin-inline-start: auto;
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-  gap: 2px;
-}
-
-.topbar-tools :deep(.chat-panel__tool) {
-  width: var(--icon-btn-size);
-  height: var(--icon-btn-size);
-}
-
-.topbar-tools :deep(.chat-panel__tool.is-labeled) {
-  width: auto;
-  min-width: var(--icon-btn-size);
-  padding: 0 8px;
-}
 
 .back-btn {
   border: 0;
@@ -556,6 +515,40 @@ onBeforeUnmount(() => {
 
 .menu-btn {
   margin-inline-start: auto;
+}
+
+.topbar:has(.topbar-actions:not(:empty)) .menu-btn {
+  margin-inline-start: 0;
+}
+
+.topbar-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.topbar-actions:empty {
+  display: none;
+}
+
+.topbar-actions :deep(.chat-tools) {
+  flex: 0 1 auto;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+  gap: 2px;
+}
+
+.topbar-actions :deep(.chat-panel__tool) {
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
+}
+
+.topbar-actions :deep(.chat-panel__tool.is-labeled) {
+  width: auto;
+  min-width: var(--icon-btn-size);
+  padding: 0 8px;
 }
 
 .menu {

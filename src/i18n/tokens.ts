@@ -70,7 +70,7 @@ const en = {
   "chat.tokenModeEmpty": "The dictionary is empty — add a match in the table or from a selection.",
   "chat.tokenModeLockedTitle": "Protection stays on",
   "chat.tokenModeLocked":
-    "This chat has at least one value–token pair. Protection cannot be turned off while that pair exists: otherwise the history would store the real values.",
+    "Protection is chosen when the chat is created and cannot be removed later.",
   "chat.tokenModeAgentLocked":
     "This connection is set to protected mode only. Chat cannot switch it off — change it in Connections, in the agent settings.",
   "chat.tokenModeNoEntries":
@@ -231,7 +231,7 @@ const ru = {
   "chat.tokenModeEmpty": "Справочник пуст — добавьте соответствие в таблице или выделением в поле ввода.",
   "chat.tokenModeLockedTitle": "Защиту нельзя снять",
   "chat.tokenModeLocked":
-    "В этом диалоге указана хотя бы одна пара «значение — токен». Пока она есть, защищённый режим нельзя выключить: иначе в историю попадут настоящие значения.",
+    "Защиту выбирают при создании чата, снять её потом нельзя.",
   "chat.tokenModeNoEntries":
     "Защищённый режим включён. Справочник пока пуст — выделите текст в поле ввода и нажмите «Сделать токеном» или добавьте соответствие в таблице.",
   "chat.tokenGuard":
@@ -370,7 +370,7 @@ const de = {
   "chat.tokenModeEmpty": "Das Wörterbuch ist leer — zuerst Einträge anlegen.",
   "chat.tokenModeLockedTitle": "Schutz bleibt an",
   "chat.tokenModeLocked":
-    "In diesem Chat gibt es mindestens ein Paar aus Wert und Token. Den Schutz kann man nicht abschalten, solange dieses Paar besteht: sonst stünden die echten Werte in der Historie.",
+    "Der Schutz wird beim Erstellen des Chats gewählt und kann später nicht entfernt werden.",
   "chat.viewTokens": "Tokens zeigen",
   "chat.viewData": "Werte zeigen",
   "chat.tokensShort": "Tokens",
@@ -532,7 +532,7 @@ const es = {
   "chat.tokenModeEmpty": "El diccionario está vacío: añade entradas primero.",
   "chat.tokenModeLockedTitle": "La protección sigue activa",
   "chat.tokenModeLocked":
-    "Este chat tiene al menos un par valor–token. No se puede quitar la protección mientras exista ese par: si no, el historial guardaría los valores reales.",
+    "La protección se elige al crear el chat y después no se puede quitar.",
   "chat.viewTokens": "Mostrar tokens",
   "chat.viewData": "Mostrar valores",
   "chat.tokensShort": "Tokens",
@@ -696,7 +696,7 @@ const pt = {
   "chat.tokenModeEmpty": "O dicionário está vazio — adicione entradas primeiro.",
   "chat.tokenModeLockedTitle": "A proteção continua ligada",
   "chat.tokenModeLocked":
-    "Este chat tem pelo menos um par valor–token. A proteção não pode ser desligada enquanto esse par existir: caso contrário, o histórico guardaria os valores reais.",
+    "A proteção é escolhida ao criar a conversa e depois não pode ser removida.",
   "chat.viewTokens": "Mostrar tokens",
   "chat.viewData": "Mostrar valores",
   "chat.tokensShort": "Tokens",
@@ -858,7 +858,7 @@ const zh = {
   "chat.tokenModeEmpty": "词典为空，请先添加条目。",
   "chat.tokenModeLockedTitle": "保护保持开启",
   "chat.tokenModeLocked":
-    "此对话至少有一对「值—令牌」。只要这对还在，就不能关闭保护，否则历史记录会保存真实的值。",
+    "保护在创建聊天时选定，之后不能取消。",
   "chat.viewTokens": "显示令牌",
   "chat.viewData": "显示值",
   "chat.tokensShort": "令牌",
@@ -1014,7 +1014,7 @@ const ja = {
   "chat.tokenModeEmpty": "辞書が空です。先に項目を追加してください。",
   "chat.tokenModeLockedTitle": "保護はオフにできません",
   "chat.tokenModeLocked":
-    "このチャットには値とトークンの組が少なくとも一つあります。その組があるあいだは保護を解除できません。解除すると履歴に実際の値が保存されます。",
+    "保護はチャット作成時に選び、あとから外すことはできません。",
   "chat.viewTokens": "トークンを表示",
   "chat.viewData": "値を表示",
   "chat.tokensShort": "トークン",
@@ -1173,7 +1173,7 @@ const hi = {
   "chat.tokenModeEmpty": "शब्दकोश खाली है — पहले प्रविष्टियाँ जोड़ें।",
   "chat.tokenModeLockedTitle": "सुरक्षा चालू रहेगी",
   "chat.tokenModeLocked":
-    "इस चैट में कम से कम एक मान–टोकन जोड़ी है। जब तक वह जोड़ी है, सुरक्षा बंद नहीं की जा सकती: अन्यथा इतिहास में असली मान लिख जाएँगे।",
+    "सुरक्षा चैट बनाते समय चुनी जाती है, बाद में हटाई नहीं जा सकती।",
   "chat.viewTokens": "टोकन दिखाएँ",
   "chat.viewData": "मान दिखाएँ",
   "chat.tokensShort": "टोकन",
@@ -1334,7 +1334,7 @@ const ar = {
   "chat.tokenModeEmpty": "القاموس فارغ — أضف إدخالات أولًا.",
   "chat.tokenModeLockedTitle": "تبقى الحماية مفعّلة",
   "chat.tokenModeLocked":
-    "في هذه المحادثة زوج واحد على الأقل من القيمة والرمز. لا يمكن إيقاف الحماية ما دام هذا الزوج موجودًا، وإلا حُفظت القيم الحقيقية في السجل.",
+    "تُختار الحماية عند إنشاء المحادثة ولا يمكن إزالتها لاحقًا.",
   "chat.viewTokens": "إظهار الرموز",
   "chat.viewData": "إظهار القيم",
   "chat.tokensShort": "الرموز",
