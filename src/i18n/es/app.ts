@@ -36,6 +36,8 @@ export const appMessages = {
   "messenger.newChat": "Chat nuevo",
   "messenger.untitled": "Sin título",
   "messenger.replying": "Respondiendo",
+  "messenger.noReply": "Sin respuesta",
+  "messenger.newReply": "Respuesta nueva",
   "messenger.emptyRecent": "Aún no hay chats. Abre un lugar y elige un modelo o un agente.",
   "messenger.pickPlace": "Elige un lugar o abre una conversación reciente.",
   "messenger.pickRoom": "Elige un proyecto, un chat o un contacto.",

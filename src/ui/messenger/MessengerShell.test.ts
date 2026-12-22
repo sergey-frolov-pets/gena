@@ -63,6 +63,7 @@ afterEach(async () => {
   agents.value = [];
   sessionsLoaded.value = false;
   publishBusySessions([]);
+  localStorage.removeItem("gena.chat.read");
   setActiveProject(null);
   await closeDb();
   await new Promise<void>((resolve) => {
@@ -748,5 +749,92 @@ describe("MessengerShell", () => {
     expect(wrapper.find("input[type=search]").exists()).toBe(true);
     expect(wrapper.find(".chat-slot").exists()).toBe(true);
     expect(wrapper.get(".messenger__main").attributes("style") ?? "").toContain("display: none");
+  });
+
+  it("чат без ответа модели помечен, открытый ответ пометки не получает", async () => {
+    const unanswered = {
+      id: "sess-no-reply",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 1,
+    };
+    const answered = {
+      id: "sess-read",
+      agentId: "agent-1",
+      title: "Отчёт",
+      createdAt: 1,
+      updatedAt: 3,
+      messageCount: 2,
+    };
+    await putSession(unanswered);
+    await putSession(answered);
+    await putMessage({
+      id: "msg-no-reply",
+      sessionId: unanswered.id,
+      role: "user",
+      content: "посчитай",
+      createdAt: 2,
+    });
+    await putMessage({
+      id: "msg-read-user",
+      sessionId: answered.id,
+      role: "user",
+      content: "итог",
+      createdAt: 2,
+    });
+    await putMessage({
+      id: "msg-read-answer",
+      sessionId: answered.id,
+      role: "assistant",
+      content: "готово",
+      createdAt: 3,
+    });
+    sessions.value = [unanswered, answered];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.text()).toContain("No reply");
+    const openRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
+    const readRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Отчёт"));
+    expect(openRow!.get(".messenger-row__status").text()).toBe("No reply");
+    expect(readRow!.find(".messenger-row__status").exists()).toBe(false);
+  });
+
+  it("ответ, пришедший после ухода из чата, помечен как новый", async () => {
+    const session = {
+      id: "sess-unread",
+      agentId: "agent-1",
+      title: "Закупка",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 1,
+    };
+    await putSession(session);
+    await putMessage({
+      id: "msg-unread-user",
+      sessionId: session.id,
+      role: "user",
+      content: "цена",
+      createdAt: 2,
+    });
+    localStorage.setItem("gena.chat.read", JSON.stringify({ "sess-unread": 2 }));
+    await putMessage({
+      id: "msg-unread-answer",
+      sessionId: session.id,
+      role: "assistant",
+      content: "сто",
+      createdAt: 4,
+    });
+    sessions.value = [{ ...session, updatedAt: 4, messageCount: 2 }];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.text()).toContain("New reply");
+    const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Закупка"));
+    expect(row!.get(".messenger-row__status").text()).toBe("New reply");
   });
 });

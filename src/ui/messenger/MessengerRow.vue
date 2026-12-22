@@ -31,8 +31,9 @@ const props = withDefaults(
     projectColor?: string;
     projectName?: string;
     busy?: boolean;
+    status?: string;
   }>(),
-  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false },
+  { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false, status: "" },
 );
 
 const emit = defineEmits<{
@@ -58,6 +59,7 @@ const rowLabel = computed(() => {
   const parts = [`${kindLabel.value}: ${props.title}`];
   if (props.projectName) parts.push(`${t("project.ofChat")}: ${props.projectName}`);
   if (props.busy) parts.push(t("messenger.replying"));
+  if (props.status) parts.push(props.status);
   return parts.join(". ");
 });
 const projectTitle = computed(() =>
@@ -132,6 +134,7 @@ async function toggleMenu(): Promise<void> {
           <span class="messenger-row__name">{{ title }}</span>
         </span>
         <span class="messenger-row__preview">{{ preview }}</span>
+        <span v-if="status" class="messenger-row__status">{{ status }}</span>
       </span>
     </button>
     <button
@@ -254,10 +257,16 @@ async function toggleMenu(): Promise<void> {
   line-height: 1.25;
 }
 .messenger-row__preview,
+.messenger-row__status,
 .messenger-row__time {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.25;
+}
+.messenger-row__status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .messenger-row__pin {
   display: inline-flex;

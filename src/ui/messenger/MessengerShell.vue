@@ -25,6 +25,12 @@ import type { ServerPeopleRoom, ServerPerson, ServerRoomEngage } from "@/lib/ser
 import { isServerProject } from "@/lib/app/artifacts";
 import { colorOfProject } from "@/lib/project/project-color";
 import { busySessionIds } from "@/lib/chat/busy-sessions";
+import {
+  lastTurnMessage,
+  readReplyMarks,
+  replyMark,
+  writeReplyMarks,
+} from "@/domain/messenger/reply-mark";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
 import { isAutonomousRole } from "@/domain/messenger/autonomous";
@@ -97,6 +103,7 @@ const servers = ref<GenaServer[]>([]);
 const projects = ref<Project[]>([]);
 const rooms = ref<Room[]>([]);
 const allMessages = ref<Message[]>([]);
+const replyReads = ref<Record<string, number>>(readReplyMarks());
 const memberships = ref<Membership[]>([]);
 const query = ref("");
 const remoteHits = ref<SearchHit[]>([]);
@@ -339,6 +346,8 @@ async function reloadShell(): Promise<void> {
   projects.value = nextProjects;
   rooms.value = nextRooms;
   allMessages.value = nextMessages;
+  seedReplyReads();
+  markOpenReplyRead();
   filterMemberships.value = await listAllMemberships();
 }
 
@@ -368,6 +377,14 @@ watch(
 
 watch(sessionsLoaded, (loaded) => {
   if (loaded) void reloadShell();
+});
+
+watch(sessions, () => {
+  void listAllMessages().then((rows) => {
+    allMessages.value = rows;
+    seedReplyReads();
+    markOpenReplyRead();
+  });
 });
 
 const feed = computed(() =>
@@ -1358,6 +1375,49 @@ function sessionIsBusy(sessionId: string | null | undefined): boolean {
   return Boolean(sessionId && busySessionIds.value.has(sessionId));
 }
 
+function messagesOf(sessionId: string): Message[] {
+  return allMessages.value
+    .filter((item) => item.sessionId === sessionId)
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+}
+
+function seedReplyReads(): void {
+  const next = { ...replyReads.value };
+  let changed = false;
+  for (const session of sessions.value) {
+    if (next[session.id] != null) continue;
+    const last = lastTurnMessage(messagesOf(session.id));
+    next[session.id] = last?.createdAt ?? 0;
+    changed = true;
+  }
+  if (!changed) return;
+  replyReads.value = next;
+  writeReplyMarks(next);
+}
+
+function markReplyRead(sessionId: string | null | undefined): void {
+  if (!sessionId) return;
+  const last = lastTurnMessage(messagesOf(sessionId));
+  const at = Math.max(Date.now(), last?.createdAt ?? 0);
+  if (replyReads.value[sessionId] === at) return;
+  const next = { ...replyReads.value, [sessionId]: at };
+  replyReads.value = next;
+  writeReplyMarks(next);
+}
+
+function markOpenReplyRead(): void {
+  if (path.value.level !== "room") return;
+  markReplyRead(path.value.sessionId);
+}
+
+function replyStatus(sessionId: string | null | undefined): string {
+  if (!sessionId) return "";
+  const mark = replyMark(messagesOf(sessionId), sessionIsBusy(sessionId), replyReads.value[sessionId] ?? null);
+  if (mark === "unanswered") return t("messenger.noReply");
+  if (mark === "unread") return t("messenger.newReply");
+  return "";
+}
+
 function recentProjectId(row: RecentRow): string | null {
   if (row.kind === "channel") return row.room.projectId;
   return sessions.value.find((item) => item.id === row.id)?.projectId ?? row.room.projectId;
@@ -1811,6 +1871,14 @@ watch(
     if (level !== "room") return;
     createMenuOpen.value = false;
     filterOpen.value = false;
+    markOpenReplyRead();
+  },
+);
+
+watch(
+  () => path.value.sessionId,
+  () => {
+    markOpenReplyRead();
   },
 );
 
@@ -2319,6 +2387,7 @@ async function onInviteAccepted(): Promise<void> {
                 :project-color="projectMarkColor(recentProjectId(row))"
                 :project-name="projectMarkName(recentProjectId(row))"
                 :busy="sessionIsBusy(recentSessionId(row))"
+                :status="replyStatus(recentSessionId(row))"
                 :selecting="selecting"
                 :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
                 :can-delete="true"
@@ -2347,6 +2416,7 @@ async function onInviteAccepted(): Promise<void> {
               :project-color="projectMarkColor(recentProjectId(row))"
               :project-name="projectMarkName(recentProjectId(row))"
               :busy="sessionIsBusy(recentSessionId(row))"
+              :status="replyStatus(recentSessionId(row))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
               :can-delete="true"
@@ -2369,6 +2439,7 @@ async function onInviteAccepted(): Promise<void> {
               :project-color="projectMarkColor(room.projectId)"
               :project-name="projectMarkName(room.projectId)"
               :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
+              :status="replyStatus(peopleRoomSessionId(room.id))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey('server', room.id))"
               :can-delete="canManageChannel()"
@@ -2403,6 +2474,7 @@ async function onInviteAccepted(): Promise<void> {
                 :project-color="projectMarkColor(room.projectId)"
                 :project-name="projectMarkName(room.projectId)"
                 :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
+                :status="replyStatus(peopleRoomSessionId(room.id))"
                 :selecting="selecting"
                 :selected="selectedKeys.includes(rowKey('server', room.id))"
                 :can-delete="canManageChannel()"
@@ -2523,6 +2595,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-color="projectMarkColor(channelProjectIdOf(room))"
             :project-name="projectMarkName(channelProjectIdOf(room))"
             :busy="sessionIsBusy(room.sessionId)"
+            :status="replyStatus(room.sessionId)"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('channel', room.id))"
             :can-delete="true"
@@ -2545,6 +2618,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-color="projectMarkColor(room.projectId)"
             :project-name="projectMarkName(room.projectId)"
             :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
+            :status="replyStatus(peopleRoomSessionId(room.id))"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('server', room.id))"
             :can-delete="canManageChannel()"
@@ -2570,6 +2644,7 @@ async function onInviteAccepted(): Promise<void> {
               :project-color="projectMarkColor(room.projectId)"
               :project-name="projectMarkName(room.projectId)"
               :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
+              :status="replyStatus(peopleRoomSessionId(room.id))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey('server', room.id))"
               :can-delete="canManageChannel()"
@@ -2661,6 +2736,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-color="projectMarkColor(session.projectId)"
             :project-name="projectMarkName(session.projectId)"
             :busy="sessionIsBusy(session.id)"
+            :status="replyStatus(session.id)"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('session', session.id))"
             :can-delete="true"
