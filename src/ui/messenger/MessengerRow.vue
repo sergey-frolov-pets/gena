@@ -3,8 +3,12 @@
  * Строка чата или канала: значок типа, название, место и состав, время и меню.
  * В режиме выбора строка только отмечается.
  */
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useLocale } from "@/i18n";
+
+/** Запас у края списка, чтобы пункт меню не оказался за обрезом. */
+const MENU_CLIP_GAP_PX = 8;
+const CLIPPING_OVERFLOW = new Set(["auto", "scroll", "hidden", "clip"]);
 
 /** Значки из согласованного макета списка. */
 const ROW_MARK = {
@@ -39,6 +43,9 @@ const emit = defineEmits<{
 
 const { t } = useLocale();
 const menuOpen = ref(false);
+const menuUp = ref(false);
+const rowEl = ref<HTMLElement | null>(null);
+const menuEl = ref<HTMLElement | null>(null);
 
 const mark = computed(() => ROW_MARK[props.kind]);
 const kindLabel = computed(() =>
@@ -52,16 +59,45 @@ function onRow(): void {
 
 function pick(action: "open" | "favorite" | "move" | "copy" | "remove"): void {
   menuOpen.value = false;
+  menuUp.value = false;
   if (action === "open") emit("open");
   if (action === "favorite") emit("favorite");
   if (action === "move") emit("move");
   if (action === "copy") emit("copy");
   if (action === "remove") emit("remove");
 }
+
+/** Нижняя граница ближайшего контейнера, который обрезает меню. */
+function clipBottom(node: HTMLElement): number {
+  let current: HTMLElement | null = node.parentElement;
+  let bottom = window.innerHeight;
+  while (current) {
+    const style = window.getComputedStyle(current);
+    if (CLIPPING_OVERFLOW.has(style.overflowY) || CLIPPING_OVERFLOW.has(style.overflow)) {
+      bottom = Math.min(bottom, current.getBoundingClientRect().bottom);
+    }
+    current = current.parentElement;
+  }
+  return bottom - MENU_CLIP_GAP_PX;
+}
+
+async function toggleMenu(): Promise<void> {
+  menuOpen.value = !menuOpen.value;
+  menuUp.value = false;
+  if (!menuOpen.value) return;
+  await nextTick();
+  const menu = menuEl.value;
+  const row = rowEl.value;
+  if (!menu || !row) return;
+  if (menu.getBoundingClientRect().bottom <= clipBottom(row)) return;
+  menuUp.value = true;
+  await nextTick();
+  menuEl.value?.scrollIntoView({ block: "nearest" });
+}
 </script>
 
 <template>
-  <div class="messenger-row" :class="{ 'is-nested': nested, 'is-selected': selected }">
+  <div ref="rowEl" class="messenger-row" :class="{ 'is-nested': nested, 'is-selected': selected }">
     <label v-if="selecting" class="messenger-row__pick">
       <input type="checkbox" :checked="selected" @change="emit('toggle')" />
     </label>
@@ -84,11 +120,11 @@ function pick(action: "open" | "favorite" | "move" | "copy" | "remove"): void {
         class="messenger-row__more"
         :aria-label="t('messenger.rowMenu')"
         :aria-expanded="menuOpen"
-        @click="menuOpen = !menuOpen"
+        @click="toggleMenu"
       >
         ···
       </button>
-      <div v-if="menuOpen" class="messenger-row__actions" role="menu">
+      <div v-if="menuOpen" ref="menuEl" class="messenger-row__actions" :class="{ 'is-up': menuUp }" role="menu">
         <button type="button" role="menuitem" @click="pick('open')">{{ t("messenger.open") }}</button>
         <button v-if="canFavorite !== false" type="button" role="menuitem" @click="pick('favorite')">
           {{ pinned ? t("messenger.unfavorite") : t("messenger.favorite") }}
@@ -187,6 +223,10 @@ function pick(action: "open" | "favorite" | "move" | "copy" | "remove"): void {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
+}
+.messenger-row__actions.is-up {
+  top: auto;
+  bottom: 100%;
 }
 .messenger-row__actions button {
   border: 0;

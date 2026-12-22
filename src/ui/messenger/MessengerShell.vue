@@ -3,7 +3,7 @@
  * Оболочка мессенджера: последние, место, комната и крошки.
  * Лента и композер остаются в ChatView.
  */
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { hitFromServer, mergeSearchHits } from "@/application/server-search";
 import { relocateRoom, type RelocateMode, type RelocateSource } from "@/application/messenger-relocate";
 import { relocatePlaces, relocateProjects } from "@/domain/messenger/relocate";
@@ -118,6 +118,7 @@ const relocatePlaceId = ref(LOCAL_PLACE_ID);
 const relocateProjectId = ref("");
 const relocateError = ref("");
 const relocateBusy = ref(false);
+const listBody = ref<HTMLElement | null>(null);
 const settingsProjectId = ref<string | null>(null);
 const projectSettingsRequest = ref(0);
 const canManageProject = ref(true);
@@ -1178,6 +1179,14 @@ function askRelocate(
   pendingRelocate.value = { mode, source, title, sourcePlaceId, serverRoom };
   relocatePlaceId.value = sourcePlaceId;
   relocateProjectId.value = projectId ?? "";
+  void revealRelocatePanel();
+}
+
+/** Панель выбора места стоит в начале списка: после прокрутки её нужно показать. */
+async function revealRelocatePanel(): Promise<void> {
+  await nextTick();
+  const panel = listBody.value?.querySelector(".messenger__relocate");
+  if (panel instanceof HTMLElement) panel.scrollIntoView({ block: "start" });
 }
 
 function askRelocateRow(mode: RelocateMode, row: RecentRow): void {
@@ -1698,7 +1707,7 @@ async function onInviteAccepted(): Promise<void> {
             <path v-else d="m15 6-6 6 6 6" />
           </svg>
         </button>
-        <div v-show="!listFolded" class="messenger__list-body">
+        <div v-show="!listFolded" ref="listBody" class="messenger__list-body">
         <form v-if="pendingRelocate" class="messenger__form messenger__relocate" @submit.prevent="confirmRelocate">
           <strong>{{ pendingRelocate.mode === "move" ? t("messenger.moveTitle", { title: pendingRelocate.title }) : t("messenger.copyTitle", { title: pendingRelocate.title }) }}</strong>
           <p class="messenger__label">{{ t("messenger.relocatePlace") }}</p>
@@ -2676,6 +2685,9 @@ async function onInviteAccepted(): Promise<void> {
   padding: 4px;
 }
 .messenger__relocate {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
