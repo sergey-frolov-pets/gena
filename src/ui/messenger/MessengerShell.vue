@@ -5,6 +5,8 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { hitFromServer, mergeSearchHits } from "@/application/server-search";
+import { relocateRoom, type RelocateMode, type RelocateSource } from "@/application/messenger-relocate";
+import { relocatePlaces, relocateProjects } from "@/domain/messenger/relocate";
 import { openServerSession } from "@/lib/server/server-sessions";
 import ArtifactList from "@/components/ArtifactList.vue";
 import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, pinSession, removeSession, sessions, sessionsLoaded, setActiveProject, setActiveServer } from "@/lib/app/store";
@@ -105,6 +107,17 @@ const projectTitle = ref("");
 const projectError = ref("");
 const pendingDelete = ref<{ keys: string[]; title: string; channel: boolean; many: boolean } | null>(null);
 const deleteError = ref("");
+const pendingRelocate = ref<{
+  mode: RelocateMode;
+  source: RelocateSource;
+  title: string;
+  sourcePlaceId: string;
+  serverRoom: boolean;
+} | null>(null);
+const relocatePlaceId = ref(LOCAL_PLACE_ID);
+const relocateProjectId = ref("");
+const relocateError = ref("");
+const relocateBusy = ref(false);
 const settingsProjectId = ref<string | null>(null);
 const projectSettingsRequest = ref(0);
 const canManageProject = ref(true);
@@ -1145,6 +1158,97 @@ function askDelete(keys: string[], title: string, channel: boolean): void {
   pendingDelete.value = { keys, title, channel, many: keys.length > 1 };
 }
 
+const relocatePlaceChoices = computed(() => {
+  const pending = pendingRelocate.value;
+  if (!pending) return [];
+  return relocatePlaces(feed.value.places, pending.sourcePlaceId, pending.serverRoom);
+});
+
+const relocateProjectChoices = computed(() => relocateProjects(projects.value, relocatePlaceId.value));
+
+function askRelocate(
+  mode: RelocateMode,
+  source: RelocateSource,
+  title: string,
+  sourcePlaceId: string,
+  serverRoom: boolean,
+  projectId: string | null,
+): void {
+  relocateError.value = "";
+  pendingRelocate.value = { mode, source, title, sourcePlaceId, serverRoom };
+  relocatePlaceId.value = sourcePlaceId;
+  relocateProjectId.value = projectId ?? "";
+}
+
+function askRelocateRow(mode: RelocateMode, row: RecentRow): void {
+  const placeId = rowPlaceId(row) ?? LOCAL_PLACE_ID;
+  if (row.kind === "channel") {
+    askRelocate(mode, { kind: "channel", id: row.id }, row.title || t("messenger.untitled"), placeId, false, row.room.projectId);
+    return;
+  }
+  askRelocate(mode, { kind: "session", id: row.id }, row.title || t("messenger.untitled"), placeId, false, row.room.projectId);
+}
+
+function askRelocateSession(mode: RelocateMode, session: Session): void {
+  const placeId = sessionPlaceId(session) ?? LOCAL_PLACE_ID;
+  askRelocate(
+    mode,
+    { kind: "session", id: session.id },
+    session.title || t("messenger.untitled"),
+    placeId,
+    false,
+    session.projectId ?? null,
+  );
+}
+
+function askRelocateChannel(mode: RelocateMode, room: Room): void {
+  askRelocate(mode, { kind: "channel", id: room.id }, room.title, room.placeId, false, channelProjectIdOf(room));
+}
+
+function askRelocateServer(mode: RelocateMode, room: ServerPeopleRoom): void {
+  const placeId = listPlaceId.value;
+  if (!placeId || placeId === LOCAL_PLACE_ID) return;
+  askRelocate(mode, { kind: "server", id: room.id, placeId }, room.title, placeId, true, room.projectId ?? null);
+}
+
+function chooseRelocatePlace(placeId: string): void {
+  relocatePlaceId.value = placeId;
+  const project = projects.value.find((item) => item.id === relocateProjectId.value);
+  if (!project || placeIdOfProject(project) !== placeId) relocateProjectId.value = "";
+}
+
+function cancelRelocate(): void {
+  pendingRelocate.value = null;
+  relocateError.value = "";
+  relocateBusy.value = false;
+}
+
+async function confirmRelocate(): Promise<void> {
+  const pending = pendingRelocate.value;
+  if (!pending || relocateBusy.value) return;
+  relocateBusy.value = true;
+  relocateError.value = "";
+  try {
+    await relocateRoom(pending.mode, pending.source, {
+      placeId: relocatePlaceId.value,
+      projectId: relocateProjectId.value || null,
+    });
+    const movedOpen =
+      pending.mode === "move" &&
+      path.value.level === "room" &&
+      (path.value.sessionId === pending.source.id || path.value.roomId === pending.source.id);
+    pendingRelocate.value = null;
+    await loadSessions();
+    await reloadShell();
+    if (listPlaceId.value && listPlaceId.value !== LOCAL_PLACE_ID) await loadPeopleRooms();
+    if (movedOpen) path.value = { ...HOME_PATH };
+  } catch (err) {
+    relocateError.value = err instanceof Error ? err.message : t("messenger.relocateFailed");
+  } finally {
+    relocateBusy.value = false;
+  }
+}
+
 async function confirmDelete(): Promise<void> {
   const pending = pendingDelete.value;
   if (!pending) return;
@@ -1595,6 +1699,50 @@ async function onInviteAccepted(): Promise<void> {
           </svg>
         </button>
         <div v-show="!listFolded" class="messenger__list-body">
+        <form v-if="pendingRelocate" class="messenger__form messenger__relocate" @submit.prevent="confirmRelocate">
+          <strong>{{ pendingRelocate.mode === "move" ? t("messenger.moveTitle", { title: pendingRelocate.title }) : t("messenger.copyTitle", { title: pendingRelocate.title }) }}</strong>
+          <p class="messenger__label">{{ t("messenger.relocatePlace") }}</p>
+          <button
+            v-for="place in relocatePlaceChoices"
+            :key="place.id"
+            type="button"
+            class="messenger__row messenger__row--nested"
+            :class="{ 'is-on': relocatePlaceId === place.id }"
+            :aria-pressed="relocatePlaceId === place.id"
+            @click="chooseRelocatePlace(place.id)"
+          >
+            <span>{{ place.title }}</span>
+          </button>
+          <p v-if="pendingRelocate.serverRoom" class="messenger__empty">{{ t("messenger.relocateServerOnly") }}</p>
+          <p class="messenger__label">{{ t("messenger.relocateProject") }}</p>
+          <button
+            type="button"
+            class="messenger__row messenger__row--nested"
+            :class="{ 'is-on': relocateProjectId === '' }"
+            :aria-pressed="relocateProjectId === ''"
+            @click="relocateProjectId = ''"
+          >
+            <span>{{ t("messenger.projectNone") }}</span>
+          </button>
+          <button
+            v-for="project in relocateProjectChoices"
+            :key="project.id"
+            type="button"
+            class="messenger__row messenger__row--nested"
+            :class="{ 'is-on': relocateProjectId === project.id }"
+            :aria-pressed="relocateProjectId === project.id"
+            @click="relocateProjectId = project.id"
+          >
+            <span>{{ project.name }}</span>
+          </button>
+          <p v-if="relocateError" class="messenger__empty" role="alert">{{ relocateError }}</p>
+          <div class="messenger__toolbar">
+            <button type="submit" class="messenger__action" :disabled="relocateBusy">
+              {{ pendingRelocate.mode === "move" ? t("messenger.relocateDoMove") : t("messenger.relocateDoCopy") }}
+            </button>
+            <button type="button" class="messenger__action" @click="cancelRelocate">{{ t("messenger.cancel") }}</button>
+          </div>
+        </form>
         <template v-if="path.level !== 'place'">
           <label class="messenger__search">
             <span class="messenger__sr">{{ t("messenger.search") }}</span>
@@ -1785,6 +1933,8 @@ async function onInviteAccepted(): Promise<void> {
                 @open="chooseRow(row)"
                 @toggle="toggleSelected(rowKey(row.kind, row.id))"
                 @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
+                @move="askRelocateRow('move', row)"
+                @copy="askRelocateRow('copy', row)"
                 @remove="askDelete([rowKey(row.kind, row.id)], row.title || t('messenger.untitled'), row.kind === 'channel')"
               />
             </template>
@@ -1808,6 +1958,8 @@ async function onInviteAccepted(): Promise<void> {
               @open="chooseRow(row)"
               @toggle="toggleSelected(rowKey(row.kind, row.id))"
               @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
+              @move="askRelocateRow('move', row)"
+              @copy="askRelocateRow('copy', row)"
               @remove="askDelete([rowKey(row.kind, row.id)], row.title || t('messenger.untitled'), row.kind === 'channel')"
             />
             <MessengerRow
@@ -1825,6 +1977,8 @@ async function onInviteAccepted(): Promise<void> {
               :can-favorite="false"
               @open="openPeopleRoom(room)"
               @toggle="toggleSelected(rowKey('server', room.id))"
+              @move="askRelocateServer('move', room)"
+              @copy="askRelocateServer('copy', room)"
               @remove="askDelete([rowKey('server', room.id)], room.title, true)"
             />
             <template v-if="filterPlaceId && filterPlaceId !== LOCAL_PLACE_ID">
@@ -1854,6 +2008,8 @@ async function onInviteAccepted(): Promise<void> {
                 :can-favorite="false"
                 @open="openPeopleRoom(room)"
                 @toggle="toggleSelected(rowKey('server', room.id))"
+                @move="askRelocateServer('move', room)"
+                @copy="askRelocateServer('copy', room)"
                 @remove="askDelete([rowKey('server', room.id)], room.title, false)"
               />
               <button
@@ -1971,6 +2127,8 @@ async function onInviteAccepted(): Promise<void> {
             @open="openChannel(room)"
             @toggle="toggleSelected(rowKey('channel', room.id))"
             @favorite="toggleFavoriteRoom(room)"
+            @move="askRelocateChannel('move', room)"
+            @copy="askRelocateChannel('copy', room)"
             @remove="askDelete([rowKey('channel', room.id)], room.title, true)"
           />
           <MessengerRow
@@ -1988,6 +2146,8 @@ async function onInviteAccepted(): Promise<void> {
             :can-favorite="false"
             @open="openPeopleRoom(room)"
             @toggle="toggleSelected(rowKey('server', room.id))"
+            @move="askRelocateServer('move', room)"
+            @copy="askRelocateServer('copy', room)"
             @remove="askDelete([rowKey('server', room.id)], room.title, true)"
           />
 
@@ -2008,6 +2168,8 @@ async function onInviteAccepted(): Promise<void> {
               :can-favorite="false"
               @open="openPeopleRoom(room)"
               @toggle="toggleSelected(rowKey('server', room.id))"
+              @move="askRelocateServer('move', room)"
+              @copy="askRelocateServer('copy', room)"
               @remove="askDelete([rowKey('server', room.id)], room.title, false)"
             />
             <button
@@ -2112,6 +2274,8 @@ async function onInviteAccepted(): Promise<void> {
             @open="chooseSession(session)"
             @toggle="toggleSelected(rowKey('session', session.id))"
             @favorite="toggleFavoriteSession(session.id, session.pinned === true)"
+            @move="askRelocateSession('move', session)"
+            @copy="askRelocateSession('copy', session)"
             @remove="askDelete([rowKey('session', session.id)], session.title || t('messenger.untitled'), false)"
           />
 
@@ -2510,6 +2674,12 @@ async function onInviteAccepted(): Promise<void> {
   align-items: stretch;
   gap: 6px;
   padding: 4px;
+}
+.messenger__relocate {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  margin-bottom: 4px;
 }
 .messenger__check {
   display: flex;
