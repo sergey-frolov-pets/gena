@@ -268,36 +268,6 @@
   background: color-mix(in srgb, var(--ok) 14%, transparent);
 }
 
-/* Щит в режиме «поиск ПД моделью»: только бейдж S, без обводки кнопки. */
-.chat-panel__tool.is-server {
-  box-shadow: none;
-}
-
-/* S-бейдж у щита: держится в правом нижнем углу кнопки, чтобы не касаться
-   обводки щита (при 5px буква садилась прямо на контур; регресс после
-   выноса стилей из ChatView — вернули 1px из 75e17e4). */
-.chat-panel__shield-badge {
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  min-width: 11px;
-  height: 11px;
-  padding: 0 2px;
-  border-radius: 4px;
-  background: transparent;
-  color: currentColor;
-  font-size: 0.5rem;
-  font-weight: 700;
-  line-height: 11px;
-  text-align: center;
-  pointer-events: none;
-}
-
-.chat-panel__tool.is-server .chat-panel__shield-badge.is-down {
-  color: var(--muted);
-  opacity: 0.75;
-}
-
 .chat-panel__tool.is-text {
   width: auto;
   padding: 0 10px;

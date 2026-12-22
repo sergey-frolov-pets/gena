@@ -1080,8 +1080,6 @@ const {
   hits: privacyHits,
   foundText: privacyFindText,
   shieldHint: privacyShieldHint,
-  modelOn: privacyModelOn,
-  modelDown: privacyModelDown,
   highlightFindings: privacyHighlightFindings,
   openHitCount,
   activeHit,
@@ -4260,8 +4258,6 @@ provideChatState({
       :history-open="historyOpen"
       :token-mode="isTokenSession(activeSession)"
       :view-values="viewValues"
-      :privacy-model-on="privacyModelOn"
-      :privacy-model-down="privacyModelDown"
       :privacy-shield-hint="privacyShieldHint"
       :md-menu-open="mdMenuOpen"
       :md-saved="mdSaved"
@@ -4275,7 +4271,7 @@ provideChatState({
       :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
       :hide-project-chip="props.projectChrome === false"
       :hide-history="true"
-      :show-labels="props.keepComposer"
+      :show-labels="props.keepComposer && !compact"
       @new-session="newSession"
       @toggle-guest-mode="toggleGuestMode"
       @toggle-token-mode="onShieldClick"
