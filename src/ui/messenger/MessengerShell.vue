@@ -146,6 +146,9 @@ const chatForm = ref(false);
 const chatTitle = ref("");
 const chatProtected = ref(false);
 const chatAgentId = ref<string | null>(null);
+/** Место и проект формы создания. Пустой фильтр подставляет локальное место. */
+const createPlaceId = ref(LOCAL_PLACE_ID);
+const chatProjectId = ref("");
 const createMenuOpen = ref(false);
 const filterOpen = ref(false);
 const headerSearchReady = ref(false);
@@ -550,6 +553,15 @@ const placeProjects = computed(() => {
   return projects.value.filter((project) => placeIdOfProject(project) === placeId);
 });
 
+const createProjects = computed(() =>
+  projects.value.filter((project) => placeIdOfProject(project) === createPlaceId.value),
+);
+
+const filterEditProject = computed(() => {
+  if (filterProject.value === PROJECT_FILTER_ALL || filterProject.value === PROJECT_FILTER_NONE) return null;
+  return projects.value.find((project) => project.id === filterProject.value) ?? null;
+});
+
 const canCreateChannel = computed(() => {
   const placeId = listPlaceId.value ?? (path.value.level === "home" ? LOCAL_PLACE_ID : null);
   if (!placeId) return false;
@@ -666,8 +678,8 @@ function goBack(): void {
   void reloadShell().then(() => loadPeopleRooms());
 }
 
-function choosePlace(placeId: string): void {
-  filterPlaceId.value = filterPlaceId.value === placeId ? null : placeId;
+function setFilterPlace(value: string): void {
+  filterPlaceId.value = value || null;
   if (
     filterProject.value !== PROJECT_FILTER_ALL &&
     filterProject.value !== PROJECT_FILTER_NONE &&
@@ -675,20 +687,6 @@ function choosePlace(placeId: string): void {
   ) {
     filterProject.value = PROJECT_FILTER_ALL;
   }
-  inviteOpen.value = false;
-  issueOpen.value = false;
-  channelForm.value = false;
-  projectForm.value = false;
-  query.value = "";
-  void loadPeopleRooms();
-}
-
-function chooseProjectFilter(next: string): void {
-  filterProject.value = filterProject.value === next && next !== PROJECT_FILTER_ALL ? PROJECT_FILTER_ALL : next;
-}
-
-function setFilterPlace(value: string): void {
-  filterPlaceId.value = value || null;
   inviteOpen.value = false;
   issueOpen.value = false;
   void loadPeopleRooms();
@@ -711,12 +709,24 @@ function selectedCreateProject(): string | null {
     : null;
 }
 
+function defaultCreatePlace(): string {
+  return filterPlaceId.value ?? path.value.placeId ?? LOCAL_PLACE_ID;
+}
+
+function projectForCreatePlace(projectId: string | null): string {
+  if (!projectId) return "";
+  const project = projects.value.find((item) => item.id === projectId);
+  return project && placeIdOfProject(project) === createPlaceId.value ? projectId : "";
+}
+
 function openChatForm(agentId: string | null = null): void {
   createMenuOpen.value = false;
   chatForm.value = true;
   channelForm.value = false;
   projectForm.value = false;
   chatTitle.value = "";
+  createPlaceId.value = defaultCreatePlace();
+  chatProjectId.value = projectForCreatePlace(selectedCreateProject());
   chatAgentId.value = agentId ?? agents.value[0]?.id ?? null;
   const agent = agents.value.find((item) => item.id === chatAgentId.value);
   chatProtected.value = agentRequiresTokens(agent);
@@ -733,9 +743,10 @@ function submitChatForm(): void {
   const agentId = chatAgentId.value ?? agents.value[0]?.id ?? null;
   if (!agentId) return;
   setCreateIntent(chatTitle.value, chatProtected.value);
-  const projectId = selectedCreateProject();
+  const projectId = chatProjectId.value || null;
+  const placeId = createPlaceId.value;
   closeChatForm();
-  startChat(agentId, projectId);
+  startChat(agentId, projectId, placeId);
 }
 
 function openChannelCreate(): void {
@@ -745,14 +756,21 @@ function openChannelCreate(): void {
   roomForm.value = false;
   channelForm.value = true;
   channelProtected.value = false;
-  channelProjectId.value = selectedCreateProject() ?? "";
+  createPlaceId.value = defaultCreatePlace();
+  channelProjectId.value = projectForCreatePlace(selectedCreateProject());
 }
 
 function openProjectCreate(): void {
   createMenuOpen.value = false;
   chatForm.value = false;
   channelForm.value = false;
+  createPlaceId.value = defaultCreatePlace();
   projectForm.value = true;
+}
+
+function onCreatePlaceChange(): void {
+  chatProjectId.value = projectForCreatePlace(chatProjectId.value);
+  channelProjectId.value = projectForCreatePlace(channelProjectId.value);
 }
 
 async function protectCreatedSession(sessionId: string, agentId: string | undefined, wanted: boolean): Promise<void> {
@@ -902,8 +920,7 @@ function openProjectRoom(project: Project): void {
   startChat(agents.value[0]?.id ?? null, project.id);
 }
 
-function startChat(agentId: string | null, projectId: string | null = null): void {
-  const placeId = currentPlaceId() ?? LOCAL_PLACE_ID;
+function startChat(agentId: string | null, projectId: string | null = null, placeId = currentPlaceId() ?? LOCAL_PLACE_ID): void {
   setActiveServer(placeId === LOCAL_PLACE_ID ? null : placeId);
   setActiveProject(projectId);
   localPersonNote.value = false;
@@ -1180,7 +1197,7 @@ function canManageChannel(): boolean {
 }
 
 async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
-  const placeId = currentPlaceId();
+  const placeId = createPlaceId.value || currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID || !canManageChannel()) return;
   const title = channelTitle.value.trim();
   const picked = channelPicked.value.filter((id) => agents.value.some((agent) => agent.id === id));
@@ -1224,8 +1241,8 @@ async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
 
 async function createLocalChannel(): Promise<void> {
   if (!canCreateChannel.value) return;
-  const createPlaceId = currentPlaceId();
-  if (createPlaceId && createPlaceId !== LOCAL_PLACE_ID) {
+  const chosenPlaceId = createPlaceId.value || currentPlaceId();
+  if (chosenPlaceId && chosenPlaceId !== LOCAL_PLACE_ID) {
     await createServerRoom(roomForm.value ? "chat" : "channel");
     return;
   }
@@ -1235,7 +1252,7 @@ async function createLocalChannel(): Promise<void> {
     channelError.value = t("messenger.channelNeedAgent");
     return;
   }
-  const placeId = listPlaceId.value ?? LOCAL_PLACE_ID;
+  const placeId = chosenPlaceId || LOCAL_PLACE_ID;
   const projectId = channelProjectId.value || undefined;
   const session = await createSession(picked[0]!, title, projectId);
   await protectCreatedSession(session.id, picked[0], channelProtected.value);
@@ -1552,7 +1569,7 @@ async function deleteListItem(key: string): Promise<void> {
 async function createPlaceProject(): Promise<void> {
   const name = projectTitle.value.trim();
   if (!name) return;
-  const placeId = listPlaceId.value ?? LOCAL_PLACE_ID;
+  const placeId = createPlaceId.value || listPlaceId.value || LOCAL_PLACE_ID;
   try {
     const project = placeId === LOCAL_PLACE_ID
       ? await createProject(name)
@@ -1783,6 +1800,15 @@ function syncOpenSession(): void {
   };
 }
 
+watch(
+  () => path.value.level,
+  (level) => {
+    if (level !== "room") return;
+    createMenuOpen.value = false;
+    filterOpen.value = false;
+  },
+);
+
 watch([activeSessionId, sessions], () => {
   syncOpenSession();
   if (path.value.roomKind === "channel") void reloadShell();
@@ -1863,7 +1889,7 @@ async function onInviteAccepted(): Promise<void> {
     :data-room="path.roomKind ?? ''"
   >
     <Teleport to="#topbar-tools" :disabled="!headerSearchReady" defer>
-      <div class="list-search">
+      <div v-if="path.level !== 'room'" class="list-search">
         <div class="list-search__create">
           <button
             type="button"
@@ -2089,11 +2115,24 @@ async function onInviteAccepted(): Promise<void> {
           </label>
           <label>
             <span>{{ t("messenger.projects") }}</span>
-            <select v-model="filterProject">
-              <option :value="PROJECT_FILTER_ALL">{{ t("messenger.projectAll") }}</option>
-              <option :value="PROJECT_FILTER_NONE">{{ t("messenger.projectNone") }}</option>
-              <option v-for="project in visibleProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
-            </select>
+            <span class="messenger__project">
+              <select v-model="filterProject" data-filter="project">
+                <option :value="PROJECT_FILTER_ALL">{{ t("messenger.projectAll") }}</option>
+                <option :value="PROJECT_FILTER_NONE">{{ t("messenger.projectNone") }}</option>
+                <option v-for="project in visibleProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+              </select>
+              <button
+                v-if="filterEditProject"
+                type="button"
+                class="messenger__project-edit"
+                :aria-label="t('project.editTitle')"
+                @click="editProject(filterEditProject)"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 20h4l10-10-4-4L4 16v4z" />
+                </svg>
+              </button>
+            </span>
           </label>
           <label>
             <span>{{ t("messenger.filterModel") }}</span>
@@ -2123,6 +2162,19 @@ async function onInviteAccepted(): Promise<void> {
           <label>
             <span>{{ t("messenger.chatName") }}</span>
             <input v-model="chatTitle" type="text" />
+          </label>
+          <label>
+            <span>{{ t("messenger.places") }}</span>
+            <select v-model="createPlaceId" @change="onCreatePlaceChange">
+              <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+            </select>
+          </label>
+          <label>
+            <span>{{ t("messenger.channelProject") }}</span>
+            <select v-model="chatProjectId">
+              <option value="">{{ t("messenger.projectNone") }}</option>
+              <option v-for="project in createProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+            </select>
           </label>
           <label class="messenger__check">
             <input v-model="chatProtected" type="checkbox" />
@@ -2154,20 +2206,6 @@ async function onInviteAccepted(): Promise<void> {
             </div>
             <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
 
-            <p class="messenger__label">{{ t("messenger.places") }}</p>
-            <button
-              v-for="place in feed.places"
-              :key="place.id"
-              type="button"
-              class="messenger__row messenger__row--nested"
-              :class="{ 'is-on': filterPlaceId === place.id }"
-              :aria-pressed="filterPlaceId === place.id"
-              @click="choosePlace(place.id)"
-            >
-              <span>{{ place.title }}</span>
-              <small>{{ place.id === LOCAL_PLACE_ID ? t("messenger.placeLocalHint") : t("messenger.placeServerHint") }}</small>
-            </button>
-
             <div v-if="filterPlaceId" class="messenger__toolbar">
               <button v-if="!inviteOpen" type="button" class="messenger__action" @click="inviteOpen = true; issueOpen = false">{{ t("messenger.acceptInvite") }}</button>
               <button v-if="canIssue && !issueOpen" type="button" class="messenger__action" @click="issueOpen = true; inviteOpen = false">{{ t("messenger.issueInvite") }}</button>
@@ -2192,6 +2230,12 @@ async function onInviteAccepted(): Promise<void> {
             />
             <form v-if="projectForm" class="messenger__form" @submit.prevent="createPlaceProject">
               <label>
+                <span>{{ t("messenger.places") }}</span>
+                <select v-model="createPlaceId" @change="onCreatePlaceChange">
+                  <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+                </select>
+              </label>
+              <label>
                 <span>{{ t("messenger.projectName") }}</span>
                 <input v-model="projectTitle" type="text" />
               </label>
@@ -2215,10 +2259,16 @@ async function onInviteAccepted(): Promise<void> {
                 />
               </label>
               <label>
+                <span>{{ t("messenger.places") }}</span>
+                <select v-model="createPlaceId" @change="onCreatePlaceChange">
+                  <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+                </select>
+              </label>
+              <label>
                 <span>{{ t("messenger.channelProject") }}</span>
                 <select v-model="channelProjectId">
                   <option value="">{{ t("messenger.projectNone") }}</option>
-                  <option v-for="project in visibleProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+                  <option v-for="project in createProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
                 </select>
               </label>
               <label class="messenger__check">
@@ -2249,54 +2299,6 @@ async function onInviteAccepted(): Promise<void> {
                 <button type="button" class="messenger__action" @click="closeChannelForm">{{ t("messenger.cancel") }}</button>
               </div>
             </form>
-
-            <p class="messenger__label">{{ t("messenger.projects") }}</p>
-            <button
-              type="button"
-              class="messenger__row messenger__row--nested"
-              :class="{ 'is-on': filterProject === PROJECT_FILTER_ALL }"
-              :aria-pressed="filterProject === PROJECT_FILTER_ALL"
-              @click="chooseProjectFilter(PROJECT_FILTER_ALL)"
-            >
-              <span>{{ t("messenger.projectAll") }}</span>
-            </button>
-            <button
-              type="button"
-              class="messenger__row messenger__row--nested"
-              :class="{ 'is-on': filterProject === PROJECT_FILTER_NONE }"
-              :aria-pressed="filterProject === PROJECT_FILTER_NONE"
-              @click="chooseProjectFilter(PROJECT_FILTER_NONE)"
-            >
-              <span>{{ t("messenger.projectNone") }}</span>
-            </button>
-            <div v-for="project in visibleProjects" :key="project.id" class="messenger__project">
-              <button
-                type="button"
-                class="messenger__row messenger__row--nested"
-                :class="{ 'is-on': filterProject === project.id }"
-                :aria-pressed="filterProject === project.id"
-                @click="chooseProjectFilter(project.id)"
-              >
-                <span class="messenger__title">
-                  <span
-                    class="messenger__dot"
-                    :style="{ background: colorOfProject(project) }"
-                    aria-hidden="true"
-                  />
-                  {{ project.name }}
-                </span>
-              </button>
-              <button
-                type="button"
-                class="messenger__project-edit"
-                :aria-label="t('project.editTitle')"
-                @click="editProject(project)"
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M4 20h4l10-10-4-4L4 16v4z" />
-                </svg>
-              </button>
-            </div>
 
             <template v-if="visibleFavorites.length > 0">
               <p class="messenger__label">{{ t("messenger.favorites") }}</p>
@@ -2410,7 +2412,7 @@ async function onInviteAccepted(): Promise<void> {
                 v-if="canCreatePeopleRoom"
                 type="button"
                 class="messenger__action"
-                @click="roomForm = true; channelForm = true; channelProjectId = ''"
+                @click="openChannelCreate(); roomForm = true; channelProjectId = ''"
               >
                 {{ t("messenger.newRoom") }}
               </button>
@@ -2440,6 +2442,12 @@ async function onInviteAccepted(): Promise<void> {
             </div>
             <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
             <form v-if="projectForm" class="messenger__form" @submit.prevent="createPlaceProject">
+              <label>
+                <span>{{ t("messenger.places") }}</span>
+                <select v-model="createPlaceId" @change="onCreatePlaceChange">
+                  <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+                </select>
+              </label>
               <label>
                 <span>{{ t("messenger.projectName") }}</span>
                 <input v-model="projectTitle" type="text" />
@@ -2571,7 +2579,7 @@ async function onInviteAccepted(): Promise<void> {
               v-if="canCreatePeopleRoom"
               type="button"
               class="messenger__action"
-              @click="roomForm = true; channelForm = true"
+              @click="openChannelCreate(); roomForm = true"
             >
               {{ t("messenger.newRoom") }}
             </button>
@@ -2582,26 +2590,32 @@ async function onInviteAccepted(): Promise<void> {
             class="messenger__form"
             @submit.prevent="createLocalChannel"
           >
-            <label>
-              <span>{{ t("messenger.channelName") }}</span>
-              <input
-                v-model="channelTitle"
-                type="text"
-                :placeholder="roomForm ? t('messenger.roomTitle') : t('messenger.channelTitle')"
-              />
-            </label>
-            <label class="messenger__check">
-              <input v-model="channelProtected" type="checkbox" />
-              <span>{{ t("messenger.protectedChat") }}</span>
-            </label>
-            <p class="messenger__hint">{{ t("messenger.protectedChatHint") }}</p>
-            <label v-if="!roomForm">
-              <span>{{ t("messenger.channelProject") }}</span>
-              <select v-model="channelProjectId">
-                <option value="">{{ t("messenger.projectNone") }}</option>
-                <option v-for="project in placeProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
-              </select>
-            </label>
+              <label>
+                <span>{{ t("messenger.channelName") }}</span>
+                <input
+                  v-model="channelTitle"
+                  type="text"
+                  :placeholder="roomForm ? t('messenger.roomTitle') : t('messenger.channelTitle')"
+                />
+              </label>
+              <label>
+                <span>{{ t("messenger.places") }}</span>
+                <select v-model="createPlaceId" @change="onCreatePlaceChange">
+                  <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+                </select>
+              </label>
+              <label class="messenger__check">
+                <input v-model="channelProtected" type="checkbox" />
+                <span>{{ t("messenger.protectedChat") }}</span>
+              </label>
+              <p class="messenger__hint">{{ t("messenger.protectedChatHint") }}</p>
+              <label v-if="!roomForm">
+                <span>{{ t("messenger.channelProject") }}</span>
+                <select v-model="channelProjectId">
+                  <option value="">{{ t("messenger.projectNone") }}</option>
+                  <option v-for="project in createProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+                </select>
+              </label>
             <p class="messenger__label">{{ t("messenger.channelWho") }}</p>
             <label v-for="agent in agents" :key="agent.id" class="messenger__check">
               <input
@@ -2627,35 +2641,6 @@ async function onInviteAccepted(): Promise<void> {
               <button type="button" class="messenger__action" @click="closeChannelForm">{{ t("messenger.cancel") }}</button>
             </div>
           </form>
-
-          <p class="messenger__label">{{ t("messenger.projects") }}</p>
-          <p v-if="placeProjects.length === 0" class="messenger__empty">{{ t("messenger.emptyProjects") }}</p>
-          <div v-for="project in placeProjects" :key="project.id" class="messenger__project">
-            <button
-              type="button"
-              class="messenger__row messenger__row--nested"
-              @click="openProjectRoom(project)"
-            >
-              <span class="messenger__title">
-                <span
-                  class="messenger__dot"
-                  :style="{ background: colorOfProject(project) }"
-                  aria-hidden="true"
-                />
-                {{ project.name }}
-              </span>
-            </button>
-            <button
-              type="button"
-              class="messenger__project-edit"
-              :aria-label="t('project.editTitle')"
-              @click="editProject(project)"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 20h4l10-10-4-4L4 16v4z" />
-              </svg>
-            </button>
-          </div>
 
           <p class="messenger__label">{{ t("messenger.chats") }}</p>
           <p v-if="placeSessions.length === 0" class="messenger__empty">{{ t("messenger.emptyChats") }}</p>
@@ -3051,7 +3036,8 @@ async function onInviteAccepted(): Promise<void> {
   align-items: center;
   gap: 4px;
 }
-.messenger__project .messenger__row {
+.messenger__project .messenger__row,
+.messenger__project select {
   flex: 1 1 auto;
   min-width: 0;
 }
