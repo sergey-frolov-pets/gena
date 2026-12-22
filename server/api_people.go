@@ -17,6 +17,7 @@ func (a *API) peopleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/rooms/{id}/messages", a.postPeopleMessage)
 	mux.HandleFunc("POST /api/rooms/{id}/models", a.addPeopleRoomModel)
 	mux.HandleFunc("PATCH /api/rooms/{id}", a.patchPeopleRoom)
+	mux.HandleFunc("DELETE /api/rooms/{id}", a.deletePeopleRoom)
 	mux.HandleFunc("PATCH /api/rooms/{id}/members/{personId}", a.patchPeopleRoomMember)
 }
 
@@ -309,6 +310,22 @@ func (a *API) patchPeopleRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (a *API) deletePeopleRoom(w http.ResponseWriter, r *http.Request) {
+	person, room, ok := a.visibleRoom(w, r)
+	if !ok {
+		return
+	}
+	if !a.canManageRoom(person, room) {
+		writeError(w, http.StatusForbidden, "комнату удаляет владелец или админ")
+		return
+	}
+	if err := a.people.DeleteRoom(room.ID); err != nil {
+		a.failPeople(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *API) patchPeopleRoomMember(w http.ResponseWriter, r *http.Request) {

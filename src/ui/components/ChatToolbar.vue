@@ -63,6 +63,8 @@ defineProps<{
   hideProjectChip?: boolean;
   /** Список диалогов открывается поиском на «Последних». */
   hideHistory?: boolean;
+  /** Подписи рядом с иконками, чтобы действие было видно без подсказки. */
+  showLabels?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -135,6 +137,7 @@ defineExpose({ menuEl });
     <button
       type="button"
       class="chat-panel__tool"
+      :class="{ 'is-labeled': showLabels }"
       data-tool="new"
       v-tip="t('chat.newDialog')"
       :aria-label="t('chat.newDialog')"
@@ -144,6 +147,7 @@ defineExpose({ menuEl });
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
         <path d="M12 5v14M5 12h14" />
       </svg>
+      <span v-if="showLabels" class="chat-panel__tool-label">{{ t("chat.toolNew") }}</span>
     </button>
     <button
       v-if="canToggleGuestMode"
@@ -184,7 +188,7 @@ defineExpose({ menuEl });
       type="button"
       class="chat-panel__tool"
       data-tool="summary"
-      :class="{ 'is-fresh': summaryFresh }"
+      :class="{ 'is-fresh': summaryFresh, 'is-labeled': showLabels }"
       v-tip="summaryFresh ? t('chat.ctx.summaryOpen') : t('chat.ctx.summarize')"
       :aria-label="summaryFresh ? t('chat.ctx.summaryOpen') : t('chat.ctx.summarize')"
       :disabled="!canSummary"
@@ -195,6 +199,7 @@ defineExpose({ menuEl });
         <path d="M14 2v6h6" />
         <path d="M8 13h8M8 17h6M8 9h2" />
       </svg>
+      <span v-if="showLabels" class="chat-panel__tool-label">{{ t("chat.toolSummary") }}</span>
     </button>
     <button
       type="button"
@@ -229,7 +234,7 @@ defineExpose({ menuEl });
     <button
       type="button"
       class="chat-panel__tool"
-      :class="{ 'is-on': tokenMode, 'is-server': privacyModelOn }"
+      :class="{ 'is-on': tokenMode, 'is-server': privacyModelOn, 'is-labeled': showLabels }"
       data-tool="shield"
       v-tip="privacyShieldHint"
       :aria-label="privacyShieldHint"
@@ -246,12 +251,13 @@ defineExpose({ menuEl });
         :class="{ 'is-down': privacyModelDown }"
         aria-hidden="true"
       >S</span>
+      <span v-if="showLabels" class="chat-panel__tool-label">{{ t("chat.toolMasks") }}</span>
     </button>
     <div class="chat-panel__md-pick" data-md-trigger>
       <button
         type="button"
         class="chat-panel__tool"
-        :class="{ 'is-on': mdMenuOpen }"
+        :class="{ 'is-on': mdMenuOpen, 'is-labeled': showLabels }"
         data-tool="markdown"
       v-tip="mdSaved ? t('chat.saveMdDone') : t('chat.saveMd')"
         :aria-label="t('chat.saveMd')"
@@ -264,6 +270,7 @@ defineExpose({ menuEl });
           <path d="M8 10l4 4 4-4" />
           <path d="M5 19h14" />
         </svg>
+        <span v-if="showLabels" class="chat-panel__tool-label">{{ t("chat.toolSave") }}</span>
       </button>
       <div
         v-if="mdMenuOpen"
@@ -294,7 +301,7 @@ defineExpose({ menuEl });
       v-if="speechAvailable"
       type="button"
       class="chat-panel__tool"
-      :class="{ 'is-on': speakingChat }"
+      :class="{ 'is-on': speakingChat, 'is-labeled': showLabels }"
       data-tool="speak"
       v-tip="speakingChat ? t('chat.stopSpeaking') : t('chat.speakChat')"
       :aria-label="speakingChat ? t('chat.stopSpeaking') : t('chat.speakChat')"
@@ -312,6 +319,7 @@ defineExpose({ menuEl });
         <path d="M16 8v8" />
         <path d="M20 11v2" />
       </svg>
+      <span v-if="showLabels" class="chat-panel__tool-label">{{ t("chat.toolSpeak") }}</span>
     </button>
     <SpeechRateMenu
       v-if="speechAvailable"

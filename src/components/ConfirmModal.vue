@@ -149,6 +149,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   flex: 0 0 auto;
   width: 15px;
   height: 15px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   accent-color: var(--danger);
   cursor: pointer;
 }

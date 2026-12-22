@@ -304,6 +304,17 @@
   font-size: 0.82rem;
 }
 
+.chat-panel__tool.is-labeled {
+  width: auto;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.chat-panel__tool-label {
+  font-size: 12px;
+  line-height: 1;
+}
+
 .chat-panel__action {
   display: inline-flex;
   align-items: center;
@@ -343,6 +354,10 @@
   .chat-panel__tool {
     width: 40px;
     height: 40px;
+  }
+  .chat-panel__tool.is-labeled {
+    width: auto;
+    min-height: 40px;
   }
   .chat-panel__tool.is-text {
     min-height: 40px;

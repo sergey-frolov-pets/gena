@@ -17,8 +17,7 @@ function mountShell(slots?: { chat: string }): VueWrapper {
 }
 
 async function openPlaces(wrapper: VueWrapper): Promise<void> {
-  const fold = wrapper.get(".messenger__fold");
-  if (fold.attributes("aria-expanded") !== "true") await fold.trigger("click");
+  await wrapper.vm.$nextTick();
 }
 
 function agent(): Agent {
@@ -47,25 +46,21 @@ afterEach(async () => {
 });
 
 describe("MessengerShell", () => {
-  it("на старте показывает последние и свёрнутые места, без повторного дома", async () => {
+  it("на старте показывает последние и места сразу, без повторного дома", async () => {
     sessions.value = [];
     sessionsLoaded.value = true;
     const wrapper = mountShell();
     await wrapper.vm.$nextTick();
     expect(wrapper.get(".messenger__path").text()).toBe("Recent");
     expect(wrapper.find(".messenger__back").exists()).toBe(false);
-    expect(wrapper.get(".messenger__fold").text()).toContain("Places");
-    expect(wrapper.get(".messenger__fold").attributes("aria-expanded")).toBe("false");
-    expect(wrapper.text()).not.toContain("This device");
-    expect(wrapper.text()).not.toContain("Home");
-    const labels = wrapper.findAll(".messenger__label").map((label) => label.text());
-    expect(labels.indexOf("Places")).toBe(-1);
-    await openPlaces(wrapper);
-    expect(wrapper.get(".messenger__fold").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.text()).toContain("Places");
     expect(wrapper.text()).toContain("This device");
+    expect(wrapper.text()).toContain("Chats on this device");
+    expect(wrapper.text()).not.toContain("Home");
+    expect(wrapper.get("input[type=search]").attributes("placeholder")).toBe("Search titles and messages");
   });
 
-  it("свёрнутые места стоят выше недавних чатов", async () => {
+  it("места стоят выше недавних чатов", async () => {
     sessions.value = [
       {
         id: "sess-recent",
@@ -83,7 +78,7 @@ describe("MessengerShell", () => {
     expect(text.indexOf("Places")).toBeGreaterThan(-1);
     expect(text.indexOf("Places")).toBeLessThan(text.indexOf("Recent chats"));
     expect(text.indexOf("Recent chats")).toBeLessThan(text.indexOf("Вклад"));
-    expect(wrapper.get(".messenger__fold").attributes("aria-expanded")).toBe("false");
+    expect(wrapper.text()).toContain("This device");
   });
 
   it("после выбора места показывает крошку и стрелку назад", async () => {
@@ -238,7 +233,7 @@ describe("MessengerShell", () => {
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
-    const create = wrapper.findAll(".messenger__row").find((row) => row.text().includes("New channel"));
+    const create = wrapper.findAll("button").find((row) => row.text() === "New channel");
     await create!.trigger("click");
     await wrapper.get(".messenger__form input[type='text']").setValue("Crew");
     await wrapper.get(".messenger__check input").setValue(true);
@@ -246,7 +241,7 @@ describe("MessengerShell", () => {
     await expect.poll(() => wrapper.attributes("data-room")).toBe("channel");
     expect(wrapper.get(".messenger__path").text()).toContain("Crew");
     expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
-    expect(wrapper.findAll(".messenger__row").filter((row) => row.text().includes("Crew"))).toHaveLength(1);
+    expect(wrapper.findAll(".messenger-row").filter((row) => row.text().includes("Crew"))).toHaveLength(1);
     await wrapper.get(".messenger__roster").trigger("click");
     await wrapper.get(".roster__add input").setValue("Anna");
     await wrapper.get(".roster__add").trigger("submit");
@@ -280,7 +275,7 @@ describe("MessengerShell", () => {
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
-    const open = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Accept invite"));
+    const open = wrapper.findAll("button").find((row) => row.text() === "Accept invite");
     await open!.trigger("click");
     await wrapper.get(".invite input").setValue(inviteCode("inv-helper"));
     await wrapper.get(".invite__form").trigger("submit");
@@ -324,6 +319,34 @@ describe("MessengerShell", () => {
     await flushPromises();
     expect(wrapper.get(".messenger__path").text()).toContain("This device");
     expect(wrapper.get(".messenger__path").text()).toContain("Вклад");
+  });
+
+  it("меню строки удаляет чат после подтверждения", async () => {
+    const session = {
+      id: "sess-del",
+      agentId: "agent-1",
+      title: "Лишний",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    };
+    await putSession(session);
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
+    await place!.trigger("click");
+    await flushPromises();
+    const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Лишний"));
+    expect(row).toBeTruthy();
+    await row!.get(".messenger-row__more").trigger("click");
+    const remove = row!.findAll("button").find((button) => button.text() === "Delete");
+    await remove!.trigger("click");
+    const confirm = wrapper.findAll(".confirm-modal button").find((button) => button.text() === "Delete");
+    await confirm!.trigger("click");
+    await expect.poll(() => wrapper.text().includes("Лишний")).toBe(false);
   });
 
   it("состав показывает вас и модель места", async () => {

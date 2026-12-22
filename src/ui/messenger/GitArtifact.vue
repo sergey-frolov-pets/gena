@@ -224,9 +224,12 @@ watch(
 }
 .git-art__head button,
 .git-art button {
-  border: 0;
-  background: transparent;
-  padding: 4px 6px;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 .git-art__meta,
 .git-art__error {
