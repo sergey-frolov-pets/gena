@@ -1,8 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import { loadTokens, tokenEntries, tokensLoaded, type TokenEntry } from "@/lib/tokens/registry";
 import { filterTokenNames, type TokenTrigger } from "@/domain/token/trigger";
-import { tokenModeLockReason, type TokenModeLock } from "@/lib/tokens/agent-lock";
-import { describeError } from "@/lib/app/errors";
+import { type TokenModeLock } from "@/lib/tokens/agent-lock";
 import type { TranslateFn } from "@/i18n/types";
 import type { Session } from "@/storage/types";
 
@@ -63,47 +62,8 @@ export function useTokensPanel(deps: TokensPanelDeps) {
     if (deps.busy() || tokenSwitching.value) return;
     error.value = "";
     tokenSheetOpen.value = false;
-    const session = activeSession();
-    const next = !isTokenSession(session);
-    tokenSwitching.value = true;
-    try {
-      // Снятие защиты смотрит только этот диалог: чужой справочник не мешает,
-      // пока здесь нет ни одной связи «значение — токен».
-      if (!next) {
-        await ensureTokens();
-        // Замок подключения сильнее локальных связей: если агент требует
-        // защиту, объясняем именно его, а не пары «значение — токен».
-        const reason = tokenModeLockReason(deps.dialogTokenLinks(), agentTokenOnly());
-        if (reason) {
-          tokenLockReason.value = reason;
-          tokenLockOpen.value = true;
-          return;
-        }
-      }
-      const tokensReady = ensureTokens();
-      const noticeFor = () =>
-        deps.showNotice(
-          next
-            ? t(tokenEntries.value.length > 0 ? "chat.tokenModeOn" : "chat.tokenModeNoEntries")
-            : t("chat.tokenModeOff"),
-        );
-      if (!session) {
-        deps.pendingTokenMode.value = next;
-        await tokensReady;
-        noticeFor();
-        return;
-      }
-      const switching = deps.setSessionTokenMode(session.id, next);
-      await tokensReady;
-      const result = await switching;
-      noticeFor();
-      // История переписана — перечитываем, чтобы лента совпала с базой.
-      if (result.rewritten > 0) await deps.loadMessages(session.id);
-    } catch (e) {
-      error.value = describeError(e, t);
-    } finally {
-      tokenSwitching.value = false;
-    }
+    tokenLockReason.value = agentTokenOnly() ? "agent" : "links";
+    tokenLockOpen.value = true;
   }
 
   /** Выезжающая таблица соответствий «токен ↔ значение» — главный экран режима. */

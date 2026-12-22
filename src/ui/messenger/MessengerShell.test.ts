@@ -62,7 +62,12 @@ describe("MessengerShell", () => {
     expect(wrapper.text()).toContain("This device");
     expect(wrapper.text()).toContain("Chats on this device");
     expect(wrapper.text()).not.toContain("Home");
-    expect(wrapper.get("input[type=search]").attributes("placeholder")).toBe("Search titles and messages");
+    expect(wrapper.get("input[type=search]").attributes("aria-label")).toBe("Search titles and messages");
+    expect(wrapper.get("input[type=search]").attributes("placeholder")).toBeUndefined();
+    expect(wrapper.find("[data-list=create]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=filter]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=select]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=reset]").exists()).toBe(false);
   });
 
   it("места стоят выше недавних чатов", async () => {
@@ -115,6 +120,7 @@ describe("MessengerShell", () => {
     const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
     expect(contact).toBeTruthy();
     await contact!.trigger("click");
+    await wrapper.get(".messenger__form").trigger("submit");
     expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
     expect(wrapper.get(".messenger").attributes("data-room")).toBe("quick");
     expect(wrapper.text()).toContain("feed");
@@ -192,6 +198,7 @@ describe("MessengerShell", () => {
     await flushPromises();
     const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
     await contact!.trigger("click");
+    await wrapper.get(".messenger__form").trigger("submit");
     expect(wrapper.text()).not.toContain("Garden");
     await putProject({
       id: "proj-garden",
@@ -216,6 +223,7 @@ describe("MessengerShell", () => {
     await place!.trigger("click");
     const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
     await contact!.trigger("click");
+    await wrapper.get(".messenger__form").trigger("submit");
     expect(wrapper.find(".messenger__tabs").exists()).toBe(false);
     await putProject({
       id: "proj-draft",
@@ -240,10 +248,12 @@ describe("MessengerShell", () => {
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
-    const create = wrapper.findAll("button").find((row) => row.text() === "New channel");
+    await wrapper.get("[data-list=create]").trigger("click");
+    const create = wrapper.findAll("[role=menuitem]").find((row) => row.text() === "New channel");
     await create!.trigger("click");
     await wrapper.get(".messenger__form input[type='text']").setValue("Crew");
-    await wrapper.get(".messenger__check input").setValue(true);
+    const agentPick = wrapper.findAll(".messenger__check").find((row) => row.text().includes("Helper"));
+    await agentPick!.get("input").setValue(true);
     await wrapper.get(".messenger__form").trigger("submit");
     await expect.poll(() => wrapper.attributes("data-room")).toBe("channel");
     expect(wrapper.get(".messenger__path").text()).toContain("Crew");
@@ -459,12 +469,14 @@ describe("MessengerShell", () => {
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     await place!.trigger("click");
     await flushPromises();
-    const create = wrapper.findAll("button").find((row) => row.text() === "New channel");
+    await wrapper.get("[data-list=create]").trigger("click");
+    const create = wrapper.findAll("[role=menuitem]").find((row) => row.text() === "New channel");
     await create!.trigger("click");
     await wrapper.get(".messenger__form input[type='text']").setValue("Бригада");
     const projectSelect = wrapper.get(".messenger__form select");
     await projectSelect.setValue("proj-sklad");
-    await wrapper.get(".messenger__check input").setValue(true);
+    const agentPick = wrapper.findAll(".messenger__check").find((row) => row.text().includes("Helper"));
+    await agentPick!.get("input").setValue(true);
     await wrapper.get(".messenger__form").trigger("submit");
     await expect.poll(() => wrapper.attributes("data-room")).toBe("channel");
     expect(wrapper.get(".messenger__path").text()).toContain("Бригада");
@@ -631,14 +643,14 @@ describe("MessengerShell", () => {
     await flushPromises();
     const fold = wrapper.get(".messenger__fold-list");
     expect(fold.attributes("aria-label")).toBe("Collapse panel");
-    expect(wrapper.find(".messenger__search").exists()).toBe(true);
+    expect(wrapper.find("input[type=search]").exists()).toBe(true);
     await fold.trigger("click");
     expect(wrapper.get(".messenger__list").classes()).toContain("messenger__list--collapsed");
     expect(wrapper.get(".messenger__list-body").attributes("style") ?? "").toContain("display: none");
     expect(wrapper.get(".messenger__fold-list").attributes("aria-label")).toBe("Show panel");
     expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("1");
     await wrapper.get(".messenger__fold-list").trigger("click");
-    expect(wrapper.find(".messenger__search").exists()).toBe(true);
+    expect(wrapper.find("input[type=search]").exists()).toBe(true);
     expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("0");
   });
 

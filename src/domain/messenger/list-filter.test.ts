@@ -35,4 +35,18 @@ describe("matchesListFilter", () => {
     expect(matchesListFilter(serverChannel, "srv1", "sklad")).toBe(true);
     expect(matchesListFilter(serverChannel, null, PROJECT_FILTER_ALL)).toBe(true);
   });
+
+  it("модель, человек и состав режут список вместе с местом", () => {
+    const chat = row({ id: "with-helper" });
+    const facts = {
+      modelIds: ["agent-1"],
+      personIds: ["local-person"],
+      roleIds: ["code"],
+      roleMembers: ["local-person|code"],
+    };
+    expect(matchesListFilter(chat, "local", PROJECT_FILTER_ALL, { modelId: "agent-1", personId: null, composition: "" }, facts)).toBe(true);
+    expect(matchesListFilter(chat, "local", PROJECT_FILTER_ALL, { modelId: "agent-2", personId: null, composition: "" }, facts)).toBe(false);
+    expect(matchesListFilter(chat, "local", PROJECT_FILTER_ALL, { modelId: null, personId: "local-person", composition: "roles" }, facts)).toBe(true);
+    expect(matchesListFilter(chat, "local", PROJECT_FILTER_ALL, { modelId: null, personId: null, composition: "participants" }, { modelIds: [], personIds: [], roleIds: [], roleMembers: [] })).toBe(false);
+  });
 });

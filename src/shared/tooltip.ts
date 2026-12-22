@@ -71,6 +71,7 @@ function place(anchor: TipElement): void {
 }
 
 function show(anchor: TipElement): void {
+  if (!(anchor.dataset.tip ?? "")) return;
   const el = ensureLayer();
   current = anchor;
   place(anchor);
@@ -200,6 +201,10 @@ export const vTip: Directive<TipElement, string> = {
     const next = binding.value ?? "";
     el.dataset.tip = next;
     if (current === el && layer?.classList.contains("is-open")) {
+      if (!next) {
+        hideTip();
+        return;
+      }
       layer.textContent = next;
       place(el);
     }

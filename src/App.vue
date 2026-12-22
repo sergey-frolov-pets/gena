@@ -236,6 +236,8 @@ onBeforeUnmount(() => {
       >
         {{ t("app.nav.chat") }}
       </button>
+      <!-- Сводка, сохранение и озвучка: ChatToolbar кладёт их слева от меню. -->
+      <div id="topbar-actions" class="topbar-actions"></div>
       <div ref="menuRoot" class="menu-anchor">
       <button
         type="button"
@@ -299,8 +301,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </div>
-      <!-- Действия чата: сюда ChatToolbar телепортирует полоску кнопок.
-           Пусто на других вкладках — строка схлопывается, хедер одной линией. -->
+      <!-- Вторая строка: создание, поиск, фильтр и выбор списка. -->
       <div id="topbar-tools" class="topbar-tools"></div>
     </header>
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
@@ -482,42 +483,22 @@ onBeforeUnmount(() => {
   overflow: visible;
 }
 
-/* Ряд действий чата — вторая строка шапки на всю ширину (не узкая колонка чата). */
+/* Вторая строка шапки: поиск списка на всю ширину. */
 .topbar-tools {
   flex: 1 0 100%;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: stretch;
   gap: 4px;
   min-width: 0;
   min-height: 0;
-  padding: 0;
+  padding: 2px 0 4px;
 }
 
 .topbar-tools:empty {
   display: none;
 }
 
-/* Полоска из ChatToolbar: без нижней рамки панели, блок кнопок справа. */
-.topbar-tools :deep(.chat-tools) {
-  flex: 0 1 auto;
-  margin-inline-start: auto;
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-  gap: 2px;
-}
-
-.topbar-tools :deep(.chat-panel__tool) {
-  width: var(--icon-btn-size);
-  height: var(--icon-btn-size);
-}
-
-.topbar-tools :deep(.chat-panel__tool.is-labeled) {
-  width: auto;
-  min-width: var(--icon-btn-size);
-  padding: 0 8px;
-}
 
 .back-btn {
   border: 0;
@@ -534,6 +515,40 @@ onBeforeUnmount(() => {
 
 .menu-btn {
   margin-inline-start: auto;
+}
+
+.topbar:has(.topbar-actions:not(:empty)) .menu-btn {
+  margin-inline-start: 0;
+}
+
+.topbar-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.topbar-actions:empty {
+  display: none;
+}
+
+.topbar-actions :deep(.chat-tools) {
+  flex: 0 1 auto;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+  gap: 2px;
+}
+
+.topbar-actions :deep(.chat-panel__tool) {
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
+}
+
+.topbar-actions :deep(.chat-panel__tool.is-labeled) {
+  width: auto;
+  min-width: var(--icon-btn-size);
+  padding: 0 8px;
 }
 
 .menu {
