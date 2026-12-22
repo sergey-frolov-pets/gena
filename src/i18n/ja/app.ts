@@ -35,6 +35,7 @@ export const appMessages = {
   "messenger.contacts": "モデルとエージェント",
   "messenger.newChat": "新しいチャット",
   "messenger.untitled": "無題",
+  "messenger.replying": "返信中",
   "messenger.emptyRecent": "チャットはまだありません。場所を開き、モデルかエージェントを選んでください。",
   "messenger.pickPlace": "場所を選ぶか、最近の会話を開いてください。",
   "messenger.pickRoom": "プロジェクト、チャット、連絡先を選んでください。",

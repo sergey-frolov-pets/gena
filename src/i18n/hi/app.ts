@@ -35,6 +35,7 @@ export const appMessages = {
   "messenger.contacts": "मॉडल और एजेंट",
   "messenger.newChat": "नई चैट",
   "messenger.untitled": "बिना शीर्षक",
+  "messenger.replying": "जवाब दे रहा है",
   "messenger.emptyRecent": "अभी कोई चैट नहीं है। स्थान खोलें और मॉडल या एजेंट चुनें।",
   "messenger.pickPlace": "स्थान चुनें या हाल की बातचीत खोलें।",
   "messenger.pickRoom": "प्रोजेक्ट, चैट या संपर्क चुनें।",

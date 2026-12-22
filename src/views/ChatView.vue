@@ -36,6 +36,7 @@ import {
   setSessionPrivacyIgnoredForms,
   ackTokenSend,
 } from "@/lib/app/store";
+import { publishBusySessions } from "@/lib/chat/busy-sessions";
 import { newId } from "@/shared/id";
 import { shouldOpenLastSession } from "@/domain/session-open";
 import { SEARCH_FOCUS_RETRY_LIMIT, SEARCH_FOCUS_RETRY_MS } from "@/domain/messenger/search";
@@ -2060,6 +2061,8 @@ const busySessionIds = computed<Set<string>>(() => {
   }
   return ids;
 });
+
+watch(busySessionIds, (ids) => publishBusySessions(ids), { immediate: true });
 
 /** Очередь открытого диалога: у каждой сессии своя, чужие ждут у себя. */
 const sessionQueue = computed(() =>
@@ -4093,6 +4096,7 @@ function onCompactChange(event: MediaQueryListEvent): void {
 }
 
 onUnmounted(() => {
+  publishBusySessions([]);
   clearSilenceTimer();
   disposeTurns();
   compactQuery?.removeEventListener("change", onCompactChange);

@@ -5,6 +5,7 @@ import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/st
 import { closeDb, getSession, listRooms, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
+import { publishBusySessions } from "@/lib/chat/busy-sessions";
 import MessengerShell from "./MessengerShell.vue";
 
 const DB_NAME = "gena";
@@ -40,6 +41,7 @@ afterEach(async () => {
   sessions.value = [];
   agents.value = [];
   sessionsLoaded.value = false;
+  publishBusySessions([]);
   setActiveProject(null);
   await closeDb();
   await new Promise<void>((resolve) => {
@@ -519,6 +521,40 @@ describe("MessengerShell", () => {
     expect(chat!.find(".messenger-row__meta").exists()).toBe(false);
     expect(chat!.get(".messenger-row__preview").text()).toBe("This device · Helper");
     expect(channel!.get(".messenger-row__preview").text()).toBe("This device");
+    expect(chat!.find(".messenger-row__project").exists()).toBe(false);
+  });
+
+  it("кружок проекта стоит после значка, значок мигает пока чат отвечает", async () => {
+    const session = {
+      id: "sess-project-dot",
+      agentId: "agent-1",
+      title: "Закупка",
+      projectId: "proj-sklad",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    };
+    await putSession(session);
+    await putProject({
+      id: "proj-sklad",
+      name: "Склад",
+      color: "#2f9e6e",
+      createdAt: 1,
+      updatedAt: 1,
+      sessionIds: ["sess-project-dot"],
+    });
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    publishBusySessions(["sess-project-dot"]);
+    const wrapper = mountShell();
+    await flushPromises();
+    await expect.poll(() => wrapper.findAll(".messenger-row").some((row) => row.text().includes("Закупка"))).toBe(true);
+    await expect.poll(() => wrapper.find(".messenger-row__project").exists()).toBe(true);
+    const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Закупка"));
+    expect(row!.get(".messenger-row__title").element.firstElementChild?.classList.contains("messenger-row__project")).toBe(true);
+    expect(row!.get(".messenger-row__project").attributes("style")).toContain("rgb(47, 158, 110)");
+    expect(row!.get(".messenger-row__mark").classes()).toContain("is-busy");
   });
 
   it("вторая строка показывает место и кого можно звать", async () => {

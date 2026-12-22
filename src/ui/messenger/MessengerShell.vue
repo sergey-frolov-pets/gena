@@ -20,6 +20,7 @@ import { clientFor } from "@/lib/server/gena-server";
 import type { ServerPeopleRoom, ServerPerson, ServerRoomEngage } from "@/lib/server/gena-server";
 import { isServerProject } from "@/lib/app/artifacts";
 import { colorOfProject } from "@/lib/project/project-color";
+import { busySessionIds } from "@/lib/chat/busy-sessions";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
 import { isAutonomousRole } from "@/domain/messenger/autonomous";
@@ -1115,6 +1116,38 @@ function recentRowDetail(row: RecentRow): string {
   return localRowDetail(placeId, row.id);
 }
 
+function projectOfMark(projectId: string | null | undefined): Project | undefined {
+  if (!projectId) return undefined;
+  return projects.value.find((item) => item.id === projectId || item.remoteId === projectId);
+}
+
+function projectMarkColor(projectId: string | null | undefined): string {
+  const project = projectOfMark(projectId);
+  return project ? colorOfProject(project) : "";
+}
+
+function projectMarkName(projectId: string | null | undefined): string {
+  return projectOfMark(projectId)?.name ?? "";
+}
+
+function sessionIsBusy(sessionId: string | null | undefined): boolean {
+  return Boolean(sessionId && busySessionIds.value.has(sessionId));
+}
+
+function recentProjectId(row: RecentRow): string | null {
+  if (row.kind === "channel") return row.room.projectId;
+  return sessions.value.find((item) => item.id === row.id)?.projectId ?? row.room.projectId;
+}
+
+function recentSessionId(row: RecentRow): string | null {
+  return row.kind === "session" ? row.id : row.room.sessionId;
+}
+
+function peopleRoomSessionId(roomId: string): string | undefined {
+  const tag = peopleRoomTag(roomId);
+  return sessions.value.find((item) => item.tags?.includes(tag))?.id;
+}
+
 function serverRowDetail(room: ServerPeopleRoom): string {
   const placeId = listPlaceId.value ?? path.value.placeId ?? "";
   const names = engageMemberNames(room.engage, undefined, (memberId) => {
@@ -1936,6 +1969,9 @@ async function onInviteAccepted(): Promise<void> {
                 :preview="recentRowDetail(row)"
                 :time="rowTime(row.updatedAt)"
                 :pinned="row.pinned"
+                :project-color="projectMarkColor(recentProjectId(row))"
+                :project-name="projectMarkName(recentProjectId(row))"
+                :busy="sessionIsBusy(recentSessionId(row))"
                 :selecting="selecting"
                 :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
                 :can-delete="true"
@@ -1961,6 +1997,9 @@ async function onInviteAccepted(): Promise<void> {
               :preview="recentRowDetail(row)"
               :time="rowTime(row.updatedAt)"
               :pinned="row.pinned"
+              :project-color="projectMarkColor(recentProjectId(row))"
+              :project-name="projectMarkName(recentProjectId(row))"
+              :busy="sessionIsBusy(recentSessionId(row))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey(row.kind, row.id))"
               :can-delete="true"
@@ -1980,6 +2019,9 @@ async function onInviteAccepted(): Promise<void> {
               :preview="serverRowDetail(room)"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
+              :project-color="projectMarkColor(room.projectId)"
+              :project-name="projectMarkName(room.projectId)"
+              :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey('server', room.id))"
               :can-delete="canManageChannel()"
@@ -2011,6 +2053,9 @@ async function onInviteAccepted(): Promise<void> {
                 :preview="serverRowDetail(room)"
                 :time="rowTime(room.updatedAt || Date.now())"
                 :pinned="false"
+                :project-color="projectMarkColor(room.projectId)"
+                :project-name="projectMarkName(room.projectId)"
+                :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
                 :selecting="selecting"
                 :selected="selectedKeys.includes(rowKey('server', room.id))"
                 :can-delete="canManageChannel()"
@@ -2130,6 +2175,9 @@ async function onInviteAccepted(): Promise<void> {
             :preview="localRowDetail(room.placeId, room.sessionId, room)"
             :time="rowTime(room.updatedAt)"
             :pinned="room.pinned === true"
+            :project-color="projectMarkColor(channelProjectIdOf(room))"
+            :project-name="projectMarkName(channelProjectIdOf(room))"
+            :busy="sessionIsBusy(room.sessionId)"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('channel', room.id))"
             :can-delete="true"
@@ -2149,6 +2197,9 @@ async function onInviteAccepted(): Promise<void> {
             :preview="serverRowDetail(room)"
             :time="rowTime(room.updatedAt || Date.now())"
             :pinned="false"
+            :project-color="projectMarkColor(room.projectId)"
+            :project-name="projectMarkName(room.projectId)"
+            :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('server', room.id))"
             :can-delete="canManageChannel()"
@@ -2171,6 +2222,9 @@ async function onInviteAccepted(): Promise<void> {
               :preview="serverRowDetail(room)"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
+              :project-color="projectMarkColor(room.projectId)"
+              :project-name="projectMarkName(room.projectId)"
+              :busy="sessionIsBusy(peopleRoomSessionId(room.id))"
               :selecting="selecting"
               :selected="selectedKeys.includes(rowKey('server', room.id))"
               :can-delete="canManageChannel()"
@@ -2277,6 +2331,9 @@ async function onInviteAccepted(): Promise<void> {
             :preview="localRowDetail(sessionPlaceId(session) ?? LOCAL_PLACE_ID, session.id)"
             :time="rowTime(session.updatedAt)"
             :pinned="session.pinned === true"
+            :project-color="projectMarkColor(session.projectId)"
+            :project-name="projectMarkName(session.projectId)"
+            :busy="sessionIsBusy(session.id)"
             :selecting="selecting"
             :selected="selectedKeys.includes(rowKey('session', session.id))"
             :can-delete="true"
