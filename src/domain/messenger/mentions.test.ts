@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  addressedModel,
   applyMention,
   mentionChoices,
   mentionQuery,
   mentionedModel,
   mentionedTargets,
+  soleModel,
   type MentionTarget,
 } from "./mentions";
 
@@ -45,5 +47,29 @@ describe("mentionedModel", () => {
 
   it("длинное имя агента не путает с коротким именем модели", () => {
     expect(mentionedModel("@Помощник цеха, начни", targets, null)?.id).toBe("agent-pico");
+  });
+});
+
+describe("soleModel", () => {
+  it("находит единственную модель, даже если в комнате есть люди", () => {
+    expect(soleModel(targets, new Set(["model-help"]))?.id).toBe("model-help");
+    expect(soleModel(targets, null)).toBeNull();
+  });
+});
+
+describe("addressedModel", () => {
+  it("без @ зовёт единственную модель или агента", () => {
+    expect(addressedModel("посчитай", targets, new Set(["model-help"]))?.id).toBe("model-help");
+    expect(addressedModel("посчитай", targets, new Set(["agent-pico"]))?.id).toBe("agent-pico");
+  });
+
+  it("при двух моделях без @ никого не зовёт", () => {
+    expect(addressedModel("посчитай", targets, null)).toBeNull();
+  });
+
+  it("явный @ и обращение к человеку не подменяют умолчанием", () => {
+    expect(addressedModel("@Помощник, посчитай", targets, new Set(["model-help"]))?.id).toBe("model-help");
+    expect(addressedModel("@Анна, глянь", targets, new Set(["model-help"]))).toBeNull();
+    expect(addressedModel("@Помощник, посчитай", targets, new Set(["agent-pico"]))).toBeNull();
   });
 });

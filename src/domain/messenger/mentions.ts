@@ -1,8 +1,9 @@
 /**
  * Обращение через @ в чате или канале.
  *
- * В подсказку попадают только участники этой комнаты. Модель зовётся,
- * лишь когда её имя стоит после @ и она есть в комнате.
+ * В подсказку попадают только участники этой комнаты. Если моделей и агентов
+ * несколько, модель зовётся лишь когда её имя стоит после @ и она есть в комнате.
+ * Если в комнате ровно одна модель или один агент, сообщение без @ идёт к нему.
  */
 
 export type MentionKind = "person" | "model" | "agent";
@@ -73,4 +74,36 @@ export function mentionedModel(
     return target;
   }
   return null;
+}
+
+/**
+ * Единственная модель или агент этой комнаты.
+ * Люди в счёт не входят. Если моделей и агентов не ровно один — null.
+ */
+export function soleModel(
+  targets: readonly MentionTarget[],
+  allowedIds: ReadonlySet<string> | null,
+): MentionTarget | null {
+  const models = targets.filter((target) => {
+    if (target.kind === "person" || target.name.trim() === "") return false;
+    if (allowedIds && !allowedIds.has(target.id)) return false;
+    return true;
+  });
+  return models.length === 1 ? models[0] ?? null : null;
+}
+
+/**
+ * Кого звать этим текстом.
+ * Явный @ важнее умолчания. Без @ зовётся единственная модель или агент.
+ * Если назван человек или чужая модель, умолчание не подставляется.
+ */
+export function addressedModel(
+  text: string,
+  targets: readonly MentionTarget[],
+  allowedIds: ReadonlySet<string> | null,
+): MentionTarget | null {
+  const named = mentionedModel(text, targets, allowedIds);
+  if (named) return named;
+  if (mentionedTargets(text, targets).length > 0) return null;
+  return soleModel(targets, allowedIds);
 }
