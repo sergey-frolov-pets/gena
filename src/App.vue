@@ -228,9 +228,6 @@ onBeforeUnmount(() => {
           <span class="brand-sub">AI chat</span>
         </div>
       </div>
-      <!-- Слот для выбора проекта: сюда ChatView телепортирует ProjectSwitcher,
-           чтобы проект жил рядом с названием, а не в тулбаре над лентой. -->
-      <div id="topbar-project" class="topbar__project"></div>
       <button
         v-if="tab !== 'chat'"
         type="button"
@@ -476,32 +473,13 @@ onBeforeUnmount(() => {
   padding: 2px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-  /* Две строки: название с проектом и, если чат открыт, ряд действий.
+  /* Две строки: название и, если чат открыт, ряд действий.
      Без действий ряд схлопывается, и хедер снова одной строкой. */
   flex-wrap: wrap;
   min-width: 0;
-  /* visible: absolute-меню (скорость, md, проект) не обрезать.
+  /* visible: absolute-меню (скорость, md) не обрезать.
      Сжатие шапки держит flex: 0 0 auto, overflow:hidden не нужен. */
   overflow: visible;
-}
-
-/* Слот проекта: обёртка-призрак, чтобы чип был flex-элементом самого хедера. */
-.topbar__project {
-  display: contents;
-}
-
-/* Чип в шапке: без рамки/паддингов панели чата — иначе «выползают» за низ.
-   :deep — узлы приезжают Teleport'ом из ChatToolbar со своим scope. */
-.topbar :deep(.chat-panel__toolbar) {
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-  row-gap: 0;
-}
-
-.topbar :deep(.chat-panel__project-new) {
-  width: 24px;
-  height: 24px;
 }
 
 /* Ряд действий чата — вторая строка шапки на всю ширину (не узкая колонка чата). */

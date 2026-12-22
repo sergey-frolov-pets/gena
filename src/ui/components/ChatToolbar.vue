@@ -1,37 +1,22 @@
 <script setup lang="ts">
 /**
- * Инструменты чата: чип проекта и полоска кнопок — оба в шапку приложения.
+ * Инструменты чата: полоска кнопок во второй строке шапки.
  *
- * Два параллельных Teleport'а (не вложенных): `#topbar-project` и
- * `#topbar-tools`. Кнопки во второй строке шапки на всю ширину — на широком
+ * Teleport кладёт кнопки в `#topbar-tools` на всю ширину шапки — на широком
  * экране их видно сразу, а не в узкой колонке чата. Состояние приходит
  * пропсами, действия уходят событиями. Меню «Сохранить в md» — через
  * `defineExpose` (нужен живой элемент для клампа).
  */
 import { ref } from "vue";
 import { useLocale } from "@/i18n";
-import ProjectSwitcher from "@/components/ProjectSwitcher.vue";
 import SpeechRateMenu from "@/components/SpeechRateMenu.vue";
 import { SPEECH_RATES } from "@/lib/ui/speech";
-import type { Project } from "@/storage/types";
 
 defineProps<{
   /** Открытых вкладок истории: без них заголовок диалога живёт в шапке. */
   tabsCount: number;
   /** Название открытого диалога; пусто — «Новый диалог». */
   title?: string | null;
-  projects: Project[];
-  activeProjectId: string | null;
-  /** Открыт диалог: чип показывает его проект, а не фильтр списка. */
-  chatMode?: boolean;
-  /** Название открытого диалога — для подсказки в меню. */
-  chatTitle?: string;
-  /** Подключения Gena: серверный диалог создаётся выбором серверного проекта. */
-  servers?: { id: string; name: string }[];
-  /** Сервер черновика: «Без проекта» + имя сервера второй строкой. */
-  chatServer?: string;
-  projectCounts: Record<string, number>;
-  looseCount: number;
   /** Агентов нет — создавать диалог не из чего. */
   agentsCount: number;
   guestView: boolean;
@@ -57,8 +42,6 @@ defineProps<{
   canSummary?: boolean;
   /** Саммари диалога свежее — кнопка зелёная, клик только открывает. */
   summaryFresh?: boolean;
-  /** Быстрый вопрос и чат без проекта прячут чип проекта в шапке. */
-  hideProjectChip?: boolean;
   /** Список диалогов открывается поиском на «Последних». */
   hideHistory?: boolean;
   /** Подписи рядом с иконками, чтобы действие было видно без подсказки. */
@@ -79,11 +62,6 @@ const emit = defineEmits<{
   toggleAutoSpeak: [value: boolean];
   rateChange: [value: number];
   showTitle: [title: string];
-  selectProject: [id: string | null];
-  createProject: [];
-  editProject: [];
-  /** Новый диалог на сервере: проект (если выбран) и сам сервер. */
-  server: [payload: { serverId: string; projectId: string | null }];
   /** Саммари открытого диалога: открыть или пересчитать. */
   summary: [];
 }>();
@@ -97,39 +75,7 @@ defineExpose({ menuEl });
 </script>
 
 <template>
-  <!-- Чип проекта — первая строка шапки. -->
-  <Teleport v-if="!hideProjectChip" to="#topbar-project" defer>
-    <div class="chat-panel__toolbar">
-      <ProjectSwitcher
-        :projects="projects"
-        :active-id="activeProjectId"
-        :counts="projectCounts"
-        :loose-count="looseCount"
-        :chat-mode="chatMode"
-        :chat-title="chatTitle"
-        :servers="servers"
-        :chat-server="chatServer"
-        @select="(id) => emit('selectProject', id)"
-        @server="(payload) => emit('server', payload)"
-        @create="emit('createProject')"
-        @edit="emit('editProject')"
-      />
-      <!-- Проекта у диалога нет — карандаш ведёт в создание, а не в правку. -->
-      <button
-        v-if="!activeProjectId"
-        type="button"
-        class="chat-panel__project-new"
-        v-tip="t('project.editTitle')"
-        :aria-label="t('project.editTitle')"
-        @click="emit('editProject')"
-      >
-        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 20h4l10-10-4-4L4 16v4z" />
-        </svg>
-      </button>
-    </div>
-  </Teleport>
-  <!-- Кнопки — вторая строка шапки на всю ширину (параллельный Teleport, не вложенный). -->
+  <!-- Кнопки — вторая строка шапки на всю ширину. -->
   <Teleport to="#topbar-tools" defer>
   <div class="chat-tools">
     <button

@@ -1215,7 +1215,6 @@ const {
   loadGenaServers,
   onServerChoice,
   newServerSession,
-  chooseServerDialog,
   openRemoteSession,
 } = useServerSessions({
   activeSession: () => activeSession.value,
@@ -3853,8 +3852,6 @@ const chatPickStyle = computed(() => {
 /** Шапка, окно проекта и удаление — в композабле; «Все проекты» открывают шит. */
 const {
   headerProjects,
-  headerCounts,
-  headerLoose,
   emptyContext,
   projectModalOpen,
   projectEditing,
@@ -3865,8 +3862,6 @@ const {
   projectDeleteInfo,
   projectDeleteText,
   refreshHeaderProjects,
-  selectProject,
-  openProjectCreate,
   openProjectEditById,
   saveProject,
   moveDialogToProject,
@@ -3900,18 +3895,6 @@ function toggleAutoSpeak(value: boolean): void {
 /** Смена скорости речи из меню тулбара. */
 function onRateChange(value: number): void {
   if (Number.isFinite(value)) setSpeechRate(value);
-}
-
-/**
- * Шестерёнка в шапке правит проект диалога, а не фильтр списка.
- *
- * Чип показывает проект диалога, а на экране «Новый диалог» — проект,
- * выбранный в шапке. Карандаш должен править именно его.
- */
-function editChatProject(): void {
-  const id = chatProjectId.value;
-  if (id) openProjectEditById(id);
-  else openProjectCreate();
 }
 
 watch(
@@ -4240,21 +4223,12 @@ provideChatState({
     >
       {{ t("chat.serverSyncFailed", { error: serverSyncError.message }) }}
     </p>
-    <!-- ChatToolbar двумя параллельными Teleport'ами кладёт чип в
-         #topbar-project и кнопки во вторую строку #topbar-tools (на всю
-         ширину шапки). Сам якорь остаётся в панели — без вложенного телепорта. -->
+    <!-- ChatToolbar кладёт кнопки во вторую строку #topbar-tools (на всю
+         ширину шапки). Проект в шапке больше не выбирается. -->
     <ChatToolbar
       ref="toolbarRef"
       :tabs-count="recentTabs.length"
       :title="activeSession?.title ?? null"
-      :projects="headerProjects"
-      :active-project-id="chatProjectId"
-      :chat-mode="!!activeSession"
-      :chat-title="activeSession?.title ?? ''"
-      :servers="servers"
-      :chat-server="emptyContext.server"
-      :project-counts="headerCounts"
-      :loose-count="headerLoose"
       :agents-count="agents.length"
       :guest-view="activeSession?.continuation === 'view'"
       :can-toggle-guest-mode="canToggleGuestMode"
@@ -4273,7 +4247,6 @@ provideChatState({
       :can-speak="messages.length > 0 || !!liveStreaming"
       :can-summary="Boolean(activeSession)"
       :summary-fresh="summaryIsFresh(activeSession?.summary, activeSession?.messageCount ?? 0)"
-      :hide-project-chip="props.projectChrome === false"
       :hide-history="true"
       :show-labels="props.keepComposer && !compact"
       @new-session="newSession"
@@ -4289,10 +4262,6 @@ provideChatState({
       @toggle-auto-speak="toggleAutoSpeak"
       @rate-change="onRateChange"
       @show-title="showTitle"
-      @select-project="selectProject"
-      @create-project="openProjectCreate"
-      @edit-project="editChatProject"
-      @server="chooseServerDialog"
       @summary="summarizeActiveDialog"
     />
 

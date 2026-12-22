@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import ChatToolbar from "./ChatToolbar.vue";
 
 /** В приложении директивы регистрирует main.ts; в тесте — пустые заглушки.
-    Teleport заглушен: чип проекта в приложении уезжает в шапку, а здесь
-    остаётся в дереве компонента рядом с полоской кнопок. */
+    Teleport заглушен: кнопки в приложении уезжают в шапку, а здесь
+    остаются в дереве компонента. */
 const global = { directives: { tip: {}, longpress: {} }, stubs: { teleport: true } };
 
 function mountToolbar(overrides: Record<string, unknown> = {}) {
@@ -18,10 +18,6 @@ function mountToolbar(overrides: Record<string, unknown> = {}) {
     props: {
       tabsCount: 0,
       title: "Диалог",
-      projects: [],
-      activeProjectId: null,
-      projectCounts: {},
-      looseCount: 0,
       agentsCount: 1,
       guestView: false,
       canToggleGuestMode: false,
@@ -48,29 +44,23 @@ const tool = (wrapper: ReturnType<typeof mountToolbar>, name: string) =>
   wrapper.findAll(`[data-tool="${name}"]`);
 
 describe("ChatToolbar (smoke)", () => {
-  it("шапка держит проект и карандаш, без заголовка диалога", () => {
+  it("в шапке нет выбора проекта и заголовка диалога", () => {
     const wrapper = mountToolbar();
     expect(wrapper.find(".chat-panel__title-text").exists()).toBe(false);
-    expect(wrapper.find(".chat-panel__project-new").exists()).toBe(true);
+    expect(wrapper.find(".chat-panel__project-new").exists()).toBe(false);
+    expect(wrapper.find(".chat-panel__toolbar").exists()).toBe(false);
   });
 
   it("новый диалог эмитит своё событие", async () => {
     const wrapper = mountToolbar();
     await tool(wrapper, "new")[0].trigger("click");
     expect(wrapper.emitted("newSession")).toHaveLength(1);
-    // Серверной кнопки в шапке больше нет: серверный диалог создаётся
-    // выбором серверного проекта (см. событие `server` у переключателя).
     expect(tool(wrapper, "server")).toHaveLength(0);
   });
 
   it("без агентов создание диалога недоступно", () => {
     const wrapper = mountToolbar({ agentsCount: 0 });
     expect(tool(wrapper, "new")[0].attributes("disabled")).toBeDefined();
-  });
-
-  it("карандаш проекта появляется, когда у диалога нет проекта", () => {
-    expect(mountToolbar({ activeProjectId: null }).find(".chat-panel__project-new").exists()).toBe(true);
-    expect(mountToolbar({ activeProjectId: "p1" }).find(".chat-panel__project-new").exists()).toBe(false);
   });
 
   it("кнопка саммари эмитит summary и зеленеет, когда свежее", async () => {
