@@ -62,6 +62,9 @@ import RoomFiles from "./RoomFiles.vue";
 import AgentWorkspace from "./AgentWorkspace.vue";
 import RoomRoster from "./RoomRoster.vue";
 import MessengerRow from "./MessengerRow.vue";
+import InvitesBoard from "./InvitesBoard.vue";
+import ChannelRolesPanel from "./ChannelRolesPanel.vue";
+import { invitesBoardOpen, closeInvitesBoard } from "@/lib/messenger/invites-board";
 
 const { t, locale } = useLocale();
 
@@ -155,6 +158,7 @@ const filterPlaceId = ref<string | null>(null);
 /** Фильтр проекта: все, без проекта или id проекта. */
 const filterProject = ref(PROJECT_FILTER_ALL);
 const inviteOpen = ref(false);
+const rolesOpen = ref(false);
 const issueOpen = ref(false);
 const roomForm = ref(false);
 const gitPath = ref("");
@@ -478,7 +482,7 @@ const placeTitle = computed(() => {
 });
 
 const crumbPath = computed(() => {
-  if (path.value.level === "home") return t("messenger.recent");
+  if (path.value.level === "home") return "";
   if (path.value.level === "place") return placeTitle.value;
   return `${placeTitle.value} / ${path.value.roomTitle}`;
 });
@@ -1036,6 +1040,51 @@ const channelGate = computed(() => {
       .filter((item) => isAutonomousRole(item.role))
       .map((item) => item.memberId),
   };
+});
+
+const channelWorkflow = computed(() => {
+  const room = openChannelRoom.value;
+  if (!room?.workflowScript && !room?.workflowPrompt) return null;
+  return {
+    seats: room.channelRoles ?? [],
+    delegates: room.roleDelegates ?? [],
+    script: room.workflowScript ?? "",
+    prompt: room.workflowPrompt ?? "",
+  };
+});
+
+const channelRoleMembers = computed(() => {
+  const seen = new Map<string, string>();
+  const selfId = peopleSelf.value?.id || LOCAL_PERSON_ID;
+  seen.set(selfId, peopleSelf.value?.name || t("messenger.you"));
+  for (const item of memberships.value) {
+    seen.set(
+      item.memberId,
+      item.name || agents.value.find((agent) => agent.id === item.memberId)?.name || item.memberId,
+    );
+  }
+  for (const entry of openChannelRoom.value?.engage ?? []) {
+    const agent = agents.value.find((item) => item.id === entry.memberId);
+    if (agent) seen.set(agent.id, agent.name);
+  }
+  return [...seen.entries()].map(([id, name]) => ({ id, name }));
+});
+
+const channelProject = computed(() => {
+  const id = openChannelRoom.value?.projectId;
+  if (!id) return null;
+  return projects.value.find((item) => item.id === id) ?? null;
+});
+
+const canDelegateRole = computed(() => {
+  const room = openChannelRoom.value;
+  if (!room) return false;
+  const selfId = peopleSelf.value?.id || LOCAL_PERSON_ID;
+  const seated = (room.channelRoles ?? []).some((seat) => seat.memberIds.includes(selfId));
+  if (!seated) return false;
+  const mine = memberships.value.find((item) => item.memberId === selfId);
+  if (mine) return mine.canAddOwnModel || mine.status === "owner" || mine.status === "admin";
+  return actor.value.canAddOwnModel || actor.value.status === "owner" || actor.value.status === "admin";
 });
 
 async function openPeopleRoom(room: ServerPeopleRoom): Promise<void> {
@@ -1886,6 +1935,11 @@ async function onInviteAccepted(): Promise<void> {
         </button>
       </div>
     </Teleport>
+    <InvitesBoard
+      v-if="invitesBoardOpen"
+      :actor="{ ...actor, memberId: peopleSelf?.id || LOCAL_PERSON_ID }"
+      @close="closeInvitesBoard"
+    />
     <ChatToolbar
       v-if="!showChat"
       :title="null"
@@ -1907,7 +1961,7 @@ async function onInviteAccepted(): Promise<void> {
       @toggle-auto-speak="setAutoSpeak"
       @rate-change="setSpeechRate"
     />
-    <header class="messenger__crumbs">
+    <header v-if="path.level !== 'home' || filterPlaceId" class="messenger__crumbs">
       <button
         v-if="path.level !== 'home'"
         type="button"
@@ -1929,6 +1983,15 @@ async function onInviteAccepted(): Promise<void> {
         @click="toggleRoster"
       >
         {{ t("messenger.roster") }}
+      </button>
+      <button
+        v-if="openChannelRoom"
+        type="button"
+        class="messenger__roster"
+        :aria-pressed="rolesOpen"
+        @click="rolesOpen = !rolesOpen"
+      >
+        {{ t("messenger.rolesTitle") }}
       </button>
     </header>
 
@@ -2111,7 +2174,8 @@ async function onInviteAccepted(): Promise<void> {
             </div>
             <InviteAccept
               v-if="filterPlaceId && inviteOpen"
-              :actor="actor"
+              :actor="{ ...actor, memberId: peopleSelf?.id || LOCAL_PERSON_ID }"
+              :acceptor-name="peopleSelf?.name || t('messenger.you')"
               :place-title="placeTitleOf"
               @close="inviteOpen = false"
               @accepted="onInviteAccepted"
@@ -2120,7 +2184,7 @@ async function onInviteAccepted(): Promise<void> {
               v-if="filterPlaceId && issueOpen"
               :actor="{ ...actor, memberId: peopleSelf?.id || undefined }"
               :place-id="filterPlaceId"
-              :channels="placeChannels.map((room) => ({ id: room.id, title: room.title }))"
+              :channels="placeChannels.map((room) => ({ id: room.id, title: room.title, roles: room.channelRoles ?? [] }))"
               :chats="placeSessions.map((session) => ({ id: session.id, title: session.title || t('messenger.untitled') }))"
               :projects="placeProjects.map((project) => ({ id: project.id, title: project.name }))"
               :agents="agents"
@@ -2401,7 +2465,8 @@ async function onInviteAccepted(): Promise<void> {
             </div>
             <InviteAccept
               v-if="inviteOpen"
-              :actor="actor"
+              :actor="{ ...actor, memberId: peopleSelf?.id || LOCAL_PERSON_ID }"
+              :acceptor-name="peopleSelf?.name || t('messenger.you')"
               :place-title="placeTitleOf"
               @close="inviteOpen = false"
               @accepted="onInviteAccepted"
@@ -2410,7 +2475,7 @@ async function onInviteAccepted(): Promise<void> {
               v-if="issueOpen"
               :actor="{ ...actor, memberId: peopleSelf?.id || undefined }"
               :place-id="path.placeId || ''"
-              :channels="[...placeChannels, ...serverChannels].map((room) => ({ id: room.id, title: room.title }))"
+              :channels="[...placeChannels, ...serverChannels].map((room) => ({ id: room.id, title: room.title, roles: 'channelRoles' in room ? room.channelRoles ?? [] : [] }))"
               :chats="placeSessions.map((session) => ({ id: session.id, title: session.title || t('messenger.untitled') }))"
               :projects="placeProjects.map((project) => ({ id: project.id, title: project.name }))"
               :agents="agents"
@@ -2678,8 +2743,20 @@ async function onInviteAccepted(): Promise<void> {
             :focus-remote-id="focusRemoteId"
             :project-settings-id="settingsProjectId"
             :project-settings-request="projectSettingsRequest"
+            :channel-workflow="channelWorkflow"
           />
         </div>
+        <ChannelRolesPanel
+          v-if="rolesOpen && openChannelRoom"
+          :room="openChannelRoom"
+          :project="channelProject"
+          :members="channelRoleMembers"
+          :agents="agents"
+          :can-manage="canManageChannel()"
+          :can-delegate="canDelegateRole"
+          :self-id="peopleSelf?.id || LOCAL_PERSON_ID"
+          @saved="reloadShell"
+        />
         <div v-if="projectPanels && roomTab === 'artifacts' && openProject" class="messenger__pane">
           <GitArtifact
             v-if="gitPath && isServerProject(openProject)"
@@ -2952,6 +3029,7 @@ async function onInviteAccepted(): Promise<void> {
   border: 0;
   background: transparent;
   padding: 8px;
+  font-size: 15px;
 }
 .messenger__row--nested {
   padding-inline-start: 20px;

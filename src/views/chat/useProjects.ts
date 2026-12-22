@@ -70,6 +70,7 @@ export type ProjectDraft = {
   backlog: string;
   injectSummary: boolean;
   injectBacklog: boolean;
+  roles?: { id: string; name: string }[];
   /** Куда создать: пусто — локально, иначе id подключения Gena. */
   serverId?: string | null;
 };

@@ -156,6 +156,8 @@ export interface Project {
    * Без текста беклога галочка ничего не делает.
    */
   injectBacklog?: boolean;
+  /** Роли, которые каналы этого проекта могут взять в состав. */
+  roles?: { id: string; name: string }[];
 }
 
 /**

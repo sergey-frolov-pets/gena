@@ -88,7 +88,7 @@ describe("обновление базы 11 → 12", () => {
     old.close();
 
     const db = await getDb();
-    expect(db.version).toBe(13);
+    expect(db.version).toBe(14);
     expect(db.objectStoreNames.contains("invites")).toBe(true);
     expect(db.objectStoreNames.contains("rooms")).toBe(true);
     expect(db.objectStoreNames.contains("memberships")).toBe(true);

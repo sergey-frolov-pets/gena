@@ -566,3 +566,8 @@ export async function listInvitesByPlace(placeId: string): Promise<Invite[]> {
   const db = await getDb();
   return db.getAllFromIndex("invites", "by-place", placeId);
 }
+
+export async function listInvites(): Promise<Invite[]> {
+  const db = await getDb();
+  return db.getAll("invites");
+}

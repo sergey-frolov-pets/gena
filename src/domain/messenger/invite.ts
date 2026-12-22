@@ -37,6 +37,13 @@ export interface Invite {
   createdAt?: number;
   personName?: string;
   contact?: InviteContact;
+  /** Кто принял приглашение. Имя хранится с момента принятия. */
+  accepted?: { memberId: string; name: string; at: number }[];
+  /** Роль канала, на которую зовут человека. */
+  roleId?: string;
+  roleName?: string;
+  /** Принявший может передать роль своей модели или агенту. */
+  allowDelegate?: boolean;
 }
 
 /** Что можно показать до принятия. Запечатанного ключа здесь нет. */

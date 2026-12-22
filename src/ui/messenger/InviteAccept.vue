@@ -10,6 +10,7 @@ import { useLocale } from "@/i18n";
 
 const props = defineProps<{
   actor: InviteActor;
+  acceptorName?: string;
   placeTitle: (placeId: string) => string;
 }>();
 
@@ -71,7 +72,7 @@ async function accept(): Promise<void> {
   busy.value = true;
   error.value = "";
   try {
-    const result = await acceptInviteCode(code.value, props.actor, Date.now());
+    const result = await acceptInviteCode(code.value, { ...props.actor, name: props.acceptorName }, Date.now());
     if (!result.ok || !result.contactId) {
       error.value = rejectLabel(result.reason);
       if (result.preview) preview.value = result.preview;

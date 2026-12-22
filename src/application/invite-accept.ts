@@ -20,11 +20,13 @@ import { contactKindOf } from "@/domain/messenger/roster";
 import { DEFAULT_AGENT_SETTINGS } from "@/storage/types";
 import { canIssueInvite } from "@/domain/messenger/invite";
 import { LOCAL_PERSON_ID } from "@/domain/messenger/roster";
-import { getInvite, listMemberships, putAgent, putInvite, putMembership } from "@/storage/db";
+import { getInvite, getRoom, listMemberships, putAgent, putInvite, putMembership, putRoom } from "@/storage/db";
+import { seatMember } from "@/domain/messenger/channel-roles";
 import { newId } from "@/shared/id";
 
 export type InviteActor = Pick<Membership, "memberKind" | "status" | "canAddOwnModel"> & {
   memberId?: string;
+  name?: string;
 };
 
 export interface AcceptInviteResult {
@@ -108,14 +110,29 @@ export async function acceptInviteCode(
       memberId: contactId,
       memberKind: "person",
       status: "member",
-      canAddOwnModel: false,
+      canAddOwnModel: invite.kind === "channel" && invite.allowDelegate === true,
+      ...(invite.kind === "channel" && invite.roleName ? { role: invite.roleName } : {}),
+      ...(actor.name?.trim() ? { name: actor.name.trim() } : {}),
     });
+    if (invite.kind === "channel" && invite.roleId) {
+      const room = await getRoom(invite.targetId);
+      if (room) {
+        await putRoom({
+          ...room,
+          channelRoles: seatMember(room.channelRoles ?? [], invite.roleId, invite.roleName || invite.roleId, contactId),
+          updatedAt: now,
+        });
+      }
+    }
   }
 
+  const acceptorId = actor.memberId?.trim() || LOCAL_PERSON_ID;
+  const acceptorName = actor.name?.trim() || acceptorId;
   const next: Invite = {
     ...invite,
     code: invite.code || inviteCode(invite.id),
     usedDevices: (invite.usedDevices ?? 0) + 1,
+    accepted: [...(invite.accepted ?? []), { memberId: acceptorId, name: acceptorName, at: now }],
   };
   await putInvite(next);
   return { ok: true, preview, contactId };
@@ -130,6 +147,9 @@ export interface IssueInviteInput {
   deviceLimit?: number;
   personName?: string;
   contact?: Invite["contact"];
+  roleId?: string;
+  roleName?: string;
+  allowDelegate?: boolean;
 }
 
 /** Выпустить приглашение. Экран выпуска этим не открывается. */
@@ -154,12 +174,35 @@ export async function issueInvite(
     deviceLimit: input.deviceLimit,
     personName: input.personName,
     contact: input.contact,
+    roleId: input.roleId,
+    roleName: input.roleName,
+    allowDelegate: input.allowDelegate,
     usedDevices: 0,
     createdAt: now,
   };
   invite.code = inviteCode(invite.id);
   await putInvite(invite);
   return { ok: true, invite, code: invite.code };
+}
+
+/** Отозвать может автор или владелец и админ места. */
+export function canRevokeInvite(
+  invite: Pick<Invite, "createdBy" | "revoked">,
+  actor: Pick<Membership, "memberKind" | "status"> & { memberId?: string },
+): boolean {
+  if (invite.revoked) return false;
+  if (actor.memberId && invite.createdBy === actor.memberId) return true;
+  return actor.memberKind === "person" && (actor.status === "owner" || actor.status === "admin");
+}
+
+export async function revokeInvite(
+  id: string,
+  actor: Pick<Membership, "memberKind" | "status"> & { memberId?: string },
+): Promise<boolean> {
+  const invite = await getInvite(id);
+  if (!invite || !canRevokeInvite(invite, actor)) return false;
+  await putInvite({ ...invite, revoked: true });
+  return true;
 }
 
 /** Состав места после принятия: контакт должен быть в списке. */

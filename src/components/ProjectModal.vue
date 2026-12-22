@@ -45,6 +45,7 @@ const emit = defineEmits<{
     backlog: string;
     injectSummary: boolean;
     injectBacklog: boolean;
+    roles: { id: string; name: string }[];
     /** Куда создать: пусто — локально, иначе id подключения. */
     serverId: string | null;
   }];
@@ -70,6 +71,8 @@ const backlog = ref("");
 const backlogPreview = ref(false);
 const injectSummary = ref(false);
 const injectBacklog = ref(false);
+const roles = ref<{ id: string; name: string }[]>([]);
+const roleDraft = ref("");
 const color = ref("");
 /** Что набрано в поле hex: может быть недописано, поэтому отдельно от `color`. */
 const hex = ref("");
@@ -148,6 +151,8 @@ watch(
     backlog.value = props.project?.backlog?.trim() ? props.project.backlog : DEFAULT_PROJECT_BACKLOG;
     injectSummary.value = Boolean(props.project?.injectSummary);
     injectBacklog.value = Boolean(props.project?.injectBacklog);
+    roles.value = (props.project?.roles ?? []).map((role) => ({ ...role }));
+    roleDraft.value = "";
     color.value = props.project?.color ?? "";
     hex.value = color.value;
     placeServerId.value = "";
@@ -219,6 +224,7 @@ function save(): void {
     backlog: backlog.value,
     injectSummary: injectSummary.value,
     injectBacklog: injectBacklog.value,
+    roles: roles.value,
     serverId: isNew.value && placeServerId.value ? placeServerId.value : null,
   });
 }
@@ -316,6 +322,22 @@ function remove(): void {
           :placeholder="t('project.description')"
         />
       </label>
+
+      <div class="pmodal__field">
+        <span class="pmodal__label">{{ t("project.roles") }}</span>
+        <div v-for="role in roles" :key="role.id" class="pmodal__check">
+          <span>{{ role.name }}</span>
+          <button type="button" class="pmodal__btn" @click="roles = roles.filter((item) => item.id !== role.id)">×</button>
+        </div>
+        <input v-model="roleDraft" class="pmodal__input" type="text" :placeholder="t('project.roleName')" />
+        <button
+          type="button"
+          class="pmodal__btn"
+          @click="roleDraft.trim() && (roles = [...roles, { id: `role-${Date.now()}`, name: roleDraft.trim() }], roleDraft = '')"
+        >
+          {{ t("project.roleAdd") }}
+        </button>
+      </div>
 
       <label class="pmodal__field">
         <span class="pmodal__label">{{ t("project.context") }}</span>

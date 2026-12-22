@@ -56,7 +56,8 @@ describe("MessengerShell", () => {
     sessionsLoaded.value = true;
     const wrapper = mountShell();
     await wrapper.vm.$nextTick();
-    expect(wrapper.get(".messenger__path").text()).toBe("Recent");
+    expect(wrapper.find(".messenger__path").exists()).toBe(false);
+    expect(wrapper.find(".messenger__crumbs").exists()).toBe(false);
     expect(wrapper.find(".messenger__back").exists()).toBe(false);
     expect(wrapper.text()).toContain("Places");
     expect(wrapper.text()).toContain("This device");
@@ -100,7 +101,8 @@ describe("MessengerShell", () => {
     const place = wrapper.findAll(".messenger__row").find((row) => row.text().includes("This device"));
     expect(place).toBeTruthy();
     await place!.trigger("click");
-    expect(wrapper.get(".messenger__path").text()).toBe("Recent");
+    expect(wrapper.find(".messenger__path").exists()).toBe(true);
+    expect(wrapper.get(".messenger__path").text()).not.toBe("Recent");
     expect(place!.classes()).toContain("is-on");
     expect(wrapper.text()).toContain("All");
     expect(wrapper.text()).toContain("No project");

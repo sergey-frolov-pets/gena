@@ -133,8 +133,22 @@ async function toggleMenu(): Promise<void> {
         </span>
         <span class="messenger-row__preview">{{ preview }}</span>
       </span>
-      <span class="messenger-row__time">{{ time }}</span>
     </button>
+    <button
+      v-if="canFavorite !== false && !selecting"
+      type="button"
+      class="messenger-row__pin"
+      :class="{ 'is-on': pinned }"
+      :aria-label="pinned ? t('messenger.unpin') : t('messenger.pin')"
+      :aria-pressed="pinned"
+      @click="emit('favorite')"
+    >
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 17v5" />
+        <path d="M8 3h8l-1 7 3 3H6l3-3z" />
+      </svg>
+    </button>
+    <span class="messenger-row__time">{{ time }}</span>
     <div v-if="!selecting" class="messenger-row__menu">
       <button
         type="button"
@@ -148,7 +162,7 @@ async function toggleMenu(): Promise<void> {
       <div v-if="menuOpen" ref="menuEl" class="messenger-row__actions" :class="{ 'is-up': menuUp }" role="menu">
         <button type="button" role="menuitem" @click="pick('open')">{{ t("messenger.open") }}</button>
         <button v-if="canFavorite !== false" type="button" role="menuitem" @click="pick('favorite')">
-          {{ pinned ? t("messenger.unfavorite") : t("messenger.favorite") }}
+          {{ pinned ? t("messenger.unpin") : t("messenger.pin") }}
         </button>
         <button type="button" role="menuitem" @click="pick('move')">{{ t("messenger.move") }}</button>
         <button type="button" role="menuitem" @click="pick('copy')">{{ t("messenger.copy") }}</button>
@@ -180,7 +194,7 @@ async function toggleMenu(): Promise<void> {
 }
 .messenger-row__main {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   flex: 1 1 auto;
@@ -235,15 +249,27 @@ async function toggleMenu(): Promise<void> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.25;
 }
 .messenger-row__preview,
 .messenger-row__time {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.25;
+}
+.messenger-row__pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+}
+.messenger-row__pin.is-on {
+  color: var(--accent);
 }
 .messenger-row__preview {
   overflow: hidden;
