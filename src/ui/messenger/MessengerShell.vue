@@ -627,6 +627,11 @@ const showList = computed(() => {
 });
 const showRoom = computed(() => path.value.level === "room" && !rosterSheet.value);
 const showChat = computed(() => showRoom.value && (roomTabs.value.length === 1 || roomTab.value === "chat"));
+/** Чат уже открывали: держим его смонтированным, чтобы ответ не оборвался при возврате к списку. */
+const chatHeld = ref(false);
+watch(showRoom, (open) => {
+  if (open) chatHeld.value = true;
+});
 const showRoster = computed(() => rosterOpen.value && (path.value.level !== "home" || Boolean(filterPlaceId.value)));
 
 function sessionPlaceId(session: Session): string | null {
@@ -2709,7 +2714,7 @@ async function onInviteAccepted(): Promise<void> {
         />
       </div>
 
-      <div v-else-if="showRoom" class="messenger__main">
+      <div v-if="showRoom || chatHeld" v-show="showRoom" class="messenger__main">
         <p v-if="localPersonNote" class="messenger__empty">{{ t("messenger.peopleLocalOnly") }}</p>
         <p v-if="workspaceOff" class="messenger__empty">{{ t("messenger.workspaceOff") }}</p>
         <div v-show="showChat && !localPersonNote" class="messenger__chat">
@@ -2765,7 +2770,7 @@ async function onInviteAccepted(): Promise<void> {
           <AgentWorkspace :server-id="workspaceServerId" />
         </div>
       </div>
-      <div v-else-if="!narrow && !rosterSheet" class="messenger__hint">
+      <div v-if="!showRoom && !narrow && !rosterSheet" class="messenger__hint">
         {{ path.level === "home" ? t("messenger.pickPlace") : t("messenger.pickRoom") }}
       </div>
 

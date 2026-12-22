@@ -731,4 +731,22 @@ describe("MessengerShell", () => {
     expect(form.text()).toContain("Project");
     await expect.poll(() => wrapper.get(".messenger__form").text()).toContain("Склад");
   });
+
+  it("возврат к списку не снимает открытый чат", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
+    await flushPromises();
+    await wrapper.get("[data-list=create]").trigger("click");
+    const create = wrapper.findAll("[role=menuitem]").find((row) => row.text() === "New chat");
+    await create!.trigger("click");
+    await submitNamedForm(wrapper, "Create chat");
+    expect(wrapper.find(".chat-slot").exists()).toBe(true);
+    await wrapper.get(".messenger__back").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    expect(wrapper.find(".chat-slot").exists()).toBe(true);
+    expect(wrapper.get(".messenger__main").attributes("style") ?? "").toContain("display: none");
+  });
 });
