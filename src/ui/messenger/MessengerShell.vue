@@ -25,7 +25,7 @@ import { LOCAL_PERSON_ID } from "@/domain/messenger/roster";
 import type { Message, Project, Session } from "@/storage/types";
 import type { GenaServer } from "@/domain/session";
 import type { Room } from "@/domain/messenger/room";
-import { roomOfSession } from "@/domain/messenger/room";
+import { chatRoomId, projectRoomId, roomOfSession, type EngageEntry } from "@/domain/messenger/room";
 import type { Membership } from "@/domain/messenger/member";
 import { recentFeed, type RecentRow } from "@/domain/messenger/recent";
 import { SEARCH_SERVER_DEBOUNCE_MS, searchLocal, type SearchHit } from "@/domain/messenger/search";
@@ -67,6 +67,8 @@ const roomTab = ref<RoomTab>("chat");
 const workspaceServerId = ref("");
 const workspaceChecked = ref(false);
 const rosterOpen = ref(false);
+/** Перечень нового чата, пока сессии ещё нет. */
+const draftEngage = ref<EngageEntry[] | null>(null);
 const selecting = ref(false);
 const selectedKeys = ref<string[]>([]);
 const projectForm = ref(false);
@@ -491,6 +493,7 @@ function storedRoom(session: Session): Room | undefined {
 function resetRoomChrome(): void {
   roomTab.value = "chat";
   rosterOpen.value = false;
+  draftEngage.value = null;
 }
 
 function goBack(): void {
@@ -696,9 +699,55 @@ const openServerRoom = computed(() => {
   return peopleRooms.value.find((room) => room.id === id) ?? null;
 });
 
-const rosterEngage = computed(() => openChannelRoom.value?.engage ?? serverEngage.value);
-const rosterCapTokens = computed(() => openChannelRoom.value?.capTokens ?? serverCapTokens.value);
-const rosterCapMoney = computed(() => openChannelRoom.value?.capMoney ?? serverCapMoney.value);
+/** Локальный чат, быстрый вопрос и проект тоже держат перечень вовлечения. */
+const localEngageable = computed(() => {
+  if (path.value.level !== "room" || openServerRoom.value) return false;
+  const kind = path.value.roomKind;
+  return kind === "channel" || kind === "chat" || kind === "quick" || kind === "project";
+});
+const rosterEngageable = computed(
+  () => localEngageable.value || path.value.roomKind === "channel" || Boolean(openServerRoom.value),
+);
+
+function currentEngageAgentId(): string | null {
+  const session = path.value.sessionId
+    ? sessions.value.find((item) => item.id === path.value.sessionId)
+    : undefined;
+  return session?.agentId ?? preferAgentId.value;
+}
+
+/** Сохранённая комната чата или проекта. У старого чата записи ещё нет. */
+const storedEngageRoom = computed(() => {
+  const roomId = path.value.roomId;
+  if (roomId) {
+    const byId = rooms.value.find((room) => room.id === roomId);
+    if (byId) return byId;
+  }
+  if (path.value.sessionId) {
+    const bySession = rooms.value.find((room) => room.sessionId === path.value.sessionId && room.kind !== "channel");
+    if (bySession) return bySession;
+  }
+  if (path.value.projectId) {
+    return rooms.value.find((room) => room.kind === "project" && room.projectId === path.value.projectId) ?? null;
+  }
+  return null;
+});
+
+const rosterEngage = computed(() => {
+  if (openServerRoom.value) return serverEngage.value;
+  if (openChannelRoom.value) return openChannelRoom.value.engage ?? [];
+  if (!localEngageable.value) return [];
+  if (draftEngage.value) return draftEngage.value;
+  if (storedEngageRoom.value?.engage) return storedEngageRoom.value.engage;
+  const agentId = currentEngageAgentId();
+  return agentId ? [{ memberId: agentId }] : [];
+});
+const rosterCapTokens = computed(
+  () => openChannelRoom.value?.capTokens ?? storedEngageRoom.value?.capTokens ?? serverCapTokens.value,
+);
+const rosterCapMoney = computed(
+  () => openChannelRoom.value?.capMoney ?? storedEngageRoom.value?.capMoney ?? serverCapMoney.value,
+);
 const rosterChannel = computed(() => path.value.roomKind === "channel" || Boolean(openServerRoom.value));
 const ownModels = computed(() => {
   const present = new Set(roomModelIds.value ?? []);
@@ -718,6 +767,15 @@ function channelMessages(sessionId: string): Message[] {
 const channelGate = computed(() => {
   const local = openChannelRoom.value;
   const remote = openServerRoom.value;
+  const chatRoom =
+    !local && !remote && localEngageable.value
+      ? {
+          engage: rosterEngage.value,
+          capTokens: storedEngageRoom.value?.capTokens,
+          capMoney: storedEngageRoom.value?.capMoney,
+          capCalls: storedEngageRoom.value?.capCalls,
+        }
+      : null;
   const room = local
     ? local
     : remote
@@ -726,7 +784,7 @@ const channelGate = computed(() => {
           capTokens: serverCapTokens.value,
           capMoney: serverCapMoney.value,
         }
-      : null;
+      : chatRoom;
   if (!room || !path.value.sessionId) return null;
   const session = sessions.value.find((item) => item.id === path.value.sessionId);
   const agent = agents.value.find((item) => item.id === (session?.agentId ?? preferAgentId.value));
@@ -1004,6 +1062,10 @@ async function deleteListItem(key: string): Promise<void> {
   if (kind === "session") {
     const result = await removeSession(id);
     if (result.message) throw new Error(result.message);
+    const owned = rooms.value.filter(
+      (room) => room.sessionId === id && (room.kind === "chat" || room.kind === "quick"),
+    );
+    for (const room of owned) await deleteRoom(room.id);
     return;
   }
   if (kind === "channel") {
@@ -1125,6 +1187,32 @@ async function persistServerEngage(engage: ServerRoomEngage[]): Promise<void> {
   peopleRooms.value = peopleRooms.value.map((item) => (item.id === updated.id ? updated : item));
 }
 
+async function saveLocalEngage(engage: EngageEntry[]): Promise<void> {
+  const sessionId = path.value.sessionId;
+  if (!sessionId || !canManageChannel()) return;
+  const existing = openChannelRoom.value ?? storedEngageRoom.value;
+  const now = Date.now();
+  const projectId = path.value.projectId ?? undefined;
+  const kind = path.value.roomKind === "project" ? "project" : path.value.roomKind === "channel" ? "channel" : "chat";
+  const room: Room = existing
+    ? { ...existing, engage, updatedAt: now, sessionId: existing.sessionId ?? sessionId }
+    : {
+        id:
+          path.value.roomId ||
+          (projectId ? projectRoomId(projectId) : chatRoomId(sessionId)),
+        placeId: path.value.placeId ?? LOCAL_PLACE_ID,
+        kind,
+        title: path.value.roomTitle || "",
+        sessionId: kind === "project" ? sessionId : sessionId,
+        ...(projectId ? { projectId } : {}),
+        engage,
+        createdAt: now,
+        updatedAt: now,
+      };
+  await putRoom(room);
+  rooms.value = [...rooms.value.filter((item) => item.id !== room.id), room];
+}
+
 async function toggleEngage(memberId: string): Promise<void> {
   if (openServerRoom.value) {
     const engage = serverEngage.value;
@@ -1134,15 +1222,16 @@ async function toggleEngage(memberId: string): Promise<void> {
     await persistServerEngage(next);
     return;
   }
-  const room = openChannelRoom.value;
-  if (!room || !canManageChannel()) return;
-  const engage = room.engage ?? [];
+  if (!rosterEngageable.value || !canManageChannel()) return;
+  const engage = rosterEngage.value;
   const next = engage.some((item) => item.memberId === memberId)
     ? engage.filter((item) => item.memberId !== memberId)
     : [...engage, { memberId }];
-  const updated = { ...room, engage: next, updatedAt: Date.now() };
-  await putRoom(updated);
-  rooms.value = rooms.value.map((item) => (item.id === updated.id ? updated : item));
+  if (!path.value.sessionId) {
+    draftEngage.value = next;
+    return;
+  }
+  await saveLocalEngage(next);
 }
 
 async function setEngageLimit(memberId: string, field: "limitTokens" | "limitMoney", raw: string): Promise<void> {
@@ -1155,16 +1244,17 @@ async function setEngageLimit(memberId: string, field: "limitTokens" | "limitMon
     await persistServerEngage(engage);
     return;
   }
-  const room = openChannelRoom.value;
-  if (!room || !canManageChannel()) return;
+  if (!rosterEngageable.value || !canManageChannel()) return;
   const value = Number(raw);
   const limit = Number.isFinite(value) && value > 0 ? value : undefined;
-  const engage = (room.engage ?? []).map((item) =>
+  const engage = rosterEngage.value.map((item) =>
     item.memberId === memberId ? { ...item, [field]: limit } : item,
   );
-  const updated = { ...room, engage, updatedAt: Date.now() };
-  await putRoom(updated);
-  rooms.value = rooms.value.map((item) => (item.id === updated.id ? updated : item));
+  if (!path.value.sessionId) {
+    draftEngage.value = engage;
+    return;
+  }
+  await saveLocalEngage(engage);
 }
 
 async function setMemberRole(memberId: string, role: string): Promise<void> {
@@ -1250,6 +1340,12 @@ function syncOpenSession(): void {
 watch([activeSessionId, sessions], () => {
   syncOpenSession();
   if (path.value.roomKind === "channel") void reloadShell();
+  if (path.value.sessionId && draftEngage.value) {
+    const pending = draftEngage.value;
+    void saveLocalEngage(pending).then(() => {
+      if (draftEngage.value === pending) draftEngage.value = null;
+    });
+  }
 }, { deep: true });
 
 watch(projects, () => {
@@ -1696,6 +1792,7 @@ async function onInviteAccepted(): Promise<void> {
           :rows="rosterRows"
           :can-add-person="actorCanAddPerson(actor)"
           :channel="rosterChannel"
+          :engageable="rosterEngageable"
           :engage-ids="rosterEngage.map((item) => item.memberId)"
           :engage="rosterEngage"
           :room-cap-tokens="rosterCapTokens"
@@ -1769,6 +1866,7 @@ async function onInviteAccepted(): Promise<void> {
           :rows="rosterRows"
           :can-add-person="actorCanAddPerson(actor)"
           :channel="rosterChannel"
+          :engageable="rosterEngageable"
           :engage-ids="rosterEngage.map((item) => item.memberId)"
           :engage="rosterEngage"
           :room-cap-tokens="rosterCapTokens"
