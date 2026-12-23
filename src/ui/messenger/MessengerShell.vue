@@ -3,7 +3,7 @@
  * Оболочка мессенджера: последние, место, комната и крошки.
  * Лента и композер остаются в ChatView.
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { hitFromServer, mergeSearchHits } from "@/application/server-search";
 import { relocateRoom, type RelocateMode, type RelocateSource } from "@/application/messenger-relocate";
 import { relocatePlaces, relocateProjects } from "@/domain/messenger/relocate";
@@ -33,6 +33,7 @@ import {
   writeReplyMarks,
   type ReplyMark,
 } from "@/domain/messenger/reply-mark";
+import { groupMessagesBySession, messagesOfSession } from "@/domain/messenger/messages-by-session";
 import { readModelPrices } from "@/domain/provider-account";
 import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
 import { isAutonomousRole } from "@/domain/messenger/autonomous";
@@ -104,7 +105,9 @@ const listFolded = computed(() => !narrow.value && listCollapsed.value);
 const servers = ref<GenaServer[]>([]);
 const projects = ref<Project[]>([]);
 const rooms = ref<Room[]>([]);
-const allMessages = ref<Message[]>([]);
+/** История списка без глубокой обёртки: иначе каждая строка тормозит телефон на длинной переписке. */
+const allMessages = shallowRef<Message[]>([]);
+const messagesBySession = computed(() => groupMessagesBySession(allMessages.value));
 const replyReads = ref<Record<string, number>>(readReplyMarks());
 const memberships = ref<Membership[]>([]);
 const query = ref("");
@@ -1067,7 +1070,7 @@ function channelMessages(sessionId: string): Message[] {
     const live = messages.value.filter((item) => item.sessionId === sessionId);
     if (live.length > 0) return live;
   }
-  return allMessages.value.filter((item) => item.sessionId === sessionId);
+  return messagesOfSession(messagesBySession.value, sessionId);
 }
 
 const channelGate = computed(() => {
@@ -1409,9 +1412,7 @@ function sessionIsBusy(sessionId: string | null | undefined): boolean {
 }
 
 function messagesOf(sessionId: string): Message[] {
-  return allMessages.value
-    .filter((item) => item.sessionId === sessionId)
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  return messagesOfSession(messagesBySession.value, sessionId);
 }
 
 function seedReplyReads(): void {
