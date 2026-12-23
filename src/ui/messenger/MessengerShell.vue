@@ -2892,6 +2892,7 @@ async function onInviteAccepted(): Promise<void> {
             :project-settings-id="settingsProjectId"
             :project-settings-request="projectSettingsRequest"
             :channel-workflow="channelWorkflow"
+            :room-open="showRoom"
           />
         </div>
         <ChannelRolesPanel
@@ -3327,6 +3328,7 @@ async function onInviteAccepted(): Promise<void> {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
   width: 28px;
   height: 28px;
   padding: 0;

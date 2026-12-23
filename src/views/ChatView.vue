@@ -1041,6 +1041,8 @@ const props = withDefaults(
     projectSettingsRequest?: number;
     /** В мессенджере поле ввода остаётся открытым, в том числе на телефоне. */
     keepComposer?: boolean;
+    /** Ложь, когда оболочка показала список: чат остаётся смонтированным, шапка чата — нет. */
+    roomOpen?: boolean;
   }>(),
   {
     openSessionId: null,
@@ -1058,6 +1060,7 @@ const props = withDefaults(
     projectSettingsId: null,
     projectSettingsRequest: 0,
     keepComposer: false,
+    roomOpen: true,
   },
 );
 
@@ -1197,6 +1200,13 @@ watch(
     composerEl.value = value;
   },
   { immediate: true, flush: "post" },
+);
+watch(
+  () => props.roomOpen,
+  (open) => {
+    if (open) return;
+    composerEl.value?.blur();
+  },
 );
 /** Шит истории диалогов (как в AiChatPanel). */
 const historyOpen = ref(false);
@@ -4245,6 +4255,7 @@ provideChatState({
     <!-- ChatToolbar кладёт сводку, сохранение и озвучку в верхнюю строку
          #topbar-actions. Проект и защита в шапке не выбираются. -->
     <ChatToolbar
+      v-if="roomOpen"
       ref="toolbarRef"
       :title="activeSession?.title ?? null"
       :guest-view="activeSession?.continuation === 'view'"
