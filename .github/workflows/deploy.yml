@@ -1,6 +1,6 @@
 ---
 # Деплой на GitHub Pages. Перед сборкой версия поднимается автоматически
-# (scripts/bump-version.mjs): package.json, AppFooter.vue, public/sw.js.
+# (scripts/bump-version.mjs): package.json, app-version.ts, public/sw.js.
 # Коммит версии уходит в main с [skip ci], поэтому кеш PWA меняется на каждый деплой.
 name: Deploy to GitHub Pages
 

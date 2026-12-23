@@ -37,6 +37,7 @@ import { describeStorageFailure, storageError, storageNotice } from "@/lib/ui/st
 import { useTheme } from "@/lib/ui/theme";
 import { watchForUpdate } from "./shared/version-update";
 import { isBundleStale } from "./shared/bundle-version";
+import { APP_VERSION } from "./shared/app-version";
 import { useLocale } from "./i18n";
 import { openInvitesBoard } from "@/lib/messenger/invites-board";
 import { reportAppVisit, reportPage } from "./analytics/usage";
@@ -231,7 +232,7 @@ onBeforeUnmount(() => {
       <div class="brand">
         <img class="brand-icon" :src="brandIcon" alt="" aria-hidden="true" />
         <div class="brand-text">
-          <strong class="brand-name">{{ t("app.name") }}</strong>
+          <strong class="brand-name">{{ t("app.name") }} <span class="brand-version" :title="t('app.footer.versionHint')">{{ APP_VERSION }}</span></strong>
           <span class="brand-sub">AI chat</span>
         </div>
       </div>
@@ -710,11 +711,20 @@ onBeforeUnmount(() => {
 }
 
 .brand-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  min-width: 0;
   font-size: 1rem;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.brand-version {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .brand-sub {

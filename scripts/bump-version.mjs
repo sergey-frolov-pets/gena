@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Поднимает версию Gena в одном месте и разносит её по файлам, где она реально живёт:
-//   package.json           -> version
-//   src/components/AppFooter.vue -> const VERSION = "x.y.z"
-//   public/sw.js           -> const CACHE = "gena-cache-vx.y.z"
+//   package.json              -> version
+//   src/shared/app-version.ts -> export const APP_VERSION = "x.y.z"
+//   public/sw.js              -> const CACHE = "gena-cache-vx.y.z"
 // Запуск: node scripts/bump-version.mjs [patch|minor|major|x.y.z] [--dry-run]
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -35,9 +35,9 @@ const rewrites = [
     apply: (src) => src.replace(/"version"\s*:\s*"[^"]*"/, `"version": "${to}"`),
   },
   {
-    label: "src/components/AppFooter.vue",
-    file: resolve(root, "src/components/AppFooter.vue"),
-    apply: (src) => src.replace(/const VERSION = "[^"]*";/, `const VERSION = "${to}";`),
+    label: "src/shared/app-version.ts",
+    file: resolve(root, "src/shared/app-version.ts"),
+    apply: (src) => src.replace(/export const APP_VERSION = "[^"]*";/, `export const APP_VERSION = "${to}";`),
   },
   {
     label: "public/sw.js",
