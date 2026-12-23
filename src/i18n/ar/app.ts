@@ -77,6 +77,8 @@ export const appMessages = {
   "messenger.copy": "نسخ",
   "messenger.moveTitle": "نقل «{title}»",
   "messenger.copyTitle": "نسخ «{title}»",
+  "messenger.moveManyTitle": "نقل المحدد",
+  "messenger.copyManyTitle": "نسخ المحدد",
   "messenger.relocatePlace": "المكان",
   "messenger.relocateProject": "المشروع",
   "messenger.relocateDoMove": "نقل",

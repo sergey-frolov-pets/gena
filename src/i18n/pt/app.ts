@@ -77,6 +77,8 @@ export const appMessages = {
   "messenger.copy": "Copiar",
   "messenger.moveTitle": "Mover «{title}»",
   "messenger.copyTitle": "Copiar «{title}»",
+  "messenger.moveManyTitle": "Mover a seleção",
+  "messenger.copyManyTitle": "Copiar a seleção",
   "messenger.relocatePlace": "Lugar",
   "messenger.relocateProject": "Projeto",
   "messenger.relocateDoMove": "Mover",

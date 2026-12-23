@@ -85,6 +85,8 @@ export const appMessages = {
   "messenger.copy": "Копировать",
   "messenger.moveTitle": "Перенести «{title}»",
   "messenger.copyTitle": "Копировать «{title}»",
+  "messenger.moveManyTitle": "Перенести выбранные",
+  "messenger.copyManyTitle": "Копировать выбранные",
   "messenger.relocatePlace": "Место",
   "messenger.relocateProject": "Проект",
   "messenger.relocateDoMove": "Перенести",

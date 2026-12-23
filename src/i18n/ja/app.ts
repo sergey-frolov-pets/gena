@@ -77,6 +77,8 @@ export const appMessages = {
   "messenger.copy": "コピー",
   "messenger.moveTitle": "「{title}」を移動",
   "messenger.copyTitle": "「{title}」をコピー",
+  "messenger.moveManyTitle": "選択項目を移動",
+  "messenger.copyManyTitle": "選択項目をコピー",
   "messenger.relocatePlace": "場所",
   "messenger.relocateProject": "プロジェクト",
   "messenger.relocateDoMove": "移動",

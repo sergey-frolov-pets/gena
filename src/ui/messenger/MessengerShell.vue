@@ -133,8 +133,9 @@ const pendingDelete = ref<{ keys: string[]; title: string; channel: boolean; man
 const deleteError = ref("");
 const pendingRelocate = ref<{
   mode: RelocateMode;
-  source: RelocateSource;
+  sources: RelocateSource[];
   title: string;
+  many: boolean;
   sourcePlaceId: string;
   serverRoom: boolean;
 } | null>(null);
@@ -1521,11 +1522,64 @@ function askDelete(keys: string[], title: string, channel: boolean): void {
   pendingDelete.value = { keys, title, channel, many: keys.length > 1 };
 }
 
+function askDeleteSelected(): void {
+  if (selectedKeys.value.length !== 1) {
+    askDelete(selectedKeys.value, "", false);
+    return;
+  }
+  const key = selectedKeys.value[0]!;
+  const split = key.indexOf(":");
+  const kind = key.slice(0, split);
+  const id = key.slice(split + 1);
+  if (kind === "session") {
+    const title = sessions.value.find((item) => item.id === id)?.title || t("messenger.untitled");
+    askDelete([key], title, false);
+    return;
+  }
+  if (kind === "channel") {
+    const title = rooms.value.find((item) => item.id === id)?.title || t("messenger.untitled");
+    askDelete([key], title, true);
+    return;
+  }
+  const room = peopleRooms.value.find((item) => item.id === id);
+  askDelete([key], room?.title || t("messenger.untitled"), room?.kind === "channel");
+}
+
 const relocatePlaceChoices = computed(() => {
   const pending = pendingRelocate.value;
   if (!pending) return [];
-  return relocatePlaces(feed.value.places, pending.sourcePlaceId, pending.serverRoom);
+  return pending.sources.reduce(
+    (places, source) => {
+      const placeId = source.kind === "server" ? source.placeId : pending.sourcePlaceId;
+      const allowed = new Set(relocatePlaces(feed.value.places, placeId, source.kind === "server").map((place) => place.id));
+      return places.filter((place) => allowed.has(place.id));
+    },
+    [...feed.value.places],
+  );
 });
+
+type PinnableSelection = { kind: "session" | "channel"; id: string; pinned: boolean };
+
+const selectedPinnable = computed(() => {
+  const items: PinnableSelection[] = [];
+  for (const key of selectedKeys.value) {
+    const split = key.indexOf(":");
+    const kind = key.slice(0, split);
+    const id = key.slice(split + 1);
+    if (kind === "session") {
+      const session = sessions.value.find((item) => item.id === id);
+      if (session) items.push({ kind: "session", id, pinned: session.pinned === true });
+    } else if (kind === "channel") {
+      const room = rooms.value.find((item) => item.id === id);
+      if (room) items.push({ kind: "channel", id, pinned: room.pinned === true });
+    }
+  }
+  return items;
+});
+
+const selectedAllPinned = computed(
+  () => selectedPinnable.value.length > 0 && selectedPinnable.value.every((item) => item.pinned),
+);
 
 const relocateProjectChoices = computed(() => relocateProjects(projects.value, relocatePlaceId.value));
 
@@ -1538,17 +1592,91 @@ function askRelocate(
   projectId: string | null,
 ): void {
   relocateError.value = "";
-  pendingRelocate.value = { mode, source, title, sourcePlaceId, serverRoom };
+  pendingRelocate.value = { mode, sources: [source], title, many: false, sourcePlaceId, serverRoom };
   relocatePlaceId.value = sourcePlaceId;
   relocateProjectId.value = projectId ?? "";
   void revealRelocatePanel();
+}
+
+function relocateSourceOf(key: string): { source: RelocateSource; placeId: string; projectId: string | null } | null {
+  const split = key.indexOf(":");
+  const kind = key.slice(0, split);
+  const id = key.slice(split + 1);
+  if (kind === "session") {
+    const session = sessions.value.find((item) => item.id === id);
+    if (!session) return null;
+    return {
+      source: { kind: "session", id },
+      placeId: sessionPlaceId(session) ?? LOCAL_PLACE_ID,
+      projectId: session.projectId ?? null,
+    };
+  }
+  if (kind === "channel") {
+    const room = rooms.value.find((item) => item.id === id);
+    if (!room) return null;
+    return { source: { kind: "channel", id }, placeId: room.placeId, projectId: channelProjectIdOf(room) };
+  }
+  if (kind === "server") {
+    const placeId = listPlaceId.value;
+    if (!placeId || placeId === LOCAL_PLACE_ID) return null;
+    const room = peopleRooms.value.find((item) => item.id === id);
+    return { source: { kind: "server", id, placeId }, placeId, projectId: room?.projectId ?? null };
+  }
+  return null;
+}
+
+function askRelocateSelected(mode: RelocateMode): void {
+  const resolved = selectedKeys.value
+    .map(relocateSourceOf)
+    .filter((item): item is NonNullable<ReturnType<typeof relocateSourceOf>> => item !== null);
+  if (resolved.length === 0) return;
+  if (resolved.length === 1) {
+    const only = resolved[0]!;
+    const title =
+      only.source.kind === "session"
+        ? sessions.value.find((item) => item.id === only.source.id)?.title || t("messenger.untitled")
+        : only.source.kind === "channel"
+          ? rooms.value.find((item) => item.id === only.source.id)?.title || t("messenger.untitled")
+          : peopleRooms.value.find((item) => item.id === only.source.id)?.title || t("messenger.untitled");
+    askRelocate(mode, only.source, title, only.placeId, only.source.kind === "server", only.projectId);
+    return;
+  }
+  const placeIds = new Set(resolved.map((item) => item.placeId));
+  const projectIds = new Set(resolved.map((item) => item.projectId ?? ""));
+  relocateError.value = "";
+  pendingRelocate.value = {
+    mode,
+    sources: resolved.map((item) => item.source),
+    title: "",
+    many: true,
+    sourcePlaceId: placeIds.size === 1 ? resolved[0]!.placeId : LOCAL_PLACE_ID,
+    serverRoom: resolved.some((item) => item.source.kind === "server"),
+  };
+  relocatePlaceId.value = placeIds.size === 1 ? resolved[0]!.placeId : relocatePlaceChoices.value[0]?.id ?? LOCAL_PLACE_ID;
+  relocateProjectId.value = projectIds.size === 1 ? (resolved[0]!.projectId ?? "") : "";
+  void revealRelocatePanel();
+}
+
+async function pinSelected(): Promise<void> {
+  if (selectedPinnable.value.length === 0) return;
+  const pinned = !selectedAllPinned.value;
+  for (const item of selectedPinnable.value) {
+    if (item.kind === "session") await pinSession(item.id, pinned);
+    else {
+      const room = rooms.value.find((entry) => entry.id === item.id);
+      if (room) await putRoom({ ...room, pinned, updatedAt: Date.now() });
+    }
+  }
+  await reloadShell();
 }
 
 /** Панель выбора места стоит в начале списка: после прокрутки её нужно показать. */
 async function revealRelocatePanel(): Promise<void> {
   await nextTick();
   const panel = listBody.value?.querySelector(".messenger__relocate");
-  if (panel instanceof HTMLElement) panel.scrollIntoView({ block: "start" });
+  if (panel instanceof HTMLElement && typeof panel.scrollIntoView === "function") {
+    panel.scrollIntoView({ block: "start" });
+  }
 }
 
 function askRelocateRow(mode: RelocateMode, row: RecentRow): void {
@@ -1600,14 +1728,16 @@ async function confirmRelocate(): Promise<void> {
   relocateBusy.value = true;
   relocateError.value = "";
   try {
-    await relocateRoom(pending.mode, pending.source, {
-      placeId: relocatePlaceId.value,
-      projectId: relocateProjectId.value || null,
-    });
+    for (const source of pending.sources) {
+      await relocateRoom(pending.mode, source, {
+        placeId: relocatePlaceId.value,
+        projectId: relocateProjectId.value || null,
+      });
+    }
     const movedOpen =
       pending.mode === "move" &&
       path.value.level === "room" &&
-      (path.value.sessionId === pending.source.id || path.value.roomId === pending.source.id);
+      pending.sources.some((source) => path.value.sessionId === source.id || path.value.roomId === source.id);
     pendingRelocate.value = null;
     await loadSessions();
     await reloadShell();
@@ -2007,7 +2137,8 @@ async function onInviteAccepted(): Promise<void> {
     :data-room="path.roomKind ?? ''"
   >
     <Teleport to="#topbar-tools" :disabled="!headerSearchReady" defer>
-      <div v-if="path.level !== 'room'" class="list-search">
+      <div v-if="path.level !== 'room'" class="list-tools">
+      <div class="list-search">
         <div class="list-search__create">
           <button
             type="button"
@@ -2107,6 +2238,70 @@ async function onInviteAccepted(): Promise<void> {
             <path d="M5 12l4 4 10-10" />
           </svg>
         </button>
+      </div>
+      <div
+        v-if="selecting && selectedKeys.length > 0"
+        class="list-select"
+        role="toolbar"
+        :aria-label="t('messenger.rowMenu')"
+      >
+        <span class="list-select__count">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</span>
+        <button
+          type="button"
+          class="list-search__icon"
+          data-select="pin"
+          :disabled="selectedPinnable.length === 0"
+          :aria-label="selectedAllPinned ? t('messenger.unpin') : t('messenger.pin')"
+          v-tip="selectedAllPinned ? t('messenger.unpin') : t('messenger.pin')"
+          @click="pinSelected"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 17v5" />
+            <path d="M8 3h8l-1 7 3 3H6l3-3z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="list-search__icon"
+          data-select="move"
+          :aria-label="t('messenger.move')"
+          v-tip="t('messenger.move')"
+          @click="askRelocateSelected('move')"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="m13 6 6 6-6 6" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="list-search__icon"
+          data-select="copy"
+          :aria-label="t('messenger.copy')"
+          v-tip="t('messenger.copy')"
+          @click="askRelocateSelected('copy')"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="8" y="8" width="11" height="11" rx="2" />
+            <path d="M5 16V6a2 2 0 0 1 2-2h10" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="list-search__icon list-select__delete"
+          data-select="delete"
+          :aria-label="t('messenger.delete')"
+          v-tip="t('messenger.delete')"
+          @click="askDeleteSelected"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 7h14" />
+            <path d="M10 7V5h4v2" />
+            <path d="M8 7v12h8V7" />
+          </svg>
+        </button>
+      </div>
+      <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
       </div>
     </Teleport>
     <InvitesBoard
@@ -2210,7 +2405,7 @@ async function onInviteAccepted(): Promise<void> {
         </button>
         <div v-show="!listFolded" ref="listBody" class="messenger__list-body">
         <form v-if="pendingRelocate" class="messenger__form messenger__relocate" @submit.prevent="confirmRelocate">
-          <strong>{{ pendingRelocate.mode === "move" ? t("messenger.moveTitle", { title: pendingRelocate.title }) : t("messenger.copyTitle", { title: pendingRelocate.title }) }}</strong>
+          <strong>{{ pendingRelocate.mode === "move" ? (pendingRelocate.many ? t("messenger.moveManyTitle") : t("messenger.moveTitle", { title: pendingRelocate.title })) : (pendingRelocate.many ? t("messenger.copyManyTitle") : t("messenger.copyTitle", { title: pendingRelocate.title })) }}</strong>
           <p class="messenger__label">{{ t("messenger.relocatePlace") }}</p>
           <button
             v-for="place in relocatePlaceChoices"
@@ -2347,13 +2542,6 @@ async function onInviteAccepted(): Promise<void> {
           </button>
         </template>
         <template v-else-if="path.level !== 'place'">
-            <p v-if="selecting" class="messenger__empty">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</p>
-            <div v-if="selecting && selectedKeys.length > 0" class="messenger__toolbar">
-              <button type="button" class="messenger__action" @click="askDelete(selectedKeys, '', false)">{{ t("messenger.deleteSelected") }}</button>
-              <button type="button" class="messenger__action" @click="stopSelect">{{ t("messenger.cancel") }}</button>
-            </div>
-            <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
-
             <div v-if="filterPlaceId" class="messenger__toolbar">
               <button v-if="!inviteOpen" type="button" class="messenger__action" @click="inviteOpen = true; issueOpen = false">{{ t("messenger.acceptInvite") }}</button>
               <button v-if="canIssue && !issueOpen" type="button" class="messenger__action" @click="issueOpen = true; inviteOpen = false">{{ t("messenger.issueInvite") }}</button>
@@ -2591,12 +2779,6 @@ async function onInviteAccepted(): Promise<void> {
 
         <template v-else>
           <template v-if="path.level === 'place'">
-            <p v-if="selecting" class="messenger__empty">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</p>
-            <div v-if="selecting && selectedKeys.length > 0" class="messenger__toolbar">
-              <button type="button" class="messenger__action" @click="askDelete(selectedKeys, '', false)">{{ t("messenger.deleteSelected") }}</button>
-              <button type="button" class="messenger__action" @click="stopSelect">{{ t("messenger.cancel") }}</button>
-            </div>
-            <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
             <form v-if="projectForm" class="messenger__form" @submit.prevent="createPlaceProject">
               <label>
                 <span>{{ t("messenger.places") }}</span>
@@ -3314,12 +3496,39 @@ async function onInviteAccepted(): Promise<void> {
   justify-content: flex-start;
   width: auto;
 }
+.list-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
 .list-search {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
   min-width: 0;
+}
+.list-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.list-select__count {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.list-search__icon:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.list-select__delete {
+  color: #e5484d;
 }
 .list-search__create {
   position: relative;
