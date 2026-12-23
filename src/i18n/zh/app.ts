@@ -77,6 +77,8 @@ export const appMessages = {
   "messenger.copy": "复制",
   "messenger.moveTitle": "移动“{title}”",
   "messenger.copyTitle": "复制“{title}”",
+  "messenger.moveManyTitle": "移动所选",
+  "messenger.copyManyTitle": "复制所选",
   "messenger.relocatePlace": "地点",
   "messenger.relocateProject": "项目",
   "messenger.relocateDoMove": "移动",

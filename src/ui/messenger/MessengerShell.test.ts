@@ -2,7 +2,7 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, getSession, listRooms, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
+import { closeDb, getSession, listRooms, putAgent, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import { publishBusySessions } from "@/lib/chat/busy-sessions";
@@ -962,5 +962,52 @@ describe("MessengerShell", () => {
     await wrapper.get("[data-list=reset]").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Отчёт");
+  });
+
+  it("панель действий появляется под поиском после выбора чата", async () => {
+    await putAgent(agent());
+    await putSession({
+      id: "sess-pick",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 0,
+    });
+    sessions.value = [
+      {
+        id: "sess-pick",
+        agentId: "agent-1",
+        title: "Смета",
+        createdAt: 1,
+        updatedAt: 2,
+        messageCount: 0,
+      },
+    ];
+    sessionsLoaded.value = true;
+    const wrapper = mountShell();
+    await flushPromises();
+    expect(wrapper.find(".list-select").exists()).toBe(false);
+    await wrapper.get("[data-list=select]").trigger("click");
+    expect(wrapper.find(".list-select").exists()).toBe(false);
+    await wrapper.get(".messenger-row__main").trigger("click");
+    await flushPromises();
+    const panel = wrapper.get(".list-tools .list-select");
+    expect(panel.text()).toContain("1 selected");
+    expect(panel.find("[data-select=pin]").exists()).toBe(true);
+    expect(panel.find("[data-select=move]").exists()).toBe(true);
+    expect(panel.find("[data-select=copy]").exists()).toBe(true);
+    expect(panel.find("[data-select=delete]").exists()).toBe(true);
+    expect(wrapper.find(".messenger__list-body .list-select").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Delete selected");
+
+    await panel.get("[data-select=pin]").trigger("click");
+    await flushPromises();
+    expect((await getSession("sess-pick"))?.pinned).toBe(true);
+    expect(wrapper.get("[data-select=pin]").attributes("aria-label")).toBe("Unpin");
+
+    await wrapper.get("[data-select=move]").trigger("click");
+    await flushPromises();
+    expect(wrapper.get(".messenger__relocate").text()).toContain("Move “Смета”");
   });
 });
