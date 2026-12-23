@@ -11,7 +11,7 @@ import MessengerShell from "./MessengerShell.vue";
 const DB_NAME = "gena";
 const mounted: VueWrapper[] = [];
 
-function mountShell(slots?: { chat: string }): VueWrapper {
+function mountShell(slots?: { chat: string | ((props: { roomOpen: boolean }) => unknown) }): VueWrapper {
   const wrapper = mount(MessengerShell, {
     ...(slots ? { slots } : {}),
     global: { directives: { tip: {} } },
@@ -749,6 +749,25 @@ describe("MessengerShell", () => {
     expect(wrapper.find("input[type=search]").exists()).toBe(true);
     expect(wrapper.find(".chat-slot").exists()).toBe(true);
     expect(wrapper.get(".messenger__main").attributes("style") ?? "").toContain("display: none");
+  });
+
+  it("возврат к списку снимает признак открытой комнаты, чат при этом остаётся", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell({
+      chat: ({ roomOpen }: { roomOpen: boolean }) => roomOpen ? "room-open" : "room-closed",
+    });
+    await flushPromises();
+    await wrapper.get("[data-list=create]").trigger("click");
+    const create = wrapper.findAll("[role=menuitem]").find((row) => row.text() === "New chat");
+    await create!.trigger("click");
+    await submitNamedForm(wrapper, "Create chat");
+    expect(wrapper.text()).toContain("room-open");
+    await wrapper.get(".messenger__back").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("room-closed");
+    expect(wrapper.text()).not.toContain("room-open");
   });
 
   it("чат без ответа модели помечен, открытый ответ пометки не получает", async () => {
