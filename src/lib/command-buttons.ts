@@ -311,6 +311,12 @@ function linkifySegment(
     const idx = gm.index + gm[1].length;
     const raw = gm[2].replace(/[.,;:!?]+$/, "");
     if (!raw) continue;
+    // Путь, не команда: после совпадения идёт `/` (`/pico/media/…`)
+    // или другой слэш-разделитель пути (`/root/.picoclaw/…`).
+    const after = segment.slice(idx + raw.length, idx + raw.length + 1);
+    if (after === "/") continue;
+    // Markdown-ссылка/URL: `/` в начале — часть `](/path)` или `https://`.
+    if (gm[1] && /[(\[=]/.test(gm[1])) continue;
     events.push({ index: idx, raw, label: raw, send: raw });
   }
 

@@ -203,3 +203,15 @@ describe('любые /команды инлайн', () => {
     expect(linkifyCommands('код \`/approve 1\` конец')).toBe('код \`/approve 1\` конец');
   });
 });
+describe('пути не размечаются', () => {
+  it('путь с продолжением слэшем не размечается', () => {
+    expect(linkifyCommands('ссылка (/pico/media/x.png) тут')).toBe('ссылка (/pico/media/x.png) тут');
+    expect(linkifyCommands('файл /root/.picoclaw/workspace/agent.md')).toBe(
+      'файл /root/.picoclaw/workspace/agent.md',
+    );
+  });
+  it('команда без продолжения-пути остаётся ссылкой', () => {
+    const out = linkifyCommands('файл /root. txt');
+    expect(out).toContain('gena-cmd:');
+  });
+});
