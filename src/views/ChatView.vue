@@ -45,6 +45,7 @@ import { ROLE_AUTONOMOUS } from "@/domain/messenger/member";
 import { draftProjectId } from "@/domain/draft-session";
 import { collectTags } from "@/lib/session/session-tags";
 import { composerButtonsSignature } from "@/domain/composerLayout";
+import { quickPanelMaxHeight } from "@/domain/quick-panel";
 import { useComposer } from "@/ui/composables/useComposer";
 import { provideChatComposerGeom } from "@/ui/composables/chatComposerGeom";
 import { useComposerKeys, useEscapeKey } from "@/ui/composables/useKeyboard";
@@ -1372,6 +1373,26 @@ function watchOverhangPanels(): void {
   nodes.forEach((node) => panelObserver?.observe(node));
 }
 
+function viewportHeightPx(): number {
+  if (typeof window === "undefined") return 0;
+  return Math.round(window.visualViewport?.height ?? window.innerHeight);
+}
+
+/** Список стандартных сообщений не должен вылезать за верх чата: иначе его нельзя долистать. */
+function syncQuickPanelMaxHeight(): void {
+  if (!quickOpen.value) return;
+  const dock = dockEl.value;
+  const panel = dock?.querySelector<HTMLElement>(".chat-panel__quick");
+  const chat = dock?.closest(".chat-panel");
+  if (!dock || !panel || !(chat instanceof HTMLElement)) return;
+  const availablePx = dock.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+  const maxHeight = quickPanelMaxHeight({
+    availablePx,
+    viewportPx: viewportHeightPx(),
+  });
+  panel.style.maxHeight = `${maxHeight}px`;
+}
+
 function syncDockSpace(): void {
   watchOverhangPanels();
   const el = dockEl.value;
@@ -1379,6 +1400,7 @@ function syncDockSpace(): void {
   const floating = compact.value;
   const dockHeight = floating && el ? Math.round(el.getBoundingClientRect().height) : 0;
   const next = dockHeight + DOCK_CLEARANCE + dockOverhang();
+  syncQuickPanelMaxHeight();
   if (next === dockSpace.value) return;
   const delta = next - dockSpace.value;
   dockSpace.value = next;
@@ -1436,6 +1458,7 @@ function toggleQuick(): void {
   if (quickReplies.value.length === 0) return;
   quickOpen.value = !quickOpen.value;
   if (quickOpen.value) agentMenuOpen.value = false;
+  if (quickOpen.value) void nextTick(() => syncQuickPanelMaxHeight());
 }
 
 /** Тап по стандартному сообщению: сразу в чат, панель сворачивается. */
@@ -3867,6 +3890,7 @@ const { keyboardBottom } = useViewport({
     if (chatPick.value) void placeChatPick();
     // Экран повернули / вьюпорт сжался — меню md не должно вылезти за край.
     if (mdMenuOpen.value) clampMdMenu();
+    if (quickOpen.value) syncQuickPanelMaxHeight();
   },
 });
 
@@ -4543,6 +4567,7 @@ provideChatState({
         v-if="quickOpen && quickReplies.length > 0"
         class="chat-panel__quick"
         role="group"
+        tabindex="0"
         :aria-label="t('chat.quickReplies')"
       >
         <button
