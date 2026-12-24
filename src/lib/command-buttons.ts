@@ -304,6 +304,16 @@ function linkifySegment(
     }
   }
 
+  // Любая другая /команда в любом месте сегмента — тоже ссылка.
+  const generic = /(^|[^\w\/`])(\/[\wа-яё-]+(?:\s+[\wа-яё.,:;!?#-]+)?)/giu;
+  let gm: RegExpExecArray | null;
+  while ((gm = generic.exec(segment)) !== null) {
+    const idx = gm.index + gm[1].length;
+    const raw = gm[2].replace(/[.,;:!?]+$/, "");
+    if (!raw) continue;
+    events.push({ index: idx, raw, label: raw, send: raw });
+  }
+
   // Фразы-подтверждения: только целая короткая строка (как в parseCommandButtons).
   const trimmed = segment.trim();
   if (trimmed && trimmed.length <= 40 && trimmed === segment.replace(/^\s+|\s+$/g, "") && segment.length <= 40) {

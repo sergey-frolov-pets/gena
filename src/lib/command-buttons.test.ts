@@ -184,3 +184,22 @@ describe("linkifyCommands — команды инлайн-ссылками в т
     expect(out.match(/gena-cmd:/g)?.length ?? 0).toBe(2);
   });
 });
+
+describe('любые /команды инлайн', () => {
+  it('неизвестная команда в середине строки — ссылка', () => {
+    const out = linkifyCommands('см. /weather moscow завтра');
+    expect(out).toContain('[/weather moscow](<gena-cmd:');
+  });
+  it('концевая пунктуация не съедается', () => {
+    const out = linkifyCommands('нажми /deny 7.');
+    // /deny — словарная: приоритет у неё, лейбл из словаря.
+    expect(out).toContain('[Отклонить 7](<gena-cmd:');
+    expect(out.endsWith('.')).toBe(true);
+  });
+  it('внутри foo/bar не размечается', () => {
+    expect(linkifyCommands('путь foo/bar baz')).toBe('путь foo/bar baz');
+  });
+  it('инлайн-код защищён', () => {
+    expect(linkifyCommands('код \`/approve 1\` конец')).toBe('код \`/approve 1\` конец');
+  });
+});
