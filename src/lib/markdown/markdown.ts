@@ -69,6 +69,8 @@ const ALLOWED_ATTRS = new Set([
   "data-name",
   "data-start",
   "data-end",
+  "data-cmd",
+  "role",
 ]);
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -144,6 +146,7 @@ function parseAttrs(raw: string): ParsedAttr[] {
 function buildAttrs(tag: string, raw: string): { attrs: string; dropTag: boolean } {
   const parts: string[] = [];
   let hasMdClass = false;
+  let isCmdLink = /class\s*=\s*["']?[^"']*\bmd-cmd\b/.test(raw);
   let href: string | null = null;
 
   for (const { name, value } of parseAttrs(raw)) {
@@ -175,12 +178,28 @@ function buildAttrs(tag: string, raw: string): { attrs: string; dropTag: boolean
       }
       continue;
     }
-    if ((name === "data-start" || name === "data-end") && /^\d+$/.test(value.trim())) {
-      parts.push(`${name}="${value.trim()}"`);
+    if (name === "data-start" || name === "data-end") {
+      if (/^\d+$/.test(value.trim())) parts.push(`${name}="${value.trim()}"`);
+      continue;
+    }
+    if (name === "data-cmd") {
+      const cmd = decodeEntities(value).trim();
+      // Команда — текст для отправки в чат: только читаемые символы, без разметки.
+      if (cmd && cmd.length <= 200 && !/["<>]/.test(cmd)) {
+        parts.push(`data-cmd="${escapeHtml(cmd)}"`);
+      }
+      continue;
+    }
+    if (name === "role") {
+      const r = value.trim().toLowerCase();
+      if (r === "button" || r === "link") parts.push(`role="button"`);
+      continue;
     }
   }
 
   if (tag === "a") {
+    // Служебная команда-ссылка: href наружу не светим, только class/data-cmd.
+    if (isCmdLink) return { attrs: parts.length ? ` ${parts.join(" ")}` : "", dropTag: false };
     if (!href) return { attrs: "", dropTag: true };
     return { attrs: ` href="${href}" target="_blank" rel="noopener noreferrer"`, dropTag: false };
   }
@@ -278,7 +297,13 @@ function getParser(labels: MarkdownLabels): ParserBundle {
         return `<a href="${href}" target="_blank" rel="noopener noreferrer">${alt || href}</a>`;
       },
       link(token: Tokens.Link) {
-        const href = safeHref(token.href ?? "");
+        const rawHref = token.href ?? "";
+        // Служебная схема «gena-cmd:» — команда как инлайн-ссылка внутри текста.
+        if (rawHref.startsWith("gena-cmd:")) {
+          const cmd = decodeURIComponent(rawHref.slice("gena-cmd:".length));
+          return `<a class="md-cmd" role="button" data-cmd="${escapeHtml(cmd)}">${token.text ?? escapeHtml(cmd)}</a>`;
+        }
+        const href = safeHref(rawHref);
         if (!href) return token.text ?? "";
         return `<a href="${href}" target="_blank" rel="noopener noreferrer">${token.text ?? ""}</a>`;
       },

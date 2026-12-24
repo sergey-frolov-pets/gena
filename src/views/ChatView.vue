@@ -3549,6 +3549,16 @@ const uiLabels = computed(() => markdownLabels(t));
  */
 async function onMarkdownClick(event: MouseEvent): Promise<void> {
   const target = event.target as HTMLElement | null;
+  // Команда-ссылка внутри текста (gena-cmd): клик отправляет её в чат.
+  const cmd = target?.closest?.(".md-cmd") as HTMLElement | null;
+  const cmdValue = cmd?.dataset?.cmd ?? "";
+  if (cmdValue) {
+    event.preventDefault();
+    event.stopPropagation();
+    clearFeedSelection();
+    sendQuick(cmdValue);
+    return;
+  }
   const mark = target?.closest?.(".md-token, .md-offer") as HTMLElement | null;
   const host = mark?.closest?.("[data-message-id]") as HTMLElement | null;
   const messageId = host?.dataset?.messageId ?? "";
