@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { parseCommandButtons, useCommandButtons } from "./command-buttons";
+import { linkifyCommands, parseCommandButtons, useCommandButtons } from "./command-buttons";
 
 describe("parseCommandButtons", () => {
   beforeEach(() => {
@@ -132,5 +132,55 @@ describe("пользовательские фразы и настройки", ()
     const r = parseCommandButtons("поехали");
     expect(r.buttons).toEqual([]);
     expect(r.displayText).toBe("поехали");
+  });
+});
+
+
+describe("linkifyCommands — команды инлайн-ссылками в тексте", () => {
+  beforeEach(() => {
+    const { settings } = useCommandButtons();
+    settings.value.enabled = true;
+    settings.value.customPhrases = "";
+  });
+
+  it("slash-команда в тексте → ссылка, остальной текст сохранён", () => {
+    const text = "Скажи /approve 12345 и продолжим.";
+    expect(linkifyCommands(text)).toBe(
+      "Скажи [Подтвердить #12345](<gena-cmd:%2Fapprove%2012345>) и продолжим.",
+    );
+  });
+
+  it("короткая строка-фраза «ок» становится ссылкой, строка сохраняется", () => {
+    const text = "Коммитим изменения в main.\nок";
+    expect(linkifyCommands(text)).toBe(
+      'Коммитим изменения в main.\n[Ответить «Да»](<gena-cmd:%D0%BE%D0%BA>)',
+    );
+  });
+
+  it("не более 8 команд превращаются в ссылки", () => {
+    const lines = Array.from({ length: 10 }, () => "ок");
+    const out = linkifyCommands(lines.join("\n"));
+    expect(out.match(/gena-cmd:/g)?.length ?? 0).toBe(8);
+  });
+
+  it("команда в код-блоке не размечается", () => {
+    const text = "```\n/approve 1\n```";
+    expect(linkifyCommands(text)).toBe(text);
+  });
+
+  it("команда в inline-code не размечается", () => {
+    const text = "набери `/approve 1` в чате";
+    expect(linkifyCommands(text)).toBe(text);
+  });
+
+  it("выключено настройками — текст без изменений", () => {
+    const { settings } = useCommandButtons();
+    settings.value.enabled = false;
+    expect(linkifyCommands("скажи /approve 1")).toBe("скажи /approve 1");
+  });
+
+  it("несколько команд в одной строке", () => {
+    const out = linkifyCommands("Наберите /approve 1 или /deny 1.");
+    expect(out.match(/gena-cmd:/g)?.length ?? 0).toBe(2);
   });
 });

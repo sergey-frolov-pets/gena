@@ -222,6 +222,124 @@ function matchInlineCommand(line: string): CommandButton | null {
   return null;
 }
 
+/**
+ * Команды в тексте сообщения → инлайн-ссылки `[label](gena-cmd:<encoded>)`.
+ * Текст не вырезается: команда остаётся в предложении, но становится
+ * кликабельной. Код-блоки и inline-code не размечаются.
+ */
+export function linkifyCommands(text: string): string {
+  if (!text) return text;
+  loadSettings();
+  if (!settings.value.enabled) return text;
+
+  const rules = phraseRules();
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let found = 0;
+
+  let inCodeBlock = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inCodeBlock = !inCodeBlock;
+      out.push(line);
+      continue;
+    }
+    if (inCodeBlock || found >= LINK_LIMIT) {
+      out.push(line);
+      continue;
+    }
+    out.push(linkifyLine(line, rules, () => found < LINK_LIMIT && found++ < LINK_LIMIT));
+  }
+  return out.join("\n");
+}
+
+const LINK_LIMIT = 8;
+
+/** Одна строка: разметка команд и фраз без повреждения остального текста. */
+function linkifyLine(
+  line: string,
+  rules: { pattern: RegExp; label: string; send: string | null }[],
+  allow: () => boolean,
+): string {
+  // Инлайн-код (`…`) защищён: «`/approve 1`» остаётся текстом.
+  const segments = splitInlineSegments(line);
+  let result = "";
+  for (const seg of segments) {
+    if (seg.protected) {
+      result += seg.text;
+      continue;
+    }
+    result += linkifySegment(seg.text, rules, allow);
+  }
+  return result;
+}
+
+/** Разметка команд в незащищённом сегменте строки. */
+function linkifySegment(
+  segment: string,
+  rules: { pattern: RegExp; label: string; send: string | null }[],
+  allow: () => boolean,
+): string {
+  const events: { index: number; raw: string; label: string; send: string }[] = [];
+
+  // Slash-команды в любом месте сегмента.
+  for (const rule of slashInlineRules()) {
+    const re = rule.pattern.global
+      ? rule.pattern
+      : new RegExp(rule.pattern.source, rule.pattern.flags + "g");
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(segment)) !== null) {
+      if (m.index > 0 && /[\w\/]/.test(segment[m.index - 1])) continue;
+      const arg0 = m[1] ?? "";
+      const trimTail = (s: string) => s.replace(/[.,;:!?]+$/, "");
+      const arg = trimTail(arg0);
+      const raw = trimTail(m[0]);
+      if (!raw) continue;
+      events.push({
+        index: m.index,
+        raw,
+        label: arg ? fillPlaceholder(rule.label, arg) : rule.label,
+        send: arg ? fillPlaceholder(rule.send, arg) : rule.send,
+      });
+    }
+  }
+
+  // Фразы-подтверждения: только целая короткая строка (как в parseCommandButtons).
+  const trimmed = segment.trim();
+  if (trimmed && trimmed.length <= 40 && trimmed === segment.replace(/^\s+|\s+$/g, "") && segment.length <= 40) {
+    for (const rule of rules) {
+      if (rule.pattern.test(trimmed)) {
+        events.push({
+          index: segment.indexOf(trimmed),
+          raw: trimmed,
+          label: rule.label,
+          send: rule.send ?? trimmed,
+        });
+        break;
+      }
+    }
+  }
+
+  if (events.length === 0) return segment;
+  // Уникальные совпадения по позиции, слева направо.
+  const unique = events
+    .filter((e) => e.raw && e.index >= 0)
+    .sort((a, b) => a.index - b.index)
+    .filter((e, i, arr) => i === 0 || e.index !== arr[i - 1].index);
+  let out = "";
+  let cursor = 0;
+  for (const e of unique) {
+    if (!allow()) break;
+    if (e.index < cursor) continue; // пересечение — пропускаем
+    out += segment.slice(cursor, e.index);
+    const href = `gena-cmd:${encodeURIComponent(e.send)}`;
+    out += `[${e.label.replace(/[\[\]]/g, "")}](<${href}>)`;
+    cursor = e.index + e.raw.length;
+  }
+  out += segment.slice(cursor);
+  return out;
+}
+
 /** Строка текста → кнопка, или null. */
 function matchLine(
   line: string,

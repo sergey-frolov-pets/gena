@@ -12,7 +12,7 @@ import { computed } from "vue";
 import AttachmentsBlock from "@/ui/components/AttachmentsBlock.vue";
 import { useLocale } from "@/i18n";
 import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
-import { parseCommandButtons } from "@/lib/command-buttons";
+import { parseCommandButtons, linkifyCommands } from "@/lib/command-buttons";
 import type { Message, MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(
@@ -87,7 +87,11 @@ const parsed = computed(() =>
     ? parseCommandButtons(props.text)
     : { buttons: [], displayText: props.text },
 );
-const html = computed(() => mdHtml(parsed.value.displayText, labels.value));
+// Команды в тексте — инлайн-ссылки (gena-cmd): текст не вырезается.
+const linkified = computed(() =>
+  props.message.role === "assistant" ? linkifyCommands(parsed.value.displayText) : parsed.value.displayText,
+);
+const html = computed(() => mdHtml(linkified.value, labels.value));
 const editHtml = computed(() => props.editTexts.map((value) => mdHtml(value, labels.value)));
 const canExport = computed(
   () =>
@@ -346,6 +350,18 @@ const canExport = computed(
 .chat-panel__cmd-button:hover {
   background: color-mix(in srgb, var(--accent) 12%, var(--panel));
   border-color: var(--accent);
+}
+
+/* Команда-ссылка внутри текста (gena-cmd): подчёркнутая, как обычная ссылка. */
+.md-cmd {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.md-cmd:hover {
+  filter: brightness(1.15);
 }
 
 .chat-panel__edits .chat-panel__content {
