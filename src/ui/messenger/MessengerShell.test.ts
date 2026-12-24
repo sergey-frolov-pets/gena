@@ -20,6 +20,12 @@ function mountShell(slots?: { chat: string | ((props: { roomOpen: boolean }) => 
   return wrapper;
 }
 
+async function openSearch(wrapper: VueWrapper): Promise<void> {
+  if (!wrapper.find("input[type=search]").exists()) {
+    await wrapper.get("[data-list=search]").trigger("click");
+  }
+}
+
 async function openFilter(wrapper: VueWrapper): Promise<void> {
   if (!wrapper.find(".list-filter").exists()) {
     await wrapper.get("[data-list=filter]").trigger("click");
@@ -85,10 +91,14 @@ describe("MessengerShell", () => {
     expect(wrapper.get(".messenger__list").text()).not.toContain("Projects");
     expect(wrapper.text()).toContain("Recent chats");
     expect(wrapper.text()).not.toContain("Home");
+    expect(wrapper.find("input[type=search]").exists()).toBe(false);
+    expect(wrapper.get("[data-list=search]").attributes("aria-label")).toBe("Search");
+    await openSearch(wrapper);
     expect(wrapper.get("input[type=search]").attributes("aria-label")).toBe("Search titles and messages");
     expect(wrapper.get("input[type=search]").attributes("placeholder")).toBeUndefined();
     expect(wrapper.find("[data-list=create]").exists()).toBe(true);
     expect(wrapper.find("[data-list=filter]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=group]").exists()).toBe(true);
     expect(wrapper.find("[data-list=select]").exists()).toBe(true);
     expect(wrapper.find("[data-list=reset]").exists()).toBe(false);
   });
@@ -167,7 +177,7 @@ describe("MessengerShell", () => {
     await edit.trigger("click");
     await flushPromises();
     expect(wrapper.get(".messenger__path").text()).toContain("Сад");
-    expect(wrapper.find("input[type=search]").exists()).toBe(false);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(false);
   });
 
   it("проект открывает вкладки чата, артефактов и файлов", async () => {
@@ -208,7 +218,7 @@ describe("MessengerShell", () => {
     const contact = wrapper.findAll(".messenger__row").find((row) => row.text().includes("Helper"));
     await contact!.trigger("click");
     await submitNamedForm(wrapper, "Create chat");
-    expect(wrapper.find("input[type=search]").exists()).toBe(false);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(false);
     await putProject({
       id: "proj-garden",
       name: "Garden",
@@ -218,7 +228,7 @@ describe("MessengerShell", () => {
     });
     await wrapper.get(".messenger__back").trigger("click");
     await flushPromises();
-    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(true);
     await openFilter(wrapper);
     expect(wrapper.get(".list-filter").text()).toContain("Garden");
   });
@@ -330,6 +340,7 @@ describe("MessengerShell", () => {
     agents.value = [agent()];
     const wrapper = mountShell({ chat: `<div class="chat-slot">feed</div>` });
     await flushPromises();
+    await openSearch(wrapper);
     await wrapper.get("input[type=search]").setValue("вклада");
     await flushPromises();
     const hit = wrapper.findAll(".messenger__row").find((row) => row.text().includes("вклада"));
@@ -482,7 +493,7 @@ describe("MessengerShell", () => {
 
     await wrapper.get(".messenger__back").trigger("click");
     await flushPromises();
-    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(true);
     await chooseFilterProject(wrapper, "proj-sklad");
     expect(wrapper.findAll(".messenger-row").some((row) => row.text().includes("Бригада"))).toBe(true);
     await chooseFilterProject(wrapper, "none");
@@ -524,8 +535,10 @@ describe("MessengerShell", () => {
     expect(chat!.text()).not.toContain("Chat ·");
     expect(channel!.text()).not.toContain("Channel ·");
     expect(chat!.find(".messenger-row__meta").exists()).toBe(false);
-    expect(chat!.get(".messenger-row__preview").text()).toBe("This device · Helper");
-    expect(channel!.get(".messenger-row__preview").text()).toBe("This device");
+    expect(chat!.get(".messenger-row__detail").text()).toBe("This device · Helper");
+    expect(chat!.get(".messenger-row__count").text()).toBe("0");
+    expect(channel!.get(".messenger-row__detail").text()).toBe("This device");
+    expect(channel!.find(".messenger-row__count").exists()).toBe(false);
     expect(chat!.find(".messenger-row__project").exists()).toBe(false);
   });
 
@@ -617,13 +630,15 @@ describe("MessengerShell", () => {
         wrapper
           .findAll(".messenger-row")
           .find((row) => row.text().includes("Редакция"))
-          ?.get(".messenger-row__preview")
+          ?.get(".messenger-row__detail")
           .text(),
       )
       .toBe("This device · Helper, Writer");
     const chat = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
     const channel = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Редакция"));
-    expect(chat!.get(".messenger-row__preview").text()).toBe("This device · Helper");
+    expect(chat!.get(".messenger-row__detail").text()).toBe("This device · Helper");
+    expect(chat!.get(".messenger-row__count").text()).toBe("1");
+    expect(channel!.get(".messenger-row__count").text()).toBe("0");
     expect(channel!.get(".messenger-row__mark").text()).toBe("📢");
     expect(chat!.text()).not.toContain("Смета на неделю готова");
   });
@@ -636,14 +651,14 @@ describe("MessengerShell", () => {
     await flushPromises();
     const fold = wrapper.get(".messenger__fold-list");
     expect(fold.attributes("aria-label")).toBe("Collapse panel");
-    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(true);
     await fold.trigger("click");
     expect(wrapper.get(".messenger__list").classes()).toContain("messenger__list--collapsed");
     expect(wrapper.get(".messenger__list-body").attributes("style") ?? "").toContain("display: none");
     expect(wrapper.get(".messenger__fold-list").attributes("aria-label")).toBe("Show panel");
     expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("1");
     await wrapper.get(".messenger__fold-list").trigger("click");
-    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(true);
     expect(localStorage.getItem("gena-messenger-list-collapsed")).toBe("0");
   });
 
@@ -746,7 +761,7 @@ describe("MessengerShell", () => {
     expect(wrapper.find(".chat-slot").exists()).toBe(true);
     await wrapper.get(".messenger__back").trigger("click");
     await flushPromises();
-    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(true);
     expect(wrapper.find(".chat-slot").exists()).toBe(true);
     expect(wrapper.get(".messenger__main").attributes("style") ?? "").toContain("display: none");
   });
@@ -1009,5 +1024,71 @@ describe("MessengerShell", () => {
     await wrapper.get("[data-select=move]").trigger("click");
     await flushPromises();
     expect(wrapper.get(".messenger__relocate").text()).toContain("Move “Смета”");
+  });
+
+  it("поиск раскрывается значком и сворачивается кликом снаружи", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    const wrapper = mountShell();
+    await flushPromises();
+    expect(wrapper.find("input[type=search]").exists()).toBe(false);
+    await wrapper.get("[data-list=search]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("input[type=search]").exists()).toBe(true);
+    await wrapper.get("input[type=search]").setValue("смета");
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find("input[type=search]").exists()).toBe(false);
+    expect(wrapper.get("[data-list=search]").classes()).toContain("is-on");
+  });
+
+  it("меню создания спрашивает место для нового приглашения", async () => {
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await wrapper.get("[data-list=create]").trigger("click");
+    const invite = wrapper.findAll("[role=menuitem]").find((row) => row.text() === "New invite");
+    expect(invite).toBeTruthy();
+    await invite!.trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-invite=place]").text()).toContain("This device");
+  });
+
+  it("группировка по местам ставит заголовок места и оставляет избранное отдельно", async () => {
+    const favorite = {
+      id: "sess-fav",
+      agentId: "agent-1",
+      title: "Избранное",
+      createdAt: 1,
+      updatedAt: 3,
+      messageCount: 1,
+      pinned: true,
+    };
+    const session = {
+      id: "sess-group",
+      agentId: "agent-1",
+      title: "Смета",
+      createdAt: 1,
+      updatedAt: 2,
+      messageCount: 3,
+    };
+    await putSession(favorite);
+    await putSession(session);
+    sessions.value = [favorite, session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await wrapper.get("[data-list=group]").trigger("click");
+    await wrapper.get("[data-group=place]").trigger("click");
+    await flushPromises();
+    const labels = wrapper.findAll(".messenger__label").map((item) => item.text());
+    expect(labels[0]).toBe("Favorites");
+    expect(labels).toContain("This device");
+    expect(wrapper.text()).not.toContain("Recent chats");
+    const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Смета"));
+    expect(row!.get(".messenger-row__count").text()).toBe("3");
   });
 });

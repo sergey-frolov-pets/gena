@@ -33,6 +33,8 @@ const props = withDefaults(
     busy?: boolean;
     status?: string;
     reply?: "" | "unanswered" | "unread";
+    /** Число сообщений в конце второй строки. Нет числа — счётчик не показывается. */
+    messageCount?: number;
   }>(),
   { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false, status: "", reply: "" },
 );
@@ -61,6 +63,7 @@ const rowLabel = computed(() => {
   if (props.projectName) parts.push(`${t("project.ofChat")}: ${props.projectName}`);
   if (props.busy) parts.push(t("messenger.replying"));
   if (props.status) parts.push(props.status);
+  if (typeof props.messageCount === "number") parts.push(String(props.messageCount));
   return parts.join(". ");
 });
 const projectTitle = computed(() =>
@@ -143,7 +146,10 @@ async function toggleMenu(): Promise<void> {
           />
           <span class="messenger-row__name">{{ title }}</span>
         </span>
-        <span class="messenger-row__preview">{{ preview }}</span>
+        <span class="messenger-row__preview">
+          <span class="messenger-row__detail">{{ preview }}</span>
+          <span v-if="typeof messageCount === 'number'" class="messenger-row__count">{{ messageCount }}</span>
+        </span>
         <span v-if="status" class="messenger-row__status">{{ status }}</span>
       </span>
     </button>
@@ -298,9 +304,21 @@ async function toggleMenu(): Promise<void> {
   color: var(--accent);
 }
 .messenger-row__preview {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.messenger-row__detail {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.messenger-row__count {
+  flex: none;
+  margin-inline-start: auto;
 }
 .messenger-row__time {
   flex: none;
