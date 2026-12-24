@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
       >
         {{ t("app.nav.chat") }}
       </button>
-      <!-- Сводка, сохранение и озвучка: ChatToolbar кладёт их слева от меню. -->
+      <!-- В списке сюда встают кнопки списка, в открытом чате — сводка, сохранение и озвучка. -->
       <div id="topbar-actions" class="topbar-actions"></div>
       <div ref="menuRoot" class="menu-anchor">
       <button
@@ -316,7 +316,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </div>
-      <!-- Вторая строка: создание, поиск, фильтр и выбор списка. -->
+      <!-- Вторая строка: раскрытый поиск и действия выбранных чатов. -->
       <div id="topbar-tools" class="topbar-tools"></div>
     </header>
     <main class="content" :class="{ 'content--flush': tab === 'chat' }">
@@ -533,6 +533,7 @@ onBeforeUnmount(() => {
 
 .menu-btn {
   margin-inline-start: auto;
+  flex: none;
 }
 
 .topbar:has(.topbar-actions:not(:empty)) .menu-btn {
@@ -543,6 +544,9 @@ onBeforeUnmount(() => {
   margin-inline-start: auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -567,6 +571,11 @@ onBeforeUnmount(() => {
   width: auto;
   min-width: var(--icon-btn-size);
   padding: 0 8px;
+}
+
+.topbar-actions :deep(.list-tools),
+.topbar-actions :deep(.list-search) {
+  width: auto;
 }
 
 .menu {
@@ -872,11 +881,14 @@ onBeforeUnmount(() => {
   .topbar {
     /* Компактная шапка: иконка и кнопки одного размера, две строки по 28 px. */
     --icon-btn-size: 28px;
-    gap: 2px 6px;
-    padding: 2px 8px;
+    gap: 2px 4px;
+    padding: 2px 6px;
   }
   .brand-name {
     font-size: 0.95rem;
+  }
+  .topbar-actions :deep(.list-tools--lead .list-search) {
+    gap: 2px;
   }
   /* Подпись «AI chat» на телефоне отдаёт высоту: остаётся одно название. */
   .brand-sub {

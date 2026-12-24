@@ -12,8 +12,14 @@ import ArtifactList from "@/components/ArtifactList.vue";
 import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, pinSession, removeSession, sessions, sessionsLoaded, setActiveProject, setActiveServer, setSessionTokenMode } from "@/lib/app/store";
 import { setCreateIntent } from "@/lib/chat/create-intent";
 import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
-import { autoSpeak, setAutoSpeak, setSpeechRate, speechAvailable, speechRate } from "@/lib/ui/speech";
-import ChatToolbar from "@/ui/components/ChatToolbar.vue";
+import {
+  LIST_GROUP_AGENT,
+  LIST_GROUP_NONE,
+  LIST_GROUP_PLACE,
+  LIST_GROUP_PROJECT,
+  groupList,
+  type ListGroupMode,
+} from "@/domain/messenger/list-group";
 import { projectScope } from "@/lib/project/project-scope";
 import { createProject, createServerProject } from "@/lib/project/projects";
 import { deleteMembership, deleteRoom, listAllMemberships, listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom, putSession } from "@/storage/db";
@@ -164,7 +170,18 @@ const createPlaceId = ref(LOCAL_PLACE_ID);
 const chatProjectId = ref("");
 const createMenuOpen = ref(false);
 const filterOpen = ref(false);
+const groupMenuOpen = ref(false);
+const listGroup = ref<ListGroupMode>(LIST_GROUP_NONE);
+const searchOpen = ref(false);
+const searchField = ref<HTMLElement | null>(null);
+const searchButton = ref<HTMLElement | null>(null);
 const headerSearchReady = ref(false);
+const headerActionsReady = ref(false);
+/** Место выпуска из меню «+». Пусто — взять место списка. */
+const invitePlaceId = ref<string | null>(null);
+const invitePlacePick = ref(false);
+const invitePickId = ref(LOCAL_PLACE_ID);
+const inviteServerRooms = ref<ServerPeopleRoom[]>([]);
 const filterModelId = ref<string | null>(null);
 const filterPersonId = ref<string | null>(null);
 const filterComposition = ref(COMPOSITION_FILTER_ANY);
@@ -362,7 +379,9 @@ async function reloadShell(): Promise<void> {
 onMounted(() => {
   void nextTick(() => {
     headerSearchReady.value = Boolean(document.getElementById("topbar-tools"));
+    headerActionsReady.value = Boolean(document.getElementById("topbar-actions"));
   });
+  document.addEventListener("pointerdown", onListPointer);
   if (typeof window.matchMedia === "function") {
     narrowQuery = window.matchMedia(NARROW_QUERY);
     syncNarrow();
@@ -372,6 +391,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  document.removeEventListener("pointerdown", onListPointer);
   narrowQuery?.removeEventListener("change", syncNarrow);
   if (searchTimer) clearTimeout(searchTimer);
 });
@@ -474,6 +494,139 @@ const visiblePlaceServerChannels = computed(() =>
 );
 const visiblePlaceSessions = computed(() =>
   placeSessions.value.filter((session) => sessionPassesReplyFilter(session.id)),
+);
+
+type HomeListItem =
+  | { tag: "recent"; row: RecentRow }
+  | { tag: "channel"; room: ServerPeopleRoom }
+  | { tag: "people"; room: ServerPeopleRoom };
+
+function placeKeyOfRecent(row: RecentRow): string {
+  return rowPlaceId(row) ?? LOCAL_PLACE_ID;
+}
+
+function projectKeyOf(projectId: string | null | undefined): string {
+  return projectId || LIST_GROUP_NONE;
+}
+
+function agentKeyOfNames(names: readonly string[]): string {
+  return names.join(", ");
+}
+
+function recentAgentNames(row: RecentRow): string[] {
+  const sessionId = recentSessionId(row) ?? undefined;
+  const session = sessionId ? sessions.value.find((item) => item.id === sessionId) : undefined;
+  const stored = rooms.value.find((item) => item.id === row.id || (sessionId != null && item.sessionId === sessionId));
+  const channel = stored?.kind === "channel" || row.kind === "channel";
+  return engageMemberNames(
+    channel ? stored?.engage ?? [] : stored?.engage,
+    channel ? undefined : session?.agentId,
+    agentName,
+  );
+}
+
+function serverAgentNames(room: ServerPeopleRoom): string[] {
+  const names = engageMemberNames(room.engage, undefined, (memberId) => {
+    return room.models?.find((model) => model.memberId === memberId)?.name ?? agentName(memberId);
+  });
+  if (!room.engage && room.models?.length) return room.models.map((model) => model.name);
+  return names;
+}
+
+function groupTitle(mode: ListGroupMode, key: string): string {
+  if (mode === LIST_GROUP_PLACE) return placeTitleOf(key);
+  if (mode === LIST_GROUP_PROJECT) {
+    if (key === LIST_GROUP_NONE) return t("messenger.projectNone");
+    return projectMarkName(key) || t("messenger.projectNone");
+  }
+  if (mode === LIST_GROUP_AGENT) return key || t("messenger.groupNoAgent");
+  return "";
+}
+
+function homeItemKey(item: HomeListItem, mode: ListGroupMode): string {
+  if (item.tag === "recent") {
+    if (mode === LIST_GROUP_PLACE) return placeKeyOfRecent(item.row);
+    if (mode === LIST_GROUP_PROJECT) return projectKeyOf(recentProjectId(item.row));
+    return agentKeyOfNames(recentAgentNames(item.row));
+  }
+  if (mode === LIST_GROUP_PLACE) return listPlaceId.value ?? path.value.placeId ?? LOCAL_PLACE_ID;
+  if (mode === LIST_GROUP_PROJECT) return projectKeyOf(item.room.projectId);
+  return agentKeyOfNames(serverAgentNames(item.room));
+}
+
+const homeListItems = computed((): HomeListItem[] => {
+  const items: HomeListItem[] = visibleRecent.value.map((row) => ({ tag: "recent", row }));
+  for (const room of visibleServerChannels.value) items.push({ tag: "channel", room });
+  if (filterPlaceId.value && filterPlaceId.value !== LOCAL_PLACE_ID) {
+    for (const room of visibleServerPeopleRooms.value.filter((item) => matchesProjectId(item.projectId, filterProject.value))) {
+      items.push({ tag: "people", room });
+    }
+  }
+  return items;
+});
+
+const homeGroups = computed(() =>
+  groupList(homeListItems.value, listGroup.value, (item) => homeItemKey(item, listGroup.value), (key) =>
+    groupTitle(listGroup.value, key),
+  ),
+);
+
+type PlaceChannelItem = { tag: "local"; room: Room } | { tag: "server"; room: ServerPeopleRoom };
+
+function placeChannelKey(item: PlaceChannelItem, mode: ListGroupMode): string {
+  if (mode === LIST_GROUP_PLACE) return path.value.placeId ?? LOCAL_PLACE_ID;
+  if (mode === LIST_GROUP_PROJECT) {
+    return projectKeyOf(item.tag === "local" ? channelProjectIdOf(item.room) : item.room.projectId);
+  }
+  if (item.tag === "local") {
+    return agentKeyOfNames(
+      engageMemberNames(item.room.engage, undefined, agentName),
+    );
+  }
+  return agentKeyOfNames(serverAgentNames(item.room));
+}
+
+const placeChannelItems = computed((): PlaceChannelItem[] => [
+  ...visiblePlaceChannels.value.map((room) => ({ tag: "local" as const, room })),
+  ...visiblePlaceServerChannels.value.map((room) => ({ tag: "server" as const, room })),
+]);
+
+const placeChannelGroups = computed(() =>
+  groupList(placeChannelItems.value, listGroup.value, (item) => placeChannelKey(item, listGroup.value), (key) =>
+    groupTitle(listGroup.value, key),
+  ),
+);
+
+type PlaceChatItem = { tag: "session"; session: Session } | { tag: "people"; room: ServerPeopleRoom };
+
+function placeChatKey(item: PlaceChatItem, mode: ListGroupMode): string {
+  if (mode === LIST_GROUP_PLACE) return path.value.placeId ?? LOCAL_PLACE_ID;
+  if (item.tag === "session") {
+    if (mode === LIST_GROUP_PROJECT) return projectKeyOf(item.session.projectId);
+    return agentKeyOfNames(
+      engageMemberNames(
+        rooms.value.find((room) => room.sessionId === item.session.id)?.engage,
+        item.session.agentId,
+        agentName,
+      ),
+    );
+  }
+  if (mode === LIST_GROUP_PROJECT) return projectKeyOf(item.room.projectId);
+  return agentKeyOfNames(serverAgentNames(item.room));
+}
+
+const placeChatItems = computed((): PlaceChatItem[] => {
+  const items: PlaceChatItem[] = visiblePlaceSessions.value.map((session) => ({ tag: "session", session }));
+  if (path.value.level === "place" && path.value.placeId !== LOCAL_PLACE_ID) {
+    for (const room of visibleServerPeopleRooms.value) items.push({ tag: "people", room });
+  }
+  return items;
+});
+
+const placeChatGroups = computed(() =>
+  groupList(placeChatItems.value, listGroup.value, (item) => placeChatKey(item, listGroup.value), (key) =>
+    groupTitle(listGroup.value, key),
+  ),
 );
 
 const filterPeople = computed(() => {
@@ -582,6 +735,64 @@ const placePeopleContacts = computed(() => {
   return placePeople.value.filter((person) => person.id !== selfId);
 });
 const canIssue = computed(() => actor.value.status === "owner" || actor.value.status === "admin");
+
+const issuePlaceId = computed(() => {
+  if (invitePlaceId.value) return invitePlaceId.value;
+  if (path.value.level === "place") return path.value.placeId;
+  return filterPlaceId.value;
+});
+
+function actorOfPlace(placeId: string | null) {
+  if (!placeId || placeId === LOCAL_PLACE_ID) return deviceActor({ placeIsLocal: true });
+  const role = servers.value.find((server) => server.id === placeId)?.lastCheck?.role;
+  const same = placeId === (path.value.level === "home" ? filterPlaceId.value : path.value.placeId);
+  return deviceActor({
+    placeIsLocal: false,
+    serverRole: role,
+    peopleStatus: same ? peopleSelf.value?.status : undefined,
+    canAddOwnModel: same ? peopleSelf.value?.canAddOwnModel : undefined,
+  });
+}
+
+const issueActor = computed(() => actorOfPlace(issuePlaceId.value ?? null));
+const issueCanIssue = computed(() => issueActor.value.status === "owner" || issueActor.value.status === "admin");
+
+const issueChannels = computed(() => {
+  const placeId = issuePlaceId.value;
+  if (!placeId) return [];
+  const local = rooms.value.filter((room) => room.kind === "channel" && room.placeId === placeId);
+  const remote =
+    placeId === (path.value.level === "home" ? filterPlaceId.value : path.value.placeId)
+      ? serverChannels.value
+      : inviteServerRooms.value.filter((room) => room.kind === "channel");
+  return [...local, ...remote].map((room) => ({
+    id: room.id,
+    title: room.title,
+    roles: "channelRoles" in room ? room.channelRoles ?? [] : [],
+  }));
+});
+
+const issueChats = computed(() => {
+  const placeId = issuePlaceId.value;
+  if (!placeId) return [];
+  const channelSessions = new Set(
+    rooms.value
+      .filter((room) => room.kind === "channel" && room.placeId === placeId)
+      .map((room) => room.sessionId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  return sessions.value
+    .filter((session) => sessionPlaceId(session) === placeId && !channelSessions.has(session.id))
+    .map((session) => ({ id: session.id, title: session.title || t("messenger.untitled") }));
+});
+
+const issueProjects = computed(() => {
+  const placeId = issuePlaceId.value;
+  if (!placeId) return [];
+  return projects.value
+    .filter((project) => placeIdOfProject(project) === placeId)
+    .map((project) => ({ id: project.id, title: project.name }));
+});
 const canCreatePeopleRoom = computed(
   () => Boolean(listPlaceId.value && listPlaceId.value !== LOCAL_PLACE_ID) && canManageChannel(),
 );
@@ -598,12 +809,6 @@ const placeSessions = computed(() => {
 });
 
 const listPlaceId = computed(() => filterPlaceId.value ?? path.value.placeId);
-
-const placeProjects = computed(() => {
-  const placeId = listPlaceId.value;
-  if (!placeId) return [];
-  return projects.value.filter((project) => placeIdOfProject(project) === placeId);
-});
 
 const createProjects = computed(() =>
   projects.value.filter((project) => placeIdOfProject(project) === createPlaceId.value),
@@ -735,6 +940,75 @@ function goBack(): void {
   void reloadShell().then(() => loadPeopleRooms());
 }
 
+function onListPointer(event: PointerEvent): void {
+  const target = event.target;
+  if (!(target instanceof Node)) return;
+  if (searchOpen.value && !searchField.value?.contains(target) && !searchButton.value?.contains(target)) {
+    searchOpen.value = false;
+  }
+}
+
+async function toggleSearch(): Promise<void> {
+  searchOpen.value = !searchOpen.value;
+  createMenuOpen.value = false;
+  filterOpen.value = false;
+  groupMenuOpen.value = false;
+  if (!searchOpen.value) return;
+  await nextTick();
+  searchField.value?.querySelector("input")?.focus();
+}
+
+function openNewInvite(): void {
+  createMenuOpen.value = false;
+  inviteOpen.value = false;
+  const known = filterPlaceId.value ?? path.value.placeId;
+  if (known) {
+    invitePlaceId.value = known;
+    invitePlacePick.value = false;
+    issueOpen.value = issueCanIssue.value;
+    void loadInviteRooms(known);
+    return;
+  }
+  invitePlaceId.value = null;
+  invitePickId.value = LOCAL_PLACE_ID;
+  invitePlacePick.value = true;
+  issueOpen.value = false;
+}
+
+function confirmInvitePlace(): void {
+  const placeId = invitePickId.value || LOCAL_PLACE_ID;
+  invitePlaceId.value = placeId;
+  invitePlacePick.value = false;
+  void loadInviteRooms(placeId).then(() => {
+    issueOpen.value = actorOfPlace(placeId).status === "owner" || actorOfPlace(placeId).status === "admin";
+  });
+}
+
+async function loadInviteRooms(placeId: string): Promise<void> {
+  if (placeId === LOCAL_PLACE_ID) {
+    inviteServerRooms.value = [];
+    return;
+  }
+  const server = servers.value.find((item) => item.id === placeId);
+  if (!server) {
+    inviteServerRooms.value = [];
+    return;
+  }
+  try {
+    const client = await clientFor(server);
+    inviteServerRooms.value = await client.listPeopleRooms();
+  } catch {
+    inviteServerRooms.value = [];
+  }
+}
+
+function closeIssue(): void {
+  issueOpen.value = false;
+  invitePlaceId.value = null;
+  invitePlacePick.value = false;
+  inviteServerRooms.value = [];
+}
+
 function setFilterPlace(value: string): void {
   filterPlaceId.value = value || null;
   if (
@@ -745,7 +1019,7 @@ function setFilterPlace(value: string): void {
     filterProject.value = PROJECT_FILTER_ALL;
   }
   inviteOpen.value = false;
-  issueOpen.value = false;
+  closeIssue();
   void loadPeopleRooms();
 }
 
@@ -759,7 +1033,7 @@ function resetListFilters(): void {
   filterUnread.value = false;
   filterOpen.value = false;
   inviteOpen.value = false;
-  issueOpen.value = false;
+  closeIssue();
 }
 
 function selectedCreateProject(): string | null {
@@ -1394,6 +1668,13 @@ function recentRowDetail(row: RecentRow): string {
   return localRowDetail(placeId, row.id);
 }
 
+function sessionMessageCount(sessionId: string | null | undefined): number | undefined {
+  if (!sessionId) return undefined;
+  const session = sessions.value.find((item) => item.id === sessionId);
+  if (!session) return undefined;
+  return session.messageCount ?? 0;
+}
+
 function projectOfMark(projectId: string | null | undefined): Project | undefined {
   if (!projectId) return undefined;
   return projects.value.find((item) => item.id === projectId || item.remoteId === projectId);
@@ -1462,6 +1743,7 @@ function toggleReplyFilter(kind: ReplyMark): void {
   else filterUnread.value = !filterUnread.value;
   createMenuOpen.value = false;
   filterOpen.value = false;
+  groupMenuOpen.value = false;
 }
 
 function recentProjectId(row: RecentRow): string | null {
@@ -2136,30 +2418,147 @@ async function onInviteAccepted(): Promise<void> {
     :data-level="path.level"
     :data-room="path.roomKind ?? ''"
   >
-    <Teleport to="#topbar-tools" :disabled="!headerSearchReady" defer>
-      <div v-if="path.level !== 'room'" class="list-tools">
-      <div class="list-search">
-        <div class="list-search__create">
+    <Teleport to="#topbar-actions" :disabled="!headerActionsReady" defer>
+      <div v-if="path.level !== 'room'" class="list-tools list-tools--lead">
+        <div class="list-search">
+          <div class="list-search__create">
+            <button
+              type="button"
+              class="list-search__icon"
+              data-list="create"
+              :aria-label="t('messenger.create')"
+              :aria-expanded="createMenuOpen"
+              v-tip="createMenuOpen ? '' : t('messenger.create')"
+              @click="createMenuOpen = !createMenuOpen; filterOpen = false; groupMenuOpen = false"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+            <div v-if="createMenuOpen" class="list-search__menu" role="menu">
+              <button type="button" role="menuitem" :disabled="agents.length === 0" @click="openChatForm()">{{ t("messenger.newChat") }}</button>
+              <button v-if="canCreateChannel" type="button" role="menuitem" @click="openChannelCreate()">{{ t("messenger.newChannel") }}</button>
+              <button type="button" role="menuitem" @click="openProjectCreate()">{{ t("messenger.newProject") }}</button>
+              <button type="button" role="menuitem" data-list="invite" @click="openNewInvite">{{ t("messenger.newInvite") }}</button>
+            </div>
+          </div>
+          <button
+            ref="searchButton"
+            type="button"
+            class="list-search__icon"
+            data-list="search"
+            :class="{ 'is-on': searchOpen || query.trim() !== '' }"
+            :aria-label="t('messenger.search')"
+            :aria-expanded="searchOpen"
+            :aria-pressed="searchOpen"
+            v-tip="t('messenger.search')"
+            @click="toggleSearch"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="M16 16l5 5" />
+            </svg>
+          </button>
           <button
             type="button"
             class="list-search__icon"
-            data-list="create"
-            :aria-label="t('messenger.create')"
-            :aria-expanded="createMenuOpen"
-            v-tip="createMenuOpen ? '' : t('messenger.create')"
-            @click="createMenuOpen = !createMenuOpen; filterOpen = false"
+            data-list="filter"
+            :class="{ 'is-on': listFilterOn }"
+            :aria-label="t('messenger.filter')"
+            :aria-pressed="filterOpen"
+            v-tip="t('messenger.filter')"
+            @click="filterOpen = !filterOpen; createMenuOpen = false; groupMenuOpen = false"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
+              <path d="M4 6h16M7 12h10M10 18h4" />
             </svg>
           </button>
-          <div v-if="createMenuOpen" class="list-search__menu" role="menu">
-            <button type="button" role="menuitem" :disabled="agents.length === 0" @click="openChatForm()">{{ t("messenger.newChat") }}</button>
-            <button v-if="canCreateChannel" type="button" role="menuitem" @click="openChannelCreate()">{{ t("messenger.newChannel") }}</button>
-            <button type="button" role="menuitem" @click="openProjectCreate()">{{ t("messenger.newProject") }}</button>
+          <div class="list-search__create">
+            <button
+              type="button"
+              class="list-search__icon"
+              data-list="group"
+              :class="{ 'is-on': listGroup !== LIST_GROUP_NONE }"
+              :aria-label="t('messenger.group')"
+              :aria-expanded="groupMenuOpen"
+              :aria-pressed="listGroup !== LIST_GROUP_NONE"
+              v-tip="groupMenuOpen ? '' : t('messenger.group')"
+              @click="groupMenuOpen = !groupMenuOpen; createMenuOpen = false; filterOpen = false"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h10M4 17h13" />
+              </svg>
+            </button>
+            <div v-if="groupMenuOpen" class="list-search__menu" role="menu">
+              <button type="button" role="menuitem" data-group="none" @click="listGroup = LIST_GROUP_NONE; groupMenuOpen = false">{{ t("messenger.groupNone") }}</button>
+              <button type="button" role="menuitem" data-group="place" @click="listGroup = LIST_GROUP_PLACE; groupMenuOpen = false">{{ t("messenger.groupPlace") }}</button>
+              <button type="button" role="menuitem" data-group="project" @click="listGroup = LIST_GROUP_PROJECT; groupMenuOpen = false">{{ t("messenger.groupProject") }}</button>
+              <button type="button" role="menuitem" data-group="agent" @click="listGroup = LIST_GROUP_AGENT; groupMenuOpen = false">{{ t("messenger.groupAgent") }}</button>
+            </div>
           </div>
+          <button
+            type="button"
+            class="list-search__icon"
+            data-list="unanswered"
+            :class="{ 'is-on': filterUnanswered }"
+            :aria-label="t('messenger.filterUnanswered')"
+            :aria-pressed="filterUnanswered"
+            v-tip="t('messenger.filterUnanswered')"
+            @click="toggleReplyFilter('unanswered')"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
+              <path d="M9 11h6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="list-search__icon"
+            data-list="unread"
+            :class="{ 'is-on': filterUnread }"
+            :aria-label="t('messenger.filterUnread')"
+            :aria-pressed="filterUnread"
+            v-tip="t('messenger.filterUnread')"
+            @click="toggleReplyFilter('unread')"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
+              <circle cx="12" cy="11" r="1.15" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button
+            v-if="listFilterOn"
+            type="button"
+            class="list-search__icon"
+            data-list="reset"
+            :aria-label="t('messenger.filterReset')"
+            v-tip="t('messenger.filterReset')"
+            @click="resetListFilters"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="list-search__icon"
+            data-list="select"
+            :class="{ 'is-on': selecting }"
+            :aria-label="selecting ? t('messenger.selectDone') : t('messenger.select')"
+            :aria-pressed="selecting"
+            v-tip="selecting ? t('messenger.selectDone') : t('messenger.select')"
+            @click="selecting ? stopSelect() : startSelect()"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12l4 4 10-10" />
+            </svg>
+          </button>
         </div>
-        <label class="list-search__field">
+      </div>
+    </Teleport>
+    <Teleport to="#topbar-tools" :disabled="!headerSearchReady" defer>
+      <div v-if="path.level !== 'room' && (searchOpen || (selecting && selectedKeys.length > 0) || deleteError)" class="list-tools">
+        <label v-if="searchOpen" ref="searchField" class="list-search__field">
           <span class="messenger__sr">{{ t("messenger.search") }}</span>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5" />
@@ -2167,168 +2566,75 @@ async function onInviteAccepted(): Promise<void> {
           </svg>
           <input v-model="query" type="search" :aria-label="t('messenger.searchHint')" />
         </label>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-list="filter"
-          :class="{ 'is-on': listFilterOn }"
-          :aria-label="t('messenger.filter')"
-          :aria-pressed="filterOpen"
-          v-tip="t('messenger.filter')"
-          @click="filterOpen = !filterOpen; createMenuOpen = false"
+        <div
+          v-if="selecting && selectedKeys.length > 0"
+          class="list-select"
+          role="toolbar"
+          :aria-label="t('messenger.rowMenu')"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <path d="M4 6h16M7 12h10M10 18h4" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-list="unanswered"
-          :class="{ 'is-on': filterUnanswered }"
-          :aria-label="t('messenger.filterUnanswered')"
-          :aria-pressed="filterUnanswered"
-          v-tip="t('messenger.filterUnanswered')"
-          @click="toggleReplyFilter('unanswered')"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
-            <path d="M9 11h6" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-list="unread"
-          :class="{ 'is-on': filterUnread }"
-          :aria-label="t('messenger.filterUnread')"
-          :aria-pressed="filterUnread"
-          v-tip="t('messenger.filterUnread')"
-          @click="toggleReplyFilter('unread')"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
-            <circle cx="12" cy="11" r="1.15" fill="currentColor" stroke="none" />
-          </svg>
-        </button>
-        <button
-          v-if="listFilterOn"
-          type="button"
-          class="list-search__icon"
-          data-list="reset"
-          :aria-label="t('messenger.filterReset')"
-          v-tip="t('messenger.filterReset')"
-          @click="resetListFilters"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-list="select"
-          :class="{ 'is-on': selecting }"
-          :aria-label="selecting ? t('messenger.selectDone') : t('messenger.select')"
-          :aria-pressed="selecting"
-          v-tip="selecting ? t('messenger.selectDone') : t('messenger.select')"
-          @click="selecting ? stopSelect() : startSelect()"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12l4 4 10-10" />
-          </svg>
-        </button>
-      </div>
-      <div
-        v-if="selecting && selectedKeys.length > 0"
-        class="list-select"
-        role="toolbar"
-        :aria-label="t('messenger.rowMenu')"
-      >
-        <span class="list-select__count">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</span>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-select="pin"
-          :disabled="selectedPinnable.length === 0"
-          :aria-label="selectedAllPinned ? t('messenger.unpin') : t('messenger.pin')"
-          v-tip="selectedAllPinned ? t('messenger.unpin') : t('messenger.pin')"
-          @click="pinSelected"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 17v5" />
-            <path d="M8 3h8l-1 7 3 3H6l3-3z" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-select="move"
-          :aria-label="t('messenger.move')"
-          v-tip="t('messenger.move')"
-          @click="askRelocateSelected('move')"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14" />
-            <path d="m13 6 6 6-6 6" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="list-search__icon"
-          data-select="copy"
-          :aria-label="t('messenger.copy')"
-          v-tip="t('messenger.copy')"
-          @click="askRelocateSelected('copy')"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="8" y="8" width="11" height="11" rx="2" />
-            <path d="M5 16V6a2 2 0 0 1 2-2h10" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="list-search__icon list-select__delete"
-          data-select="delete"
-          :aria-label="t('messenger.delete')"
-          v-tip="t('messenger.delete')"
-          @click="askDeleteSelected"
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 7h14" />
-            <path d="M10 7V5h4v2" />
-            <path d="M8 7v12h8V7" />
-          </svg>
-        </button>
-      </div>
-      <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
+          <span class="list-select__count">{{ t("messenger.selectedCount", { count: selectedKeys.length }) }}</span>
+          <button
+            type="button"
+            class="list-search__icon"
+            data-select="pin"
+            :disabled="selectedPinnable.length === 0"
+            :aria-label="selectedAllPinned ? t('messenger.unpin') : t('messenger.pin')"
+            v-tip="selectedAllPinned ? t('messenger.unpin') : t('messenger.pin')"
+            @click="pinSelected"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 17v5" />
+              <path d="M8 3h8l-1 7 3 3H6l3-3z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="list-search__icon"
+            data-select="move"
+            :aria-label="t('messenger.move')"
+            v-tip="t('messenger.move')"
+            @click="askRelocateSelected('move')"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="m13 6 6 6-6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="list-search__icon"
+            data-select="copy"
+            :aria-label="t('messenger.copy')"
+            v-tip="t('messenger.copy')"
+            @click="askRelocateSelected('copy')"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="8" y="8" width="11" height="11" rx="2" />
+              <path d="M5 16V6a2 2 0 0 1 2-2h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="list-search__icon list-select__delete"
+            data-select="delete"
+            :aria-label="t('messenger.delete')"
+            v-tip="t('messenger.delete')"
+            @click="askDeleteSelected"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 7h14" />
+              <path d="M10 7V5h4v2" />
+              <path d="M8 7v12h8V7" />
+            </svg>
+          </button>
+        </div>
+        <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
       </div>
     </Teleport>
     <InvitesBoard
       v-if="invitesBoardOpen"
       :actor="{ ...actor, memberId: peopleSelf?.id || LOCAL_PERSON_ID }"
       @close="closeInvitesBoard"
-    />
-    <ChatToolbar
-      v-if="!showChat"
-      :title="null"
-      :guest-view="false"
-      :can-toggle-guest-mode="false"
-      :guest-mode-busy="false"
-      :token-mode="false"
-      :view-values="false"
-      :md-menu-open="false"
-      :md-saved="false"
-      :md-with-thoughts="false"
-      :speech-available="speechAvailable"
-      :speaking-chat="false"
-      :auto-speak="autoSpeak"
-      :speech-rate="speechRate"
-      :can-speak="false"
-      :can-summary="false"
-      :show-labels="!narrow"
-      @toggle-auto-speak="setAutoSpeak"
-      @rate-change="setSpeechRate"
     />
     <header v-if="path.level !== 'home' || filterPlaceId" class="messenger__crumbs">
       <button
@@ -2554,15 +2860,27 @@ async function onInviteAccepted(): Promise<void> {
               @close="inviteOpen = false"
               @accepted="onInviteAccepted"
             />
+            <form v-if="invitePlacePick" class="messenger__form" @submit.prevent="confirmInvitePlace">
+              <label>
+                <span>{{ t("messenger.places") }}</span>
+                <select v-model="invitePickId" data-invite="place">
+                  <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+                </select>
+              </label>
+              <div class="messenger__toolbar">
+                <button type="submit" class="messenger__action">{{ t("messenger.newInvite") }}</button>
+                <button type="button" class="messenger__action" @click="closeIssue">{{ t("messenger.cancel") }}</button>
+              </div>
+            </form>
             <InviteIssue
-              v-if="filterPlaceId && issueOpen"
-              :actor="{ ...actor, memberId: peopleSelf?.id || undefined }"
-              :place-id="filterPlaceId"
-              :channels="placeChannels.map((room) => ({ id: room.id, title: room.title, roles: room.channelRoles ?? [] }))"
-              :chats="placeSessions.map((session) => ({ id: session.id, title: session.title || t('messenger.untitled') }))"
-              :projects="placeProjects.map((project) => ({ id: project.id, title: project.name }))"
+              v-if="issueOpen && issuePlaceId && issueCanIssue"
+              :actor="{ ...issueActor, memberId: peopleSelf?.id || undefined }"
+              :place-id="issuePlaceId"
+              :channels="issueChannels"
+              :chats="issueChats"
+              :projects="issueProjects"
               :agents="agents"
-              @close="issueOpen = false"
+              @close="closeIssue"
             />
             <form v-if="projectForm" class="messenger__form" @submit.prevent="createPlaceProject">
               <label>
@@ -2645,6 +2963,7 @@ async function onInviteAccepted(): Promise<void> {
                 :kind="row.kind === 'channel' ? 'channel' : 'chat'"
                 :title="row.title || t('messenger.untitled')"
                 :preview="recentRowDetail(row)"
+                :message-count="sessionMessageCount(recentSessionId(row))"
                 :time="rowTime(row.updatedAt)"
                 :pinned="row.pinned"
                 :project-color="projectMarkColor(recentProjectId(row))"
@@ -2664,6 +2983,64 @@ async function onInviteAccepted(): Promise<void> {
               />
             </template>
 
+            <template v-if="listGroup !== LIST_GROUP_NONE">
+              <p v-if="homeListItems.length === 0" class="messenger__empty">{{ t("messenger.emptyRecent") }}</p>
+              <template v-for="group in homeGroups" :key="group.key">
+                <p class="messenger__label">{{ group.title }}</p>
+                <template v-for="item in group.items" :key="item.tag === 'recent' ? `recent:${item.row.kind}:${item.row.id}` : `${item.tag}:${item.room.id}`">
+                  <MessengerRow
+                    v-if="item.tag === 'recent'"
+                    nested
+                    :kind="item.row.kind === 'channel' ? 'channel' : 'chat'"
+                    :title="item.row.title || t('messenger.untitled')"
+                    :preview="recentRowDetail(item.row)"
+                    :message-count="sessionMessageCount(recentSessionId(item.row))"
+                    :time="rowTime(item.row.updatedAt)"
+                    :pinned="item.row.pinned"
+                    :project-color="projectMarkColor(recentProjectId(item.row))"
+                    :project-name="projectMarkName(recentProjectId(item.row))"
+                    :busy="sessionIsBusy(recentSessionId(item.row))"
+                    :status="replyStatus(recentSessionId(item.row))"
+                    :reply="replyKind(recentSessionId(item.row))"
+                    :selecting="selecting"
+                    :selected="selectedKeys.includes(rowKey(item.row.kind, item.row.id))"
+                    :can-delete="true"
+                    @open="chooseRow(item.row)"
+                    @toggle="toggleSelected(rowKey(item.row.kind, item.row.id))"
+                    @favorite="item.row.kind === 'session' ? toggleFavoriteSession(item.row.id, item.row.pinned) : toggleFavoriteRoom(rooms.find((room) => room.id === item.row.id)!)"
+                    @move="askRelocateRow('move', item.row)"
+                    @copy="askRelocateRow('copy', item.row)"
+                    @remove="askDelete([rowKey(item.row.kind, item.row.id)], item.row.title || t('messenger.untitled'), item.row.kind === 'channel')"
+                  />
+                  <MessengerRow
+                    v-else
+                    nested
+                    :kind="item.tag === 'channel' ? 'channel' : 'chat'"
+                    :title="item.room.title"
+                    :preview="serverRowDetail(item.room)"
+                    :message-count="sessionMessageCount(peopleRoomSessionId(item.room.id))"
+                    :time="rowTime(item.room.updatedAt || Date.now())"
+                    :pinned="false"
+                    :project-color="projectMarkColor(item.room.projectId)"
+                    :project-name="projectMarkName(item.room.projectId)"
+                    :busy="sessionIsBusy(peopleRoomSessionId(item.room.id))"
+                    :status="replyStatus(peopleRoomSessionId(item.room.id))"
+                    :reply="replyKind(peopleRoomSessionId(item.room.id))"
+                    :selecting="selecting"
+                    :selected="selectedKeys.includes(rowKey('server', item.room.id))"
+                    :can-delete="canManageChannel()"
+                    :can-favorite="false"
+                    @open="openPeopleRoom(item.room)"
+                    @toggle="toggleSelected(rowKey('server', item.room.id))"
+                    @move="askRelocateServer('move', item.room)"
+                    @copy="askRelocateServer('copy', item.room)"
+                    @remove="askDelete([rowKey('server', item.room.id)], item.room.title, item.tag === 'channel')"
+                  />
+                </template>
+              </template>
+            </template>
+
+            <template v-if="listGroup === LIST_GROUP_NONE">
             <p class="messenger__label">{{ t("messenger.recentChats") }}</p>
             <p v-if="visibleFavorites.length === 0 && visibleRecent.length === 0 && visibleServerChannels.length === 0" class="messenger__empty">
               {{ t("messenger.emptyRecent") }}
@@ -2675,6 +3052,7 @@ async function onInviteAccepted(): Promise<void> {
               :kind="row.kind === 'channel' ? 'channel' : 'chat'"
               :title="row.title || t('messenger.untitled')"
               :preview="recentRowDetail(row)"
+              :message-count="sessionMessageCount(recentSessionId(row))"
               :time="rowTime(row.updatedAt)"
               :pinned="row.pinned"
               :project-color="projectMarkColor(recentProjectId(row))"
@@ -2699,6 +3077,7 @@ async function onInviteAccepted(): Promise<void> {
               kind="channel"
               :title="room.title"
               :preview="serverRowDetail(room)"
+              :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
               :project-color="projectMarkColor(room.projectId)"
@@ -2716,6 +3095,7 @@ async function onInviteAccepted(): Promise<void> {
               @copy="askRelocateServer('copy', room)"
               @remove="askDelete([rowKey('server', room.id)], room.title, true)"
             />
+            </template>
             <template v-if="filterPlaceId && filterPlaceId !== LOCAL_PLACE_ID">
               <p class="messenger__label">{{ t("messenger.people") }}</p>
               <button
@@ -2727,6 +3107,7 @@ async function onInviteAccepted(): Promise<void> {
               >
                 <span>{{ person.name }}</span>
               </button>
+              <template v-if="listGroup === LIST_GROUP_NONE">
               <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
               <MessengerRow
                 v-for="room in visibleServerPeopleRooms.filter((item) => matchesProjectId(item.projectId, filterProject))"
@@ -2735,6 +3116,7 @@ async function onInviteAccepted(): Promise<void> {
                 kind="chat"
                 :title="room.title"
                 :preview="serverRowDetail(room)"
+                :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
                 :time="rowTime(room.updatedAt || Date.now())"
                 :pinned="false"
                 :project-color="projectMarkColor(room.projectId)"
@@ -2752,6 +3134,7 @@ async function onInviteAccepted(): Promise<void> {
                 @copy="askRelocateServer('copy', room)"
                 @remove="askDelete([rowKey('server', room.id)], room.title, false)"
               />
+              </template>
               <button
                 v-if="canCreatePeopleRoom"
                 type="button"
@@ -2804,7 +3187,7 @@ async function onInviteAccepted(): Promise<void> {
                 v-if="canIssue && !issueOpen"
                 type="button"
                 class="messenger__action"
-                @click="issueOpen = true; inviteOpen = false"
+                @click="issueOpen = true; inviteOpen = false; invitePlaceId = path.placeId || null"
               >
                 {{ t("messenger.issueInvite") }}
               </button>
@@ -2818,14 +3201,14 @@ async function onInviteAccepted(): Promise<void> {
               @accepted="onInviteAccepted"
             />
             <InviteIssue
-              v-if="issueOpen"
-              :actor="{ ...actor, memberId: peopleSelf?.id || undefined }"
-              :place-id="path.placeId || ''"
-              :channels="[...placeChannels, ...serverChannels].map((room) => ({ id: room.id, title: room.title, roles: 'channelRoles' in room ? room.channelRoles ?? [] : [] }))"
-              :chats="placeSessions.map((session) => ({ id: session.id, title: session.title || t('messenger.untitled') }))"
-              :projects="placeProjects.map((project) => ({ id: project.id, title: project.name }))"
+              v-if="issueOpen && issuePlaceId && issueCanIssue"
+              :actor="{ ...issueActor, memberId: peopleSelf?.id || undefined }"
+              :place-id="issuePlaceId"
+              :channels="issueChannels"
+              :chats="issueChats"
+              :projects="issueProjects"
               :agents="agents"
-              @close="issueOpen = false"
+              @close="closeIssue"
             />
           </template>
 
@@ -2844,6 +3227,62 @@ async function onInviteAccepted(): Promise<void> {
 
           <p class="messenger__label">{{ t("messenger.channels") }}</p>
           <p v-if="visiblePlaceChannels.length === 0 && visiblePlaceServerChannels.length === 0" class="messenger__empty">{{ t("messenger.emptyChannels") }}</p>
+          <template v-if="listGroup !== LIST_GROUP_NONE">
+            <template v-for="group in placeChannelGroups" :key="`channel:${group.key}`">
+              <p class="messenger__label">{{ group.title }}</p>
+              <template v-for="item in group.items" :key="item.room.id">
+                <MessengerRow
+                  v-if="item.tag === 'local'"
+                  nested
+                  kind="channel"
+                  :title="item.room.title"
+                  :preview="localRowDetail(item.room.placeId, item.room.sessionId, item.room)"
+                  :message-count="sessionMessageCount(item.room.sessionId)"
+                  :time="rowTime(item.room.updatedAt)"
+                  :pinned="item.room.pinned === true"
+                  :project-color="projectMarkColor(channelProjectIdOf(item.room))"
+                  :project-name="projectMarkName(channelProjectIdOf(item.room))"
+                  :busy="sessionIsBusy(item.room.sessionId)"
+                  :status="replyStatus(item.room.sessionId)"
+                  :reply="replyKind(item.room.sessionId)"
+                  :selecting="selecting"
+                  :selected="selectedKeys.includes(rowKey('channel', item.room.id))"
+                  :can-delete="true"
+                  @open="openChannel(item.room)"
+                  @toggle="toggleSelected(rowKey('channel', item.room.id))"
+                  @favorite="toggleFavoriteRoom(item.room)"
+                  @move="askRelocateChannel('move', item.room)"
+                  @copy="askRelocateChannel('copy', item.room)"
+                  @remove="askDelete([rowKey('channel', item.room.id)], item.room.title, true)"
+                />
+                <MessengerRow
+                  v-else
+                  nested
+                  kind="channel"
+                  :title="item.room.title"
+                  :preview="serverRowDetail(item.room)"
+                  :message-count="sessionMessageCount(peopleRoomSessionId(item.room.id))"
+                  :time="rowTime(item.room.updatedAt || Date.now())"
+                  :pinned="false"
+                  :project-color="projectMarkColor(item.room.projectId)"
+                  :project-name="projectMarkName(item.room.projectId)"
+                  :busy="sessionIsBusy(peopleRoomSessionId(item.room.id))"
+                  :status="replyStatus(peopleRoomSessionId(item.room.id))"
+                  :reply="replyKind(peopleRoomSessionId(item.room.id))"
+                  :selecting="selecting"
+                  :selected="selectedKeys.includes(rowKey('server', item.room.id))"
+                  :can-delete="canManageChannel()"
+                  :can-favorite="false"
+                  @open="openPeopleRoom(item.room)"
+                  @toggle="toggleSelected(rowKey('server', item.room.id))"
+                  @move="askRelocateServer('move', item.room)"
+                  @copy="askRelocateServer('copy', item.room)"
+                  @remove="askDelete([rowKey('server', item.room.id)], item.room.title, true)"
+                />
+              </template>
+            </template>
+          </template>
+          <template v-else>
           <MessengerRow
             v-for="room in visiblePlaceChannels"
             :key="room.id"
@@ -2851,6 +3290,7 @@ async function onInviteAccepted(): Promise<void> {
             kind="channel"
             :title="room.title"
             :preview="localRowDetail(room.placeId, room.sessionId, room)"
+            :message-count="sessionMessageCount(room.sessionId)"
             :time="rowTime(room.updatedAt)"
             :pinned="room.pinned === true"
             :project-color="projectMarkColor(channelProjectIdOf(room))"
@@ -2875,6 +3315,7 @@ async function onInviteAccepted(): Promise<void> {
             kind="channel"
             :title="room.title"
             :preview="serverRowDetail(room)"
+            :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
             :time="rowTime(room.updatedAt || Date.now())"
             :pinned="false"
             :project-color="projectMarkColor(room.projectId)"
@@ -2892,8 +3333,9 @@ async function onInviteAccepted(): Promise<void> {
             @copy="askRelocateServer('copy', room)"
             @remove="askDelete([rowKey('server', room.id)], room.title, true)"
           />
+          </template>
 
-          <template v-if="path.level === 'place' && path.placeId !== LOCAL_PLACE_ID">
+          <template v-if="path.level === 'place' && path.placeId !== LOCAL_PLACE_ID && listGroup === LIST_GROUP_NONE">
             <p class="messenger__label">{{ t("messenger.peopleRooms") }}</p>
             <MessengerRow
               v-for="room in visibleServerPeopleRooms"
@@ -2902,6 +3344,7 @@ async function onInviteAccepted(): Promise<void> {
               kind="chat"
               :title="room.title"
               :preview="serverRowDetail(room)"
+              :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
               :project-color="projectMarkColor(room.projectId)"
@@ -2987,7 +3430,63 @@ async function onInviteAccepted(): Promise<void> {
           </form>
 
           <p class="messenger__label">{{ t("messenger.chats") }}</p>
-          <p v-if="visiblePlaceSessions.length === 0" class="messenger__empty">{{ t("messenger.emptyChats") }}</p>
+          <p v-if="listGroup === LIST_GROUP_NONE ? visiblePlaceSessions.length === 0 : placeChatItems.length === 0" class="messenger__empty">{{ t("messenger.emptyChats") }}</p>
+          <template v-if="listGroup !== LIST_GROUP_NONE">
+            <template v-for="group in placeChatGroups" :key="`chat:${group.key}`">
+              <p class="messenger__label">{{ group.title }}</p>
+              <template v-for="item in group.items" :key="item.tag === 'session' ? item.session.id : item.room.id">
+                <MessengerRow
+                  v-if="item.tag === 'session'"
+                  nested
+                  kind="chat"
+                  :title="item.session.title || t('messenger.untitled')"
+                  :preview="localRowDetail(sessionPlaceId(item.session) ?? LOCAL_PLACE_ID, item.session.id)"
+                  :message-count="sessionMessageCount(item.session.id)"
+                  :time="rowTime(item.session.updatedAt)"
+                  :pinned="item.session.pinned === true"
+                  :project-color="projectMarkColor(item.session.projectId)"
+                  :project-name="projectMarkName(item.session.projectId)"
+                  :busy="sessionIsBusy(item.session.id)"
+                  :status="replyStatus(item.session.id)"
+                  :reply="replyKind(item.session.id)"
+                  :selecting="selecting"
+                  :selected="selectedKeys.includes(rowKey('session', item.session.id))"
+                  :can-delete="true"
+                  @open="chooseSession(item.session)"
+                  @toggle="toggleSelected(rowKey('session', item.session.id))"
+                  @favorite="toggleFavoriteSession(item.session.id, item.session.pinned === true)"
+                  @move="askRelocateSession('move', item.session)"
+                  @copy="askRelocateSession('copy', item.session)"
+                  @remove="askDelete([rowKey('session', item.session.id)], item.session.title || t('messenger.untitled'), false)"
+                />
+                <MessengerRow
+                  v-else
+                  nested
+                  kind="chat"
+                  :title="item.room.title"
+                  :preview="serverRowDetail(item.room)"
+                  :message-count="sessionMessageCount(peopleRoomSessionId(item.room.id))"
+                  :time="rowTime(item.room.updatedAt || Date.now())"
+                  :pinned="false"
+                  :project-color="projectMarkColor(item.room.projectId)"
+                  :project-name="projectMarkName(item.room.projectId)"
+                  :busy="sessionIsBusy(peopleRoomSessionId(item.room.id))"
+                  :status="replyStatus(peopleRoomSessionId(item.room.id))"
+                  :reply="replyKind(peopleRoomSessionId(item.room.id))"
+                  :selecting="selecting"
+                  :selected="selectedKeys.includes(rowKey('server', item.room.id))"
+                  :can-delete="canManageChannel()"
+                  :can-favorite="false"
+                  @open="openPeopleRoom(item.room)"
+                  @toggle="toggleSelected(rowKey('server', item.room.id))"
+                  @move="askRelocateServer('move', item.room)"
+                  @copy="askRelocateServer('copy', item.room)"
+                  @remove="askDelete([rowKey('server', item.room.id)], item.room.title, false)"
+                />
+              </template>
+            </template>
+          </template>
+          <template v-else>
           <MessengerRow
             v-for="session in visiblePlaceSessions"
             :key="session.id"
@@ -2995,6 +3494,7 @@ async function onInviteAccepted(): Promise<void> {
             kind="chat"
             :title="session.title || t('messenger.untitled')"
             :preview="localRowDetail(sessionPlaceId(session) ?? LOCAL_PLACE_ID, session.id)"
+            :message-count="sessionMessageCount(session.id)"
             :time="rowTime(session.updatedAt)"
             :pinned="session.pinned === true"
             :project-color="projectMarkColor(session.projectId)"
@@ -3012,6 +3512,7 @@ async function onInviteAccepted(): Promise<void> {
             @copy="askRelocateSession('copy', session)"
             @remove="askDelete([rowKey('session', session.id)], session.title || t('messenger.untitled'), false)"
           />
+          </template>
 
           <p class="messenger__label">{{ t("messenger.contacts") }}</p>
           <p v-if="agents.length === 0" class="messenger__empty">{{ t("messenger.emptyContacts") }}</p>
@@ -3502,6 +4003,15 @@ async function onInviteAccepted(): Promise<void> {
   gap: 4px;
   width: 100%;
   min-width: 0;
+}
+.list-tools--lead,
+.list-tools--lead .list-search {
+  width: auto;
+}
+.list-tools--lead .list-search {
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .list-search {
   display: flex;

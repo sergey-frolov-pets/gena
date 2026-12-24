@@ -36,6 +36,13 @@ afterEach(() => {
 });
 
 describe("MessengerRow", () => {
+  it("число сообщений стоит в конце второй строки", () => {
+    const wrapper = mount(MessengerRow, { props: { ...rowProps, messageCount: 12 } });
+    expect(wrapper.get(".messenger-row__detail").text()).toBe("Это устройство");
+    expect(wrapper.get(".messenger-row__count").text()).toBe("12");
+    wrapper.unmount();
+  });
+
   it("меню у нижнего края списка открывается вверх", async () => {
     const host = document.createElement("div");
     host.style.overflow = "auto";
