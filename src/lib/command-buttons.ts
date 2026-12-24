@@ -359,6 +359,10 @@ function matchLine(
         };
       }
     }
+    // Любая другая /команда — тоже кнопка: лейбл и отправка = сама команда.
+    if (/^\/[\wа-яё-]+(\s+\S+)*$/.test(trimmed)) {
+      return { raw: trimmed, label: trimmed, send: trimmed };
+    }
     return null;
   }
   for (const rule of rules) {
