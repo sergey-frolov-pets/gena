@@ -12,7 +12,7 @@ import { computed } from "vue";
 import AttachmentsBlock from "@/ui/components/AttachmentsBlock.vue";
 import { useLocale } from "@/i18n";
 import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
-import { parseCommandButtons, linkifyCommands } from "@/lib/command-buttons";
+import { linkifyCommands } from "@/lib/command-buttons";
 import type { Message, MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(
@@ -81,16 +81,8 @@ const emit = defineEmits<{
 const { t } = useLocale();
 
 const labels = computed(() => markdownLabels(t));
-// Кнопки команд: только у ответов ассистента, команда вырезается из текста.
-const parsed = computed(() =>
-  props.message.role === "assistant"
-    ? parseCommandButtons(props.text)
-    : { buttons: [], displayText: props.text },
-);
-// Команды в тексте — инлайн-ссылки (gena-cmd): текст не вырезается.
-const linkified = computed(() =>
-  props.message.role === "assistant" ? linkifyCommands(parsed.value.displayText) : parsed.value.displayText,
-);
+// Команды в тексте — инлайн-ссылки (gena-cmd) в любом сообщении.
+const linkified = computed(() => linkifyCommands(props.text));
 const html = computed(() => mdHtml(linkified.value, labels.value));
 const editHtml = computed(() => props.editTexts.map((value) => mdHtml(value, labels.value)));
 const canExport = computed(
@@ -114,22 +106,11 @@ const canExport = computed(
       <span v-if="elapsed" class="chat-panel__elapsed">{{ elapsed }}</span>
     </span>
     <div
-      v-if="parsed.displayText"
+      v-if="linkified"
       class="chat-panel__content md"
       @click="emit('markdownClick', $event)"
       v-html="html"
     ></div>
-    <div v-if="parsed.buttons.length" class="chat-panel__cmd-buttons">
-      <button
-        v-for="btn in parsed.buttons"
-        :key="btn.raw"
-        type="button"
-        class="chat-panel__cmd-button"
-        @click.stop="emit('commandRun', btn.send)"
-      >
-        {{ btn.label }}
-      </button>
-    </div>
     <details v-if="editTexts.length" class="chat-panel__edits">
       <summary>{{ t("chat.edited") }}</summary>
       <div
