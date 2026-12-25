@@ -81,8 +81,10 @@ const emit = defineEmits<{
 const { t } = useLocale();
 
 const labels = computed(() => markdownLabels(t));
-// Команды в тексте — инлайн-ссылки (gena-cmd) в любом сообщении.
-const linkified = computed(() => linkifyCommands(props.text));
+// Команды в тексте — инлайн-ссылки (gena-cmd), только в ответах ассистента.
+const linkified = computed(() =>
+  props.message.role === "assistant" ? linkifyCommands(props.text) : props.text,
+);
 const html = computed(() => mdHtml(linkified.value, labels.value));
 const editHtml = computed(() => props.editTexts.map((value) => mdHtml(value, labels.value)));
 const canExport = computed(
