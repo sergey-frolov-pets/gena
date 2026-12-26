@@ -232,8 +232,6 @@ export const appMessages = {
   "messenger.gitMissing": "Der Projektserver ist nicht erreichbar.",
   "subscriptions.title": "Abonnements",
   "subscriptions.lead": "Anbietersalden per API und manuelle Restwerte. Schlüssel werden nicht gezeigt.",
-  "subscriptions.manual": "Manuelle Zeilen",
-  "subscriptions.manualEmpty": "Noch keine manuellen Zeilen.",
   "subscriptions.kind": "Art",
   "subscriptions.expires": "Ablauf",
   "subscriptions.row": "Name",

@@ -232,8 +232,6 @@ export const appMessages = {
   "messenger.gitMissing": "प्रोजेक्ट सर्वर उपलब्ध नहीं है।",
   "subscriptions.title": "सदस्यताएँ",
   "subscriptions.lead": "API से प्रदाता शेष और हाथ से जोड़ी पंक्तियाँ। कुंजियाँ नहीं दिखतीं।",
-  "subscriptions.manual": "हाथ की पंक्तियाँ",
-  "subscriptions.manualEmpty": "अभी कोई हाथ की पंक्ति नहीं है।",
   "subscriptions.kind": "प्रकार",
   "subscriptions.expires": "समाप्ति",
   "subscriptions.row": "नाम",

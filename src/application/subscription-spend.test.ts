@@ -58,4 +58,17 @@ describe("ручной остаток подписки", () => {
     expect(rows[0]?.baselineRemaining).toBe(12);
     expect(rows[0]?.remaining).toBe(10);
   });
+
+  it("дни убывают сами, а рубли долларовым расходом не трогаются", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const days = { ...vps, unit: "days" as const, baselineRemaining: 30, baselineAt: 0 };
+    expect(remainingOf(days, [], prices, 3 * day + 1)).toBe(27);
+    expect(remainingOf(days, [], prices, 90 * day)).toBe(0);
+
+    const spend = [
+      { role: "assistant", createdAt: 150, model: "demo-model", usage: { prompt_tokens: 1_000_000, completion_tokens: 0 } },
+    ];
+    expect(remainingOf({ ...vps, currency: "RUB" }, spend, prices)).toBe(12);
+    expect(remainingOf(vps, spend, prices)).toBe(11);
+  });
 });

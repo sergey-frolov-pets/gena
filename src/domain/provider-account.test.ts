@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   formatExpiry,
   formatTokenPrice,
-  parseDeepSeekBalance,
   parseOpenRouterAccount,
   modelIdsFromPayload,
   pricesFromDeepSeekPage,
@@ -19,25 +18,14 @@ describe("providerProfile", () => {
 });
 
 describe("разбор ответов провайдера", () => {
-  it("OpenRouter: остаток кредитов и срок, если он есть", () => {
-    const facts = parseOpenRouterAccount(
-      { data: { total_credits: 10, total_usage: 1.5 } },
-      { data: { limit_remaining: 20, limit: 50, expires_at: "2026-12-01T00:00:00Z" } },
-    );
-    expect(facts.money).toBe("8.50 USD");
-    expect(facts.free).toBe("20/50");
-    expect(facts.expiresAt).toBe("2026-12-01");
-  });
-
-  it("DeepSeek: деньги и подаренный баланс", () => {
-    const facts = parseDeepSeekBalance({
-      balance_infos: [
-        { currency: "USD", total_balance: "3.00", granted_balance: "1.00" },
-        { currency: "CNY", total_balance: "12.50", granted_balance: "0.00" },
-      ],
+  it("OpenRouter: срок ключа, расход и признак скрытого счёта", () => {
+    const key = { data: { limit_remaining: 20, limit: 50, usage_daily: 1, usage_monthly: 2, expires_at: "2026-12-01T00:00:00Z" } };
+    expect(parseOpenRouterAccount(null, key)).toMatchObject({
+      balanceHidden: true,
+      spent: { day: 1, month: 2 },
+      expiresAt: "2026-12-01",
     });
-    expect(facts.money).toBe("3.00 USD, 12.50 CNY");
-    expect(facts.free).toBe("1.00 USD");
+    expect(parseOpenRouterAccount({ data: { total_credits: 10, total_usage: 1 } }, key).balanceHidden).toBeUndefined();
   });
 
   it("из /models берёт id, даже если цены нет", () => {
@@ -48,8 +36,7 @@ describe("разбор ответов провайдера", () => {
     ).toEqual(["gpt-4o-mini"]);
   });
 
-  it("пустой ответ не выдумывает цифры", () => {
-    expect(parseDeepSeekBalance({})).toEqual({ money: "", free: "", expiresAt: "" });
+  it("неразборчивый срок остаётся как есть", () => {
     expect(formatExpiry("не дата")).toBe("не дата");
   });
 
