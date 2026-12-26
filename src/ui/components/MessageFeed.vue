@@ -9,6 +9,7 @@
  */
 import MessageBubble from "@/components/MessageBubble.vue";
 import ThoughtsBlock from "@/ui/components/ThoughtsBlock.vue";
+import { linkifyCommandsHtml } from "@/lib/command-links";
 import type { MarkdownLabels } from "@/lib/markdown/markdown";
 import type { TranslateFn } from "@/i18n/types";
 import type { Message, MessageAttachment } from "@/storage/types";
@@ -168,7 +169,7 @@ const emit = defineEmits<{
       <div
         class="chat-panel__content md"
         @click="emit('markdown-click', $event)"
-        v-html="mdHtml(liveStreaming, uiLabels)"
+        v-html="linkifyCommandsHtml(mdHtml(liveStreaming, uiLabels), { live: true })"
       ></div>
     </article>
 

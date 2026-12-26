@@ -12,7 +12,7 @@ import { computed } from "vue";
 import AttachmentsBlock from "@/ui/components/AttachmentsBlock.vue";
 import { useLocale } from "@/i18n";
 import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
-import { linkifyCommands } from "@/lib/command-buttons";
+import { linkifyCommandsHtml } from "@/lib/command-links";
 import type { Message, MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(
@@ -81,11 +81,11 @@ const emit = defineEmits<{
 const { t } = useLocale();
 
 const labels = computed(() => markdownLabels(t));
-// Команды в тексте — инлайн-ссылки (gena-cmd), только в ответах ассистента.
-const linkified = computed(() =>
-  props.message.role === "assistant" ? linkifyCommands(props.text) : props.text,
-);
-const html = computed(() => mdHtml(linkified.value, labels.value));
+// Кликабельные команды — только в ответах ассистента.
+const html = computed(() => {
+  const rendered = mdHtml(props.text, labels.value);
+  return props.message.role === "assistant" ? linkifyCommandsHtml(rendered) : rendered;
+});
 const editHtml = computed(() => props.editTexts.map((value) => mdHtml(value, labels.value)));
 const canExport = computed(
   () =>
@@ -108,7 +108,7 @@ const canExport = computed(
       <span v-if="elapsed" class="chat-panel__elapsed">{{ elapsed }}</span>
     </span>
     <div
-      v-if="linkified"
+      v-if="text"
       class="chat-panel__content md"
       @click="emit('markdownClick', $event)"
       v-html="html"
