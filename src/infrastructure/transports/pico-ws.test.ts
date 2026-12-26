@@ -211,6 +211,64 @@ describe("pico-ws transport", () => {
     });
   });
 
+  const toolMedia = (id: string, url: string) => ({
+    type: "message.create",
+    payload: {
+      kind: "tool_media",
+      content: "",
+      message_id: id,
+      attachments: [{ type: "image", url, filename: "d.png", content_type: "image/png" }],
+    },
+  });
+
+  it("картинка инструмента посреди хода не завершает его и попадает в ответ", async () => {
+    const { p, ws } = await connect();
+    let done = false;
+    void p.then(() => (done = true));
+
+    ws.frame(toolMedia("t1", "/pico/media/d1"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(done).toBe(false);
+
+    // Повтор того же кадра (догон) второй картинки не даёт.
+    ws.frame(toolMedia("t1", "/pico/media/d1"));
+    ws.frame({ type: "message.create", payload: { content: "вот схема", message_id: "m1" } });
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    await expect(p).resolves.toEqual({
+      reply: "вот схема",
+      attachments: [
+        { url: "/pico/media/d1", filename: "d.png", contentType: "image/png", kind: "image" },
+      ],
+      serverId: "m1",
+    });
+  });
+
+  it("догон не переносит картинку прошлого хода в новый ответ", async () => {
+    const history = [{ id: "a", serverId: "srv-old" }] as unknown as Message[];
+    const p = makePicoTransport(ctor).send(req({ history }), {});
+    const ws = FakeWebSocket.instances.at(-1)!;
+    ws.emit("open");
+    await vi.advanceTimersByTimeAsync(0);
+
+    ws.frame({
+      type: "turn.resume",
+      payload: {
+        active: true,
+        frames: [
+          toolMedia("t-old", "/pico/media/old"),
+          { type: "message.create", payload: { content: "старый", message_id: "srv-old" } },
+          toolMedia("t-new", "/pico/media/new"),
+        ],
+      },
+    });
+    ws.frame({ type: "message.create", payload: { content: "новый", message_id: "srv-new" } });
+    await vi.advanceTimersByTimeAsync(QUIET);
+
+    const result = await p;
+    expect(result.attachments?.map((item) => item.url)).toEqual(["/pico/media/new"]);
+  });
+
   it("error-кадр → pico_error с кодом, чужой request_id игнорируется", async () => {
     const { p, ws } = await connect();
 

@@ -75,6 +75,8 @@ import { usePlaceData } from "./usePlaceData";
 import { useReplyMarks } from "./useReplyMarks";
 import { useRoomRoster } from "./useRoomRoster";
 
+const emit = defineEmits<{ openConnections: [] }>();
+
 const { t, locale } = useLocale();
 
 const NARROW_QUERY = "(max-width: 720px)";
@@ -136,7 +138,10 @@ const createPlaceId = ref(LOCAL_PLACE_ID);
 const chatProjectId = ref("");
 const createMenuOpen = ref(false);
 const filterOpen = ref(false);
-const groupMenuOpen = ref(false);
+/** Редкие поля фильтра: место, человек, состав. */
+const filterMoreOpen = ref(false);
+/** База прочитана: до этого пустой список — ещё не первый запуск. */
+const shellReady = ref(false);
 const listGroup = ref<ListGroupMode>(LIST_GROUP_NONE);
 const searchOpen = ref(false);
 const searchField = ref<HTMLElement | null>(null);
@@ -290,7 +295,10 @@ onMounted(() => {
     syncNarrow();
     narrowQuery.addEventListener("change", syncNarrow);
   }
-  void reloadShell().then(() => refreshWorkspaceServer());
+  void reloadShell().then(() => {
+    shellReady.value = true;
+    return refreshWorkspaceServer();
+  });
 });
 
 onUnmounted(() => {
@@ -326,6 +334,17 @@ const listFilterOn = computed(() =>
       filterUnanswered.value ||
       filterUnread.value,
   ),
+);
+
+/** Ни подключений, ни чатов: искать и фильтровать нечего, показываем первый шаг. */
+const firstRun = computed(
+  () =>
+    shellReady.value &&
+    sessionsLoaded.value &&
+    agents.value.length === 0 &&
+    sessions.value.length === 0 &&
+    rooms.value.length === 0 &&
+    servers.value.length === 0,
 );
 
 function factsForRow(row: RecentRow): ListRowFacts {
@@ -573,18 +592,22 @@ const placeTitle = computed(() => {
 const crumbPath = computed(() => {
   if (path.value.level === "home") return "";
   if (path.value.level === "place") return placeTitle.value;
-  return `${placeTitle.value} / ${path.value.roomTitle}`;
+  return path.value.roomTitle || t("messenger.untitled");
 });
 
+/** Вторая строка заголовка: с кем или что открыто; место — только если это сервер. */
 const roomCaption = computed(() => {
   if (path.value.level !== "room") return "";
-  const title = path.value.roomTitle;
-  if (path.value.roomKind === "channel") return `${t("messenger.kindChannel")} · ${title}`;
-  if (path.value.roomKind === "project") return `${t("messenger.kindProject")} · ${title}`;
-  const session = sessions.value.find((item) => item.id === path.value.sessionId);
-  const agent = agents.value.find((item) => item.id === (session?.agentId ?? preferAgentId.value));
-  if (agent) return t("messenger.chatWith", { name: agent.name });
-  return `${t("messenger.kindChat")} · ${title || t("messenger.untitled")}`;
+  const parts: string[] = [];
+  if (path.value.roomKind === "channel") parts.push(t("messenger.kindChannel"));
+  else if (path.value.roomKind === "project") parts.push(t("messenger.kindProject"));
+  else {
+    const session = sessions.value.find((item) => item.id === path.value.sessionId);
+    const agent = agents.value.find((item) => item.id === (session?.agentId ?? preferAgentId.value));
+    parts.push(agent?.name ?? t("messenger.kindChat"));
+  }
+  if (path.value.placeId && path.value.placeId !== LOCAL_PLACE_ID) parts.push(placeTitle.value);
+  return parts.join(" · ");
 });
 
 const workspaceOff = computed(() => {
@@ -754,7 +777,6 @@ async function toggleSearch(): Promise<void> {
   searchOpen.value = !searchOpen.value;
   createMenuOpen.value = false;
   filterOpen.value = false;
-  groupMenuOpen.value = false;
   if (!searchOpen.value) return;
   await nextTick();
   searchField.value?.querySelector("input")?.focus();
@@ -1208,6 +1230,8 @@ function localRowDetail(placeId: string, sessionId: string | undefined, room?: R
     channel ? undefined : session?.agentId,
     agentName,
   );
+  // Чатов на этом устройстве большинство: место называем, только если больше сказать нечего.
+  if (placeId === LOCAL_PLACE_ID && names.length > 0) return rowDetailLine("", names);
   return rowDetailLine(placeTitleOf(placeId), names);
 }
 
@@ -1217,13 +1241,6 @@ function recentRowDetail(row: RecentRow): string {
     return localRowDetail(placeId, row.room.sessionId ?? undefined, rooms.value.find((item) => item.id === row.id));
   }
   return localRowDetail(placeId, row.id);
-}
-
-function sessionMessageCount(sessionId: string | null | undefined): number | undefined {
-  if (!sessionId) return undefined;
-  const session = sessions.value.find((item) => item.id === sessionId);
-  if (!session) return undefined;
-  return session.messageCount ?? 0;
 }
 
 function projectOfMark(projectId: string | null | undefined): Project | undefined {
@@ -1243,9 +1260,17 @@ function projectMarkName(projectId: string | null | undefined): string {
 function toggleReplyFilter(kind: ReplyMark): void {
   if (kind === "unanswered") filterUnanswered.value = !filterUnanswered.value;
   else filterUnread.value = !filterUnread.value;
-  createMenuOpen.value = false;
-  filterOpen.value = false;
-  groupMenuOpen.value = false;
+}
+
+function clearReplyFilter(): void {
+  filterUnanswered.value = false;
+  filterUnread.value = false;
+}
+
+/** «Выбрать» в меню строки: включает выбор и сразу отмечает эту строку. */
+function selectFrom(key: string): void {
+  startSelect();
+  toggleSelected(key);
 }
 
 function recentProjectId(row: RecentRow): string | null {
@@ -1457,7 +1482,7 @@ async function onInviteAccepted(): Promise<void> {
               :aria-label="t('messenger.create')"
               :aria-expanded="createMenuOpen"
               v-tip="createMenuOpen ? '' : t('messenger.create')"
-              @click="createMenuOpen = !createMenuOpen; filterOpen = false; groupMenuOpen = false"
+              @click="createMenuOpen = !createMenuOpen; filterOpen = false"
             >
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
@@ -1471,6 +1496,7 @@ async function onInviteAccepted(): Promise<void> {
             </div>
           </div>
           <button
+            v-if="!firstRun"
             ref="searchButton"
             type="button"
             class="list-search__icon"
@@ -1488,6 +1514,7 @@ async function onInviteAccepted(): Promise<void> {
             </svg>
           </button>
           <button
+            v-if="!firstRun"
             type="button"
             class="list-search__icon"
             data-list="filter"
@@ -1495,97 +1522,17 @@ async function onInviteAccepted(): Promise<void> {
             :aria-label="t('messenger.filter')"
             :aria-pressed="filterOpen"
             v-tip="t('messenger.filter')"
-            @click="filterOpen = !filterOpen; createMenuOpen = false; groupMenuOpen = false"
+            @click="filterOpen = !filterOpen; createMenuOpen = false"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
               <path d="M4 6h16M7 12h10M10 18h4" />
-            </svg>
-          </button>
-          <div class="list-search__create">
-            <button
-              type="button"
-              class="list-search__icon"
-              data-list="group"
-              :class="{ 'is-on': listGroup !== LIST_GROUP_NONE }"
-              :aria-label="t('messenger.group')"
-              :aria-expanded="groupMenuOpen"
-              :aria-pressed="listGroup !== LIST_GROUP_NONE"
-              v-tip="groupMenuOpen ? '' : t('messenger.group')"
-              @click="groupMenuOpen = !groupMenuOpen; createMenuOpen = false; filterOpen = false"
-            >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                <path d="M4 7h16M4 12h10M4 17h13" />
-              </svg>
-            </button>
-            <div v-if="groupMenuOpen" class="list-search__menu" role="menu">
-              <button type="button" role="menuitem" data-group="none" @click="listGroup = LIST_GROUP_NONE; groupMenuOpen = false">{{ t("messenger.groupNone") }}</button>
-              <button type="button" role="menuitem" data-group="place" @click="listGroup = LIST_GROUP_PLACE; groupMenuOpen = false">{{ t("messenger.groupPlace") }}</button>
-              <button type="button" role="menuitem" data-group="project" @click="listGroup = LIST_GROUP_PROJECT; groupMenuOpen = false">{{ t("messenger.groupProject") }}</button>
-              <button type="button" role="menuitem" data-group="agent" @click="listGroup = LIST_GROUP_AGENT; groupMenuOpen = false">{{ t("messenger.groupAgent") }}</button>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="list-search__icon"
-            data-list="unanswered"
-            :class="{ 'is-on': filterUnanswered }"
-            :aria-label="t('messenger.filterUnanswered')"
-            :aria-pressed="filterUnanswered"
-            v-tip="t('messenger.filterUnanswered')"
-            @click="toggleReplyFilter('unanswered')"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
-              <path d="M9 11h6" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="list-search__icon"
-            data-list="unread"
-            :class="{ 'is-on': filterUnread }"
-            :aria-label="t('messenger.filterUnread')"
-            :aria-pressed="filterUnread"
-            v-tip="t('messenger.filterUnread')"
-            @click="toggleReplyFilter('unread')"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 6h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
-              <circle cx="12" cy="11" r="1.15" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
-          <button
-            v-if="listFilterOn"
-            type="button"
-            class="list-search__icon"
-            data-list="reset"
-            :aria-label="t('messenger.filterReset')"
-            v-tip="t('messenger.filterReset')"
-            @click="resetListFilters"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="list-search__icon"
-            data-list="select"
-            :class="{ 'is-on': selecting }"
-            :aria-label="selecting ? t('messenger.selectDone') : t('messenger.select')"
-            :aria-pressed="selecting"
-            v-tip="selecting ? t('messenger.selectDone') : t('messenger.select')"
-            @click="selecting ? stopSelect() : startSelect()"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 12l4 4 10-10" />
             </svg>
           </button>
         </div>
       </div>
     </Teleport>
     <Teleport to="#topbar-tools" :disabled="!headerSearchReady" defer>
-      <div v-if="path.level !== 'room' && (searchOpen || (selecting && selectedKeys.length > 0) || deleteError)" class="list-tools">
+      <div v-if="path.level !== 'room' && (searchOpen || selecting || deleteError)" class="list-tools">
         <label v-if="searchOpen" ref="searchField" class="list-search__field">
           <span class="messenger__sr">{{ t("messenger.search") }}</span>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -1595,7 +1542,7 @@ async function onInviteAccepted(): Promise<void> {
           <input v-model="query" type="search" :aria-label="t('messenger.searchHint')" />
         </label>
         <div
-          v-if="selecting && selectedKeys.length > 0"
+          v-if="selecting"
           class="list-select"
           role="toolbar"
           :aria-label="t('messenger.rowMenu')"
@@ -1619,6 +1566,7 @@ async function onInviteAccepted(): Promise<void> {
             type="button"
             class="list-search__icon"
             data-select="move"
+            :disabled="selectedKeys.length === 0"
             :aria-label="t('messenger.move')"
             v-tip="t('messenger.move')"
             @click="askRelocateSelected('move')"
@@ -1632,6 +1580,7 @@ async function onInviteAccepted(): Promise<void> {
             type="button"
             class="list-search__icon"
             data-select="copy"
+            :disabled="selectedKeys.length === 0"
             :aria-label="t('messenger.copy')"
             v-tip="t('messenger.copy')"
             @click="askRelocateSelected('copy')"
@@ -1645,6 +1594,7 @@ async function onInviteAccepted(): Promise<void> {
             type="button"
             class="list-search__icon list-select__delete"
             data-select="delete"
+            :disabled="selectedKeys.length === 0"
             :aria-label="t('messenger.delete')"
             v-tip="t('messenger.delete')"
             @click="askDeleteSelected"
@@ -1655,6 +1605,7 @@ async function onInviteAccepted(): Promise<void> {
               <path d="M8 7v12h8V7" />
             </svg>
           </button>
+          <button type="button" class="messenger__action" data-select="done" @click="stopSelect">{{ t("messenger.selectDone") }}</button>
         </div>
         <p v-if="deleteError" class="messenger__empty" role="alert">{{ deleteError }}</p>
       </div>
@@ -1783,13 +1734,38 @@ async function onInviteAccepted(): Promise<void> {
           </div>
         </form>
         <div v-if="filterOpen" class="messenger__form list-filter">
-          <label>
-            <span>{{ t("messenger.places") }}</span>
-            <select :value="filterPlaceId ?? ''" @change="setFilterPlace(($event.target as HTMLSelectElement).value)">
-              <option value="">{{ t("messenger.filterAny") }}</option>
-              <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
-            </select>
-          </label>
+          <div class="list-filter__chips">
+            <button
+              type="button"
+              class="list-filter__chip"
+              data-list="any-reply"
+              :class="{ 'is-on': !filterUnanswered && !filterUnread }"
+              :aria-pressed="!filterUnanswered && !filterUnread"
+              @click="clearReplyFilter"
+            >
+              {{ t("messenger.projectAll") }}
+            </button>
+            <button
+              type="button"
+              class="list-filter__chip"
+              data-list="unanswered"
+              :class="{ 'is-on': filterUnanswered }"
+              :aria-pressed="filterUnanswered"
+              @click="toggleReplyFilter('unanswered')"
+            >
+              {{ t("messenger.filterUnanswered") }}
+            </button>
+            <button
+              type="button"
+              class="list-filter__chip"
+              data-list="unread"
+              :class="{ 'is-on': filterUnread }"
+              :aria-pressed="filterUnread"
+              @click="toggleReplyFilter('unread')"
+            >
+              {{ t("messenger.filterUnread") }}
+            </button>
+          </div>
           <label>
             <span>{{ t("messenger.projects") }}</span>
             <span class="messenger__project">
@@ -1812,35 +1788,71 @@ async function onInviteAccepted(): Promise<void> {
             </span>
           </label>
           <label>
-            <span>{{ t("messenger.filterModel") }}</span>
+            <span>{{ t("messenger.modelOrAgent") }}</span>
             <select :value="filterModelId ?? ''" @change="filterModelId = ($event.target as HTMLSelectElement).value || null">
               <option value="">{{ t("messenger.filterAny") }}</option>
               <option v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.name }}</option>
             </select>
           </label>
           <label>
-            <span>{{ t("messenger.filterPerson") }}</span>
-            <select :value="filterPersonId ?? ''" @change="filterPersonId = ($event.target as HTMLSelectElement).value || null">
-              <option value="">{{ t("messenger.filterAny") }}</option>
-              <option v-for="person in filterPeople" :key="person.id" :value="person.id">{{ person.name }}</option>
+            <span>{{ t("messenger.group") }}</span>
+            <select v-model="listGroup" data-list="group">
+              <option :value="LIST_GROUP_NONE">{{ t("messenger.groupNone") }}</option>
+              <option :value="LIST_GROUP_PLACE">{{ t("messenger.groupPlace") }}</option>
+              <option :value="LIST_GROUP_PROJECT">{{ t("messenger.groupProject") }}</option>
+              <option :value="LIST_GROUP_AGENT">{{ t("messenger.groupAgent") }}</option>
             </select>
           </label>
-          <label>
-            <span>{{ t("messenger.filterComposition") }}</span>
-            <select v-model="filterComposition">
-              <option :value="COMPOSITION_FILTER_ANY">{{ t("messenger.filterAny") }}</option>
-              <option :value="COMPOSITION_FILTER_ROLES">{{ t("messenger.filterRoles") }}</option>
-              <option :value="COMPOSITION_FILTER_PARTICIPANTS">{{ t("messenger.filterParticipants") }}</option>
-            </select>
-          </label>
+          <button
+            type="button"
+            class="list-filter__link"
+            data-list="more"
+            :aria-expanded="filterMoreOpen"
+            @click="filterMoreOpen = !filterMoreOpen"
+          >
+            {{ t("messenger.filterMore") }} {{ filterMoreOpen ? "⌃" : "›" }}
+          </button>
+          <template v-if="filterMoreOpen">
+            <label>
+              <span>{{ t("messenger.places") }}</span>
+              <select data-filter="place" :value="filterPlaceId ?? ''" @change="setFilterPlace(($event.target as HTMLSelectElement).value)">
+                <option value="">{{ t("messenger.filterAny") }}</option>
+                <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ t("messenger.filterPerson") }}</span>
+              <select :value="filterPersonId ?? ''" @change="filterPersonId = ($event.target as HTMLSelectElement).value || null">
+                <option value="">{{ t("messenger.filterAny") }}</option>
+                <option v-for="person in filterPeople" :key="person.id" :value="person.id">{{ person.name }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ t("messenger.filterComposition") }}</span>
+              <select v-model="filterComposition">
+                <option :value="COMPOSITION_FILTER_ANY">{{ t("messenger.filterAny") }}</option>
+                <option :value="COMPOSITION_FILTER_ROLES">{{ t("messenger.filterRoles") }}</option>
+                <option :value="COMPOSITION_FILTER_PARTICIPANTS">{{ t("messenger.filterParticipants") }}</option>
+              </select>
+            </label>
+          </template>
+          <button
+            v-if="listFilterOn"
+            type="button"
+            class="list-filter__link"
+            data-list="reset"
+            @click="resetListFilters"
+          >
+            {{ t("messenger.filterReset") }}
+          </button>
         </div>
         <form v-if="chatForm" class="messenger__form" @submit.prevent="submitChatForm">
           <strong>{{ t("messenger.newChat") }}</strong>
           <label>
-            <span>{{ t("messenger.chatName") }}</span>
+            <span>{{ t("messenger.chatNameOptional") }}</span>
             <input v-model="chatTitle" type="text" />
           </label>
-          <label>
+          <label v-if="feed.places.length > 1">
             <span>{{ t("messenger.places") }}</span>
             <select v-model="createPlaceId" @change="onCreatePlaceChange">
               <option v-for="place in feed.places" :key="place.id" :value="place.id">{{ place.title }}</option>
@@ -1855,11 +1867,11 @@ async function onInviteAccepted(): Promise<void> {
           </label>
           <label class="messenger__check">
             <input v-model="chatProtected" type="checkbox" />
-            <span>{{ t("messenger.protectedChat") }}</span>
+            <span>{{ t("messenger.hidePersonal") }}</span>
           </label>
-          <p class="messenger__hint">{{ t("messenger.protectedChatHint") }}</p>
+          <p v-if="chatProtected" class="messenger__hint">{{ t("messenger.protectedChatHint") }}</p>
           <div class="messenger__toolbar">
-            <button type="submit" class="messenger__action" :disabled="agents.length === 0">{{ t("messenger.chatCreate") }}</button>
+            <button type="submit" class="messenger__action messenger__action--primary" :disabled="agents.length === 0">{{ t("messenger.chatCreate") }}</button>
             <button type="button" class="messenger__action" @click="closeChatForm">{{ t("messenger.cancel") }}</button>
           </div>
         </form>
@@ -1991,7 +2003,6 @@ async function onInviteAccepted(): Promise<void> {
                 :kind="row.kind === 'channel' ? 'channel' : 'chat'"
                 :title="row.title || t('messenger.untitled')"
                 :preview="recentRowDetail(row)"
-                :message-count="sessionMessageCount(recentSessionId(row))"
                 :time="rowTime(row.updatedAt)"
                 :pinned="row.pinned"
                 :project-color="projectMarkColor(recentProjectId(row))"
@@ -2004,6 +2015,7 @@ async function onInviteAccepted(): Promise<void> {
                 :can-delete="true"
                 @open="chooseRow(row)"
                 @toggle="toggleSelected(rowKey(row.kind, row.id))"
+                @select="selectFrom(rowKey(row.kind, row.id))"
                 @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
                 @move="askRelocateRow('move', row)"
                 @copy="askRelocateRow('copy', row)"
@@ -2012,7 +2024,7 @@ async function onInviteAccepted(): Promise<void> {
             </template>
 
             <template v-if="listGroup !== LIST_GROUP_NONE">
-              <p v-if="homeListItems.length === 0" class="messenger__empty">{{ t("messenger.emptyRecent") }}</p>
+              <p v-if="homeListItems.length === 0" class="messenger__empty">{{ t(listFilterOn ? "messenger.searchEmpty" : "messenger.emptyChats") }}</p>
               <template v-for="group in homeGroups" :key="group.key">
                 <p class="messenger__label">{{ group.title }}</p>
                 <template v-for="item in group.items" :key="item.tag === 'recent' ? `recent:${item.row.kind}:${item.row.id}` : `${item.tag}:${item.room.id}`">
@@ -2022,7 +2034,6 @@ async function onInviteAccepted(): Promise<void> {
                     :kind="item.row.kind === 'channel' ? 'channel' : 'chat'"
                     :title="item.row.title || t('messenger.untitled')"
                     :preview="recentRowDetail(item.row)"
-                    :message-count="sessionMessageCount(recentSessionId(item.row))"
                     :time="rowTime(item.row.updatedAt)"
                     :pinned="item.row.pinned"
                     :project-color="projectMarkColor(recentProjectId(item.row))"
@@ -2035,6 +2046,7 @@ async function onInviteAccepted(): Promise<void> {
                     :can-delete="true"
                     @open="chooseRow(item.row)"
                     @toggle="toggleSelected(rowKey(item.row.kind, item.row.id))"
+                    @select="selectFrom(rowKey(item.row.kind, item.row.id))"
                     @favorite="item.row.kind === 'session' ? toggleFavoriteSession(item.row.id, item.row.pinned) : toggleFavoriteRoom(rooms.find((room) => room.id === item.row.id)!)"
                     @move="askRelocateRow('move', item.row)"
                     @copy="askRelocateRow('copy', item.row)"
@@ -2046,7 +2058,6 @@ async function onInviteAccepted(): Promise<void> {
                     :kind="item.tag === 'channel' ? 'channel' : 'chat'"
                     :title="item.room.title"
                     :preview="serverRowDetail(item.room)"
-                    :message-count="sessionMessageCount(peopleRoomSessionId(item.room.id))"
                     :time="rowTime(item.room.updatedAt || Date.now())"
                     :pinned="false"
                     :project-color="projectMarkColor(item.room.projectId)"
@@ -2060,6 +2071,7 @@ async function onInviteAccepted(): Promise<void> {
                     :can-favorite="false"
                     @open="openPeopleRoom(item.room)"
                     @toggle="toggleSelected(rowKey('server', item.room.id))"
+                    @select="selectFrom(rowKey('server', item.room.id))"
                     @move="askRelocateServer('move', item.room)"
                     @copy="askRelocateServer('copy', item.room)"
                     @remove="askDelete([rowKey('server', item.room.id)], item.room.title, item.tag === 'channel')"
@@ -2068,10 +2080,16 @@ async function onInviteAccepted(): Promise<void> {
               </template>
             </template>
 
-            <template v-if="listGroup === LIST_GROUP_NONE">
+            <div v-if="firstRun" class="messenger__first">
+              <p>{{ t("messenger.firstRun") }}</p>
+              <button type="button" class="messenger__action messenger__action--primary" data-list="connect" @click="emit('openConnections')">
+                {{ t("messenger.connect") }}
+              </button>
+            </div>
+            <template v-else-if="listGroup === LIST_GROUP_NONE">
             <p class="messenger__label">{{ t("messenger.recentChats") }}</p>
             <p v-if="visibleFavorites.length === 0 && visibleRecent.length === 0 && visibleServerChannels.length === 0" class="messenger__empty">
-              {{ t("messenger.emptyRecent") }}
+              {{ t(listFilterOn ? "messenger.searchEmpty" : "messenger.emptyChats") }}
             </p>
             <MessengerRow
               v-for="row in visibleRecent"
@@ -2080,7 +2098,6 @@ async function onInviteAccepted(): Promise<void> {
               :kind="row.kind === 'channel' ? 'channel' : 'chat'"
               :title="row.title || t('messenger.untitled')"
               :preview="recentRowDetail(row)"
-              :message-count="sessionMessageCount(recentSessionId(row))"
               :time="rowTime(row.updatedAt)"
               :pinned="row.pinned"
               :project-color="projectMarkColor(recentProjectId(row))"
@@ -2093,6 +2110,7 @@ async function onInviteAccepted(): Promise<void> {
               :can-delete="true"
               @open="chooseRow(row)"
               @toggle="toggleSelected(rowKey(row.kind, row.id))"
+              @select="selectFrom(rowKey(row.kind, row.id))"
               @favorite="row.kind === 'session' ? toggleFavoriteSession(row.id, row.pinned) : toggleFavoriteRoom(rooms.find((item) => item.id === row.id)!)"
               @move="askRelocateRow('move', row)"
               @copy="askRelocateRow('copy', row)"
@@ -2105,7 +2123,6 @@ async function onInviteAccepted(): Promise<void> {
               kind="channel"
               :title="room.title"
               :preview="serverRowDetail(room)"
-              :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
               :project-color="projectMarkColor(room.projectId)"
@@ -2119,6 +2136,7 @@ async function onInviteAccepted(): Promise<void> {
               :can-favorite="false"
               @open="openPeopleRoom(room)"
               @toggle="toggleSelected(rowKey('server', room.id))"
+              @select="selectFrom(rowKey('server', room.id))"
               @move="askRelocateServer('move', room)"
               @copy="askRelocateServer('copy', room)"
               @remove="askDelete([rowKey('server', room.id)], room.title, true)"
@@ -2144,7 +2162,6 @@ async function onInviteAccepted(): Promise<void> {
                 kind="chat"
                 :title="room.title"
                 :preview="serverRowDetail(room)"
-                :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
                 :time="rowTime(room.updatedAt || Date.now())"
                 :pinned="false"
                 :project-color="projectMarkColor(room.projectId)"
@@ -2158,6 +2175,7 @@ async function onInviteAccepted(): Promise<void> {
                 :can-favorite="false"
                 @open="openPeopleRoom(room)"
                 @toggle="toggleSelected(rowKey('server', room.id))"
+                @select="selectFrom(rowKey('server', room.id))"
                 @move="askRelocateServer('move', room)"
                 @copy="askRelocateServer('copy', room)"
                 @remove="askDelete([rowKey('server', room.id)], room.title, false)"
@@ -2265,7 +2283,6 @@ async function onInviteAccepted(): Promise<void> {
                   kind="channel"
                   :title="item.room.title"
                   :preview="localRowDetail(item.room.placeId, item.room.sessionId, item.room)"
-                  :message-count="sessionMessageCount(item.room.sessionId)"
                   :time="rowTime(item.room.updatedAt)"
                   :pinned="item.room.pinned === true"
                   :project-color="projectMarkColor(channelProjectIdOf(item.room))"
@@ -2278,6 +2295,7 @@ async function onInviteAccepted(): Promise<void> {
                   :can-delete="true"
                   @open="openChannel(item.room)"
                   @toggle="toggleSelected(rowKey('channel', item.room.id))"
+                  @select="selectFrom(rowKey('channel', item.room.id))"
                   @favorite="toggleFavoriteRoom(item.room)"
                   @move="askRelocateChannel('move', item.room)"
                   @copy="askRelocateChannel('copy', item.room)"
@@ -2289,7 +2307,6 @@ async function onInviteAccepted(): Promise<void> {
                   kind="channel"
                   :title="item.room.title"
                   :preview="serverRowDetail(item.room)"
-                  :message-count="sessionMessageCount(peopleRoomSessionId(item.room.id))"
                   :time="rowTime(item.room.updatedAt || Date.now())"
                   :pinned="false"
                   :project-color="projectMarkColor(item.room.projectId)"
@@ -2303,6 +2320,7 @@ async function onInviteAccepted(): Promise<void> {
                   :can-favorite="false"
                   @open="openPeopleRoom(item.room)"
                   @toggle="toggleSelected(rowKey('server', item.room.id))"
+                  @select="selectFrom(rowKey('server', item.room.id))"
                   @move="askRelocateServer('move', item.room)"
                   @copy="askRelocateServer('copy', item.room)"
                   @remove="askDelete([rowKey('server', item.room.id)], item.room.title, true)"
@@ -2318,7 +2336,6 @@ async function onInviteAccepted(): Promise<void> {
             kind="channel"
             :title="room.title"
             :preview="localRowDetail(room.placeId, room.sessionId, room)"
-            :message-count="sessionMessageCount(room.sessionId)"
             :time="rowTime(room.updatedAt)"
             :pinned="room.pinned === true"
             :project-color="projectMarkColor(channelProjectIdOf(room))"
@@ -2331,6 +2348,7 @@ async function onInviteAccepted(): Promise<void> {
             :can-delete="true"
             @open="openChannel(room)"
             @toggle="toggleSelected(rowKey('channel', room.id))"
+            @select="selectFrom(rowKey('channel', room.id))"
             @favorite="toggleFavoriteRoom(room)"
             @move="askRelocateChannel('move', room)"
             @copy="askRelocateChannel('copy', room)"
@@ -2343,7 +2361,6 @@ async function onInviteAccepted(): Promise<void> {
             kind="channel"
             :title="room.title"
             :preview="serverRowDetail(room)"
-            :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
             :time="rowTime(room.updatedAt || Date.now())"
             :pinned="false"
             :project-color="projectMarkColor(room.projectId)"
@@ -2357,6 +2374,7 @@ async function onInviteAccepted(): Promise<void> {
             :can-favorite="false"
             @open="openPeopleRoom(room)"
             @toggle="toggleSelected(rowKey('server', room.id))"
+            @select="selectFrom(rowKey('server', room.id))"
             @move="askRelocateServer('move', room)"
             @copy="askRelocateServer('copy', room)"
             @remove="askDelete([rowKey('server', room.id)], room.title, true)"
@@ -2372,7 +2390,6 @@ async function onInviteAccepted(): Promise<void> {
               kind="chat"
               :title="room.title"
               :preview="serverRowDetail(room)"
-              :message-count="sessionMessageCount(peopleRoomSessionId(room.id))"
               :time="rowTime(room.updatedAt || Date.now())"
               :pinned="false"
               :project-color="projectMarkColor(room.projectId)"
@@ -2386,6 +2403,7 @@ async function onInviteAccepted(): Promise<void> {
               :can-favorite="false"
               @open="openPeopleRoom(room)"
               @toggle="toggleSelected(rowKey('server', room.id))"
+              @select="selectFrom(rowKey('server', room.id))"
               @move="askRelocateServer('move', room)"
               @copy="askRelocateServer('copy', room)"
               @remove="askDelete([rowKey('server', room.id)], room.title, false)"
@@ -2469,7 +2487,6 @@ async function onInviteAccepted(): Promise<void> {
                   kind="chat"
                   :title="item.session.title || t('messenger.untitled')"
                   :preview="localRowDetail(placeIdOfSession(item.session) ?? LOCAL_PLACE_ID, item.session.id)"
-                  :message-count="sessionMessageCount(item.session.id)"
                   :time="rowTime(item.session.updatedAt)"
                   :pinned="item.session.pinned === true"
                   :project-color="projectMarkColor(item.session.projectId)"
@@ -2482,6 +2499,7 @@ async function onInviteAccepted(): Promise<void> {
                   :can-delete="true"
                   @open="chooseSession(item.session)"
                   @toggle="toggleSelected(rowKey('session', item.session.id))"
+                  @select="selectFrom(rowKey('session', item.session.id))"
                   @favorite="toggleFavoriteSession(item.session.id, item.session.pinned === true)"
                   @move="askRelocateSession('move', item.session)"
                   @copy="askRelocateSession('copy', item.session)"
@@ -2493,7 +2511,6 @@ async function onInviteAccepted(): Promise<void> {
                   kind="chat"
                   :title="item.room.title"
                   :preview="serverRowDetail(item.room)"
-                  :message-count="sessionMessageCount(peopleRoomSessionId(item.room.id))"
                   :time="rowTime(item.room.updatedAt || Date.now())"
                   :pinned="false"
                   :project-color="projectMarkColor(item.room.projectId)"
@@ -2507,6 +2524,7 @@ async function onInviteAccepted(): Promise<void> {
                   :can-favorite="false"
                   @open="openPeopleRoom(item.room)"
                   @toggle="toggleSelected(rowKey('server', item.room.id))"
+                  @select="selectFrom(rowKey('server', item.room.id))"
                   @move="askRelocateServer('move', item.room)"
                   @copy="askRelocateServer('copy', item.room)"
                   @remove="askDelete([rowKey('server', item.room.id)], item.room.title, false)"
@@ -2522,7 +2540,6 @@ async function onInviteAccepted(): Promise<void> {
             kind="chat"
             :title="session.title || t('messenger.untitled')"
             :preview="localRowDetail(placeIdOfSession(session) ?? LOCAL_PLACE_ID, session.id)"
-            :message-count="sessionMessageCount(session.id)"
             :time="rowTime(session.updatedAt)"
             :pinned="session.pinned === true"
             :project-color="projectMarkColor(session.projectId)"
@@ -2535,6 +2552,7 @@ async function onInviteAccepted(): Promise<void> {
             :can-delete="true"
             @open="chooseSession(session)"
             @toggle="toggleSelected(rowKey('session', session.id))"
+            @select="selectFrom(rowKey('session', session.id))"
             @favorite="toggleFavoriteSession(session.id, session.pinned === true)"
             @move="askRelocateSession('move', session)"
             @copy="askRelocateSession('copy', session)"
@@ -2990,6 +3008,58 @@ async function onInviteAccepted(): Promise<void> {
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 13px;
+}
+.messenger__action--primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+.messenger__action--primary:disabled {
+  opacity: 0.5;
+}
+.messenger__first {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin: auto 0;
+  padding: 16px;
+  color: var(--muted);
+  text-align: center;
+}
+.messenger__first p {
+  margin: 0;
+}
+.messenger__first .messenger__action {
+  align-self: center;
+  padding: 10px 18px;
+  font-size: 15px;
+}
+.list-filter__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.list-filter__chip {
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.list-filter__chip.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.list-filter__link {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 0;
+  font-size: 14px;
+  text-align: start;
 }
 .messenger__toolbar {
   display: flex;
