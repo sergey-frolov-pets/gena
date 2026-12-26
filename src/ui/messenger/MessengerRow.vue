@@ -33,8 +33,6 @@ const props = withDefaults(
     busy?: boolean;
     status?: string;
     reply?: "" | "unanswered" | "unread";
-    /** Число сообщений в конце второй строки. Нет числа — счётчик не показывается. */
-    messageCount?: number;
   }>(),
   { canFavorite: true, nested: false, projectColor: "", projectName: "", busy: false, status: "", reply: "" },
 );
@@ -42,6 +40,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   open: [];
   toggle: [];
+  select: [];
   favorite: [];
   remove: [];
   move: [];
@@ -63,7 +62,6 @@ const rowLabel = computed(() => {
   if (props.projectName) parts.push(`${t("project.ofChat")}: ${props.projectName}`);
   if (props.busy) parts.push(t("messenger.replying"));
   if (props.status) parts.push(props.status);
-  if (typeof props.messageCount === "number") parts.push(String(props.messageCount));
   return parts.join(". ");
 });
 const projectTitle = computed(() =>
@@ -75,13 +73,14 @@ function onRow(): void {
   else emit("open");
 }
 
-function pick(action: "open" | "favorite" | "move" | "copy" | "remove"): void {
+function pick(action: "open" | "favorite" | "move" | "copy" | "select" | "remove"): void {
   menuOpen.value = false;
   menuUp.value = false;
   if (action === "open") emit("open");
   if (action === "favorite") emit("favorite");
   if (action === "move") emit("move");
   if (action === "copy") emit("copy");
+  if (action === "select") emit("select");
   if (action === "remove") emit("remove");
 }
 
@@ -148,18 +147,15 @@ async function toggleMenu(): Promise<void> {
         </span>
         <span class="messenger-row__preview">
           <span class="messenger-row__detail">{{ preview }}</span>
-          <span v-if="typeof messageCount === 'number'" class="messenger-row__count">{{ messageCount }}</span>
+          <span v-if="status" class="messenger-row__status">· {{ status }}</span>
         </span>
-        <span v-if="status" class="messenger-row__status">{{ status }}</span>
       </span>
     </button>
     <button
-      v-if="canFavorite !== false && !selecting"
+      v-if="canFavorite !== false && pinned && !selecting"
       type="button"
       class="messenger-row__pin"
-      :class="{ 'is-on': pinned }"
-      :aria-label="pinned ? t('messenger.unpin') : t('messenger.pin')"
-      :aria-pressed="pinned"
+      :aria-label="t('messenger.unpin')"
       @click="emit('favorite')"
     >
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -185,6 +181,7 @@ async function toggleMenu(): Promise<void> {
         </button>
         <button type="button" role="menuitem" @click="pick('move')">{{ t("messenger.move") }}</button>
         <button type="button" role="menuitem" @click="pick('copy')">{{ t("messenger.copy") }}</button>
+        <button type="button" role="menuitem" @click="pick('select')">{{ t("messenger.select") }}</button>
         <button v-if="canDelete" type="button" role="menuitem" class="is-danger" @click="pick('remove')">
           {{ t("messenger.delete") }}
         </button>
@@ -287,8 +284,7 @@ async function toggleMenu(): Promise<void> {
   line-height: 1.25;
 }
 .messenger-row__status {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   white-space: nowrap;
 }
 .messenger-row__pin {
@@ -297,16 +293,13 @@ async function toggleMenu(): Promise<void> {
   justify-content: center;
   border: 0;
   background: transparent;
-  color: var(--muted);
-  padding: 0;
-}
-.messenger-row__pin.is-on {
   color: var(--accent);
+  padding: 0;
 }
 .messenger-row__preview {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
   overflow: hidden;
 }
@@ -315,10 +308,6 @@ async function toggleMenu(): Promise<void> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.messenger-row__count {
-  flex: none;
-  margin-inline-start: auto;
 }
 .messenger-row__time {
   flex: none;

@@ -45,6 +45,11 @@ import { reportAppVisit, reportPage } from "./analytics/usage";
 type Tab = "connections" | "chat" | "sessions" | "tokens" | "balances" | "about";
 const tab = ref<Tab>("chat");
 const menuOpen = ref(false);
+/** Внутри меню открыт раздел «Вид, язык и голос». */
+const menuLook = ref(false);
+watch(menuOpen, () => {
+  menuLook.value = false;
+});
 /** Кнопка «···» и само меню: клик внутри не считается внешним. */
 const menuRoot = ref<HTMLElement | null>(null);
 
@@ -261,59 +266,75 @@ onBeforeUnmount(() => {
         </svg>
       </button>
       <div v-if="menuOpen" class="menu" role="menu">
-        <button type="button" role="menuitem" @click="openInvitesFromMenu">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="M3 7l9 6 9-6" />
-          </svg>
-          {{ t("app.nav.invites") }}
-        </button>
-        <button type="button" role="menuitem" @click="openTab('connections')">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-          </svg>
-          {{ t("app.nav.connections") }}
-        </button>
-        <button type="button" role="menuitem" @click="openTab('balances')">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="6" width="18" height="13" rx="2.5" />
-            <path d="M3 10h18" />
-            <path d="M16.5 14.5h1.5" />
-          </svg>
-          {{ t("app.nav.balances") }}
-        </button>
-        <button type="button" role="menuitem" @click="openVoice">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M11 5 6 9H3v6h3l5 4z" />
-            <path d="M16 9a4 4 0 0 1 0 6" />
-            <path d="M19 6a8 8 0 0 1 0 12" />
-          </svg>
-          {{ t("chat.voice") }}
-        </button>
-        <LanguageSwitcher />
-        <ThemeSwitcher />
-        <AppearanceMenu />
-        <button type="button" role="menuitem" @click="openTab('tokens')">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
-            <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5" />
-            <path d="M8 7h8M8 11h6" />
-          </svg>
-          {{ t("app.nav.tokens") }}
-        </button>
-        <div class="menu-row">
-          <button type="button" role="menuitem" class="menu-row__main" @click="openTab('about')">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v6" />
-              <path d="M12 8h.01" />
-            </svg>
-            {{ t("app.nav.about") }}
+        <template v-if="menuLook">
+          <button type="button" role="menuitem" class="menu__back" @click="menuLook = false">
+            <span class="menu__chevron" aria-hidden="true">‹</span>
+            {{ t("app.nav.look") }}
           </button>
-          <!-- Установка — иконка у правого края пункта: отдельной строки в меню больше нет. -->
-          <InstallButton inline />
-        </div>
+          <button type="button" role="menuitem" @click="openVoice">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4z" />
+              <path d="M16 9a4 4 0 0 1 0 6" />
+              <path d="M19 6a8 8 0 0 1 0 12" />
+            </svg>
+            {{ t("chat.voice") }}
+          </button>
+          <LanguageSwitcher />
+          <ThemeSwitcher />
+          <AppearanceMenu />
+        </template>
+        <template v-else>
+          <button type="button" role="menuitem" @click="openTab('connections')">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            {{ t("app.nav.connections") }}
+          </button>
+          <button type="button" role="menuitem" @click="openTab('balances')">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="6" width="18" height="13" rx="2.5" />
+              <path d="M3 10h18" />
+              <path d="M16.5 14.5h1.5" />
+            </svg>
+            {{ t("app.nav.balances") }}
+          </button>
+          <button type="button" role="menuitem" @click="openInvitesFromMenu">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M3 7l9 6 9-6" />
+            </svg>
+            {{ t("app.nav.invites") }}
+          </button>
+          <button type="button" role="menuitem" @click="openTab('tokens')">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+              <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5" />
+              <path d="M8 7h8M8 11h6" />
+            </svg>
+            {{ t("app.nav.tokens") }}
+          </button>
+          <button type="button" role="menuitem" data-menu="look" aria-haspopup="true" @click="menuLook = true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+            </svg>
+            {{ t("app.nav.look") }}
+            <span class="menu__chevron menu__chevron--end" aria-hidden="true">›</span>
+          </button>
+          <div class="menu-row">
+            <button type="button" role="menuitem" class="menu-row__main" @click="openTab('about')">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v6" />
+                <path d="M12 8h.01" />
+              </svg>
+              {{ t("app.nav.about") }}
+            </button>
+            <!-- Установка — иконка у правого края пункта: отдельной строки в меню больше нет. -->
+            <InstallButton inline />
+          </div>
+        </template>
       </div>
       </div>
       <!-- Вторая строка: раскрытый поиск и действия выбранных чатов. -->
@@ -345,7 +366,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <ConnectionsView v-if="tab === 'connections'" />
-      <MessengerShell v-else-if="tab === 'chat'">
+      <MessengerShell v-else-if="tab === 'chat'" @open-connections="openTab('connections')">
         <template #chat="{ sessionId, startNew, agentId, chatKey, projectChrome, channelGate, channelWorkflow, peopleRoom, mentionPeople, roomModelIds, focusMessageId, focusRemoteId, projectSettingsId, projectSettingsRequest, roomOpen }">
           <div class="messenger-chat-host">
             <ChatView
@@ -614,6 +635,22 @@ onBeforeUnmount(() => {
 
 .menu > button:hover {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.menu__back {
+  color: var(--muted);
+}
+
+.menu__chevron {
+  color: var(--muted);
+}
+
+.menu__chevron--end {
+  margin-inline-start: auto;
+}
+
+[dir="rtl"] .menu__chevron {
+  transform: scaleX(-1);
 }
 
 /* Пункт меню с действием у правого края: подпись слева, иконка справа. */

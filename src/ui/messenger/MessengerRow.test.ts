@@ -36,10 +36,22 @@ afterEach(() => {
 });
 
 describe("MessengerRow", () => {
-  it("число сообщений стоит в конце второй строки", () => {
-    const wrapper = mount(MessengerRow, { props: { ...rowProps, messageCount: 12 } });
-    expect(wrapper.get(".messenger-row__detail").text()).toBe("Это устройство");
-    expect(wrapper.get(".messenger-row__count").text()).toBe("12");
+  it("статус ответа стоит во второй строке рядом с составом", () => {
+    const wrapper = mount(MessengerRow, { props: { ...rowProps, status: "No reply" } });
+    const second = wrapper.get(".messenger-row__preview");
+    expect(second.get(".messenger-row__detail").text()).toBe("Это устройство");
+    expect(second.get(".messenger-row__status").text()).toBe("· No reply");
+    wrapper.unmount();
+  });
+
+  it("пункт «Выбрать» в меню строки сообщает о выборе", async () => {
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const wrapper = mount(MessengerRow, { props: rowProps });
+    await wrapper.get(".messenger-row__more").trigger("click");
+    const select = wrapper.findAll("[role=menuitem]").find((item) => item.text() === "Select");
+    await select!.trigger("click");
+    expect(wrapper.emitted("select")).toHaveLength(1);
+    expect(wrapper.find(".messenger-row__actions").exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -76,12 +88,15 @@ describe("MessengerRow", () => {
     wrapper.unmount();
   });
 
-  it("значок закрепления стоит слева от времени и вызывает favorite", async () => {
-    const wrapper = mount(MessengerRow, { props: rowProps });
+  it("значок закрепления виден только у закреплённого чата, стоит слева от времени и снимает закрепление", async () => {
+    const plain = mount(MessengerRow, { props: rowProps });
+    expect(plain.find(".messenger-row__pin").exists()).toBe(false);
+    plain.unmount();
+    const wrapper = mount(MessengerRow, { props: { ...rowProps, pinned: true } });
     const pin = wrapper.get(".messenger-row__pin");
     const time = wrapper.get(".messenger-row__time");
     expect(pin.element.nextElementSibling).toBe(time.element);
-    expect(pin.attributes("aria-label")).toBe("Pin");
+    expect(pin.attributes("aria-label")).toBe("Unpin");
     await pin.trigger("click");
     expect(wrapper.emitted("favorite")).toHaveLength(1);
     wrapper.unmount();
