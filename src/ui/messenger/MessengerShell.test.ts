@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
-import { agents, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, getSession, listRooms, putAgent, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { agents, appendMessage, loadSessions, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
+import { closeDb, getSession, listAllMessages, listRooms, putAgent, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import { publishBusySessions } from "@/lib/chat/busy-sessions";
 import MessengerShell from "./MessengerShell.vue";
+
+vi.mock("@/storage/db", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/storage/db")>();
+  return { ...real, listAllMessages: vi.fn(real.listAllMessages) };
+});
 
 const DB_NAME = "gena";
 const mounted: VueWrapper[] = [];
@@ -1090,5 +1095,22 @@ describe("MessengerShell", () => {
     expect(wrapper.text()).not.toContain("Recent chats");
     const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Смета"));
     expect(row!.get(".messenger-row__count").text()).toBe("3");
+  });
+
+  it("новые сообщения и поиск не перечитывают всю историю", async () => {
+    for (const id of ["sess-a", "sess-b"]) {
+      await putSession({ id, agentId: "agent-1", title: id, createdAt: 1, updatedAt: 1, messageCount: 0 });
+    }
+    await loadSessions();
+    vi.mocked(listAllMessages).mockClear();
+    const wrapper = mountShell();
+    await expect.poll(() => vi.mocked(listAllMessages).mock.calls.length).toBe(1);
+    await appendMessage("sess-a", "user", "первый вопрос");
+    await appendMessage("sess-b", "user", "урожай яблок");
+    await expect.poll(() => wrapper.findAll(".messenger-row.is-unanswered").length).toBe(2);
+    await openSearch(wrapper);
+    await wrapper.get("input[type=search]").setValue("яблок");
+    await expect.poll(() => wrapper.get(".messenger__list").text()).toContain("урожай яблок");
+    expect(listAllMessages).toHaveBeenCalledTimes(1);
   });
 });

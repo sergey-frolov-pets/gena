@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOCAL_PLACE_ID, placeIdOfProject, placeOfSession } from "./place";
+import { LOCAL_PLACE_ID, placeIdOfProject, placeIdOfSession, placeOfSession } from "./place";
 
 describe("placeOfSession", () => {
   it("локальный диалог остаётся на локальном месте", () => {
@@ -20,6 +20,14 @@ describe("placeOfSession", () => {
       placeId: null,
       remoteSessionId: "remote-9",
     });
+  });
+});
+
+describe("placeIdOfSession", () => {
+  it("даёт id места, а для старого серверного диалога — null", () => {
+    expect(placeIdOfSession({})).toBe(LOCAL_PLACE_ID);
+    expect(placeIdOfSession({ serverRef: "srv1" })).toBe("srv1");
+    expect(placeIdOfSession({ serverId: "remote-9" })).toBeNull();
   });
 });
 
