@@ -77,4 +77,18 @@ describe("TokensView", () => {
     await sheet.get(".mask-edit__backdrop").trigger("click");
     expect(view.findComponent(TokenEditSheet).exists()).toBe(true);
   });
+
+  it("кнопка «Добавить»: новая маска общая и видна в списке", async () => {
+    await view.get(".masks__search").setValue("имя2");
+    await view.get(".masks__add").trigger("click");
+    const sheet = view.getComponent(TokenEditSheet);
+    await sheet.get("textarea").setValue("ООО «Ромашка»");
+    await sheet.get("input[maxlength]").setValue("компания1");
+    await sheet.get("form").trigger("submit");
+    await expect.poll(() => names()).toEqual(["адрес1", "имя2", "имя10", "компания1"]);
+    expect(tokenEntries.value.find((entry) => entry.name === "компания1")).toMatchObject({
+      value: "ООО «Ромашка»",
+      shared: true,
+    });
+  });
 });
