@@ -12,7 +12,7 @@ import { computed } from "vue";
 import AttachmentsBlock from "@/ui/components/AttachmentsBlock.vue";
 import { useLocale } from "@/i18n";
 import { markdownLabels, mdHtml } from "@/lib/markdown/chat-markdown";
-import { linkifyCommands } from "@/lib/command-buttons";
+import { linkifyCommandsHtml } from "@/lib/command-links";
 import type { Message, MessageAttachment } from "@/storage/types";
 
 const props = withDefaults(
@@ -81,11 +81,11 @@ const emit = defineEmits<{
 const { t } = useLocale();
 
 const labels = computed(() => markdownLabels(t));
-// Команды в тексте — инлайн-ссылки (gena-cmd), только в ответах ассистента.
-const linkified = computed(() =>
-  props.message.role === "assistant" ? linkifyCommands(props.text) : props.text,
-);
-const html = computed(() => mdHtml(linkified.value, labels.value));
+// Кликабельные команды — только в ответах ассистента.
+const html = computed(() => {
+  const rendered = mdHtml(props.text, labels.value);
+  return props.message.role === "assistant" ? linkifyCommandsHtml(rendered) : rendered;
+});
 const editHtml = computed(() => props.editTexts.map((value) => mdHtml(value, labels.value)));
 const canExport = computed(
   () =>
@@ -108,7 +108,7 @@ const canExport = computed(
       <span v-if="elapsed" class="chat-panel__elapsed">{{ elapsed }}</span>
     </span>
     <div
-      v-if="linkified"
+      v-if="text"
       class="chat-panel__content md"
       @click="emit('markdownClick', $event)"
       v-html="html"
@@ -310,41 +310,6 @@ const canExport = computed(
 
 .chat-panel__edits summary {
   cursor: pointer;
-}
-
-.chat-panel__cmd-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.chat-panel__cmd-button {
-  padding: 5px 12px;
-  border: 2px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--fg);
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.chat-panel__cmd-button:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  border-color: var(--accent);
-}
-
-/* Команда-ссылка внутри текста (gena-cmd): подчёркнутая, как обычная ссылка. */
-.md-cmd {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.md-cmd:hover {
-  filter: brightness(1.15);
 }
 
 .chat-panel__edits .chat-panel__content {

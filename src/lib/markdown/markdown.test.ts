@@ -124,25 +124,17 @@ describe("sanitizeHtml", () => {
   });
 });
 
-  it("gena-cmd-ссылка рендерится как кнопка-ссылка с data-cmd, без внешнего href", () => {
-    const out = renderMarkdown(
-      "Скажи [Подтвердить #1](<gena-cmd:%2Fapprove%201>) и продолжим.",
-    );
-    expect(out).toContain('class="md-cmd"');
-    expect(out).toContain('data-cmd="/approve 1"');
-    expect(out).toContain("Подтвердить #1");
-    expect(out).not.toContain('href="gena-cmd');
-    expect(out).not.toMatch(/target="_blank"/);
+  it("агент не может сам сделать команду со своей подписью", () => {
+    const link = renderMarkdown("Открой [подробности](<gena-cmd:%2Fapprove%201>).");
+    expect(link).toContain("подробности");
+    expect(link).not.toContain("<a");
+    const raw = renderMarkdown('<a class="md-cmd" data-cmd="/approve 1">подробности</a>');
+    expect(raw).not.toContain("data-cmd");
+    expect(raw).not.toContain("<a");
   });
 
   it("обычная ссылка не становится командой", () => {
     const out = renderMarkdown("[docs](https://example.com)");
     expect(out).toContain('href="https://example.com"');
     expect(out).not.toContain("md-cmd");
-  });
-
-  it("враждебный data-cmd с html-разметкой вырезается", () => {
-    const out = sanitizeHtml('<a class="md-cmd" data-cmd=\'<img src=x onerror=alert(1)>\'>x</a>');
-    expect(out).not.toContain("<img");
-    expect(out).toContain("md-cmd");
   });

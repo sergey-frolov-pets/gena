@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { linkifyCommands, parseCommandButtons, useCommandButtons } from "./command-buttons";
+import { parseCommandButtons, useCommandButtons } from "./command-buttons";
 
 describe("parseCommandButtons", () => {
   beforeEach(() => {
@@ -135,83 +135,3 @@ describe("пользовательские фразы и настройки", ()
   });
 });
 
-
-describe("linkifyCommands — команды инлайн-ссылками в тексте", () => {
-  beforeEach(() => {
-    const { settings } = useCommandButtons();
-    settings.value.enabled = true;
-    settings.value.customPhrases = "";
-  });
-
-  it("slash-команда в тексте → ссылка, остальной текст сохранён", () => {
-    const text = "Скажи /approve 12345 и продолжим.";
-    expect(linkifyCommands(text)).toBe(
-      "Скажи [Подтвердить #12345](<gena-cmd:%2Fapprove%2012345>) и продолжим.",
-    );
-  });
-
-  it("короткая строка-фраза «ок» становится ссылкой, строка сохраняется", () => {
-    const text = "Коммитим изменения в main.\nок";
-    expect(linkifyCommands(text)).toBe(
-      'Коммитим изменения в main.\n[Ответить «Да»](<gena-cmd:%D0%BE%D0%BA>)',
-    );
-  });
-
-  it("не более 8 команд превращаются в ссылки", () => {
-    const lines = Array.from({ length: 10 }, () => "ок");
-    const out = linkifyCommands(lines.join("\n"));
-    expect(out.match(/gena-cmd:/g)?.length ?? 0).toBe(8);
-  });
-
-  it("команда в код-блоке не размечается", () => {
-    const text = "```\n/approve 1\n```";
-    expect(linkifyCommands(text)).toBe(text);
-  });
-
-  it("команда в inline-code не размечается", () => {
-    const text = "набери `/approve 1` в чате";
-    expect(linkifyCommands(text)).toBe(text);
-  });
-
-  it("выключено настройками — текст без изменений", () => {
-    const { settings } = useCommandButtons();
-    settings.value.enabled = false;
-    expect(linkifyCommands("скажи /approve 1")).toBe("скажи /approve 1");
-  });
-
-  it("несколько команд в одной строке", () => {
-    const out = linkifyCommands("Наберите /approve 1 или /deny 1.");
-    expect(out.match(/gena-cmd:/g)?.length ?? 0).toBe(2);
-  });
-});
-
-describe('любые /команды инлайн', () => {
-  it('неизвестная команда в середине строки — ссылка', () => {
-    const out = linkifyCommands('см. /weather moscow завтра');
-    expect(out).toContain('[/weather moscow](<gena-cmd:');
-  });
-  it('концевая пунктуация не съедается', () => {
-    const out = linkifyCommands('нажми /deny 7.');
-    // /deny — словарная: приоритет у неё, лейбл из словаря.
-    expect(out).toContain('[Отклонить 7](<gena-cmd:');
-    expect(out.endsWith('.')).toBe(true);
-  });
-  it('внутри foo/bar не размечается', () => {
-    expect(linkifyCommands('путь foo/bar baz')).toBe('путь foo/bar baz');
-  });
-  it('инлайн-код защищён', () => {
-    expect(linkifyCommands('код \`/approve 1\` конец')).toBe('код \`/approve 1\` конец');
-  });
-});
-describe('пути не размечаются', () => {
-  it('путь с продолжением слэшем не размечается', () => {
-    expect(linkifyCommands('ссылка (/pico/media/x.png) тут')).toBe('ссылка (/pico/media/x.png) тут');
-    expect(linkifyCommands('файл /root/.picoclaw/workspace/agent.md')).toBe(
-      'файл /root/.picoclaw/workspace/agent.md',
-    );
-  });
-  it('команда без продолжения-пути остаётся ссылкой', () => {
-    const out = linkifyCommands('файл /root. txt');
-    expect(out).toContain('gena-cmd:');
-  });
-});
