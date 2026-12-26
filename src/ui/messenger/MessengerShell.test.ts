@@ -34,7 +34,8 @@ async function openFilter(wrapper: VueWrapper): Promise<void> {
 
 async function chooseFilterPlace(wrapper: VueWrapper, placeId = "local"): Promise<void> {
   await openFilter(wrapper);
-  await wrapper.get(".list-filter select").setValue(placeId);
+  if (!wrapper.find("[data-filter=place]").exists()) await wrapper.get("[data-list=more]").trigger("click");
+  await wrapper.get("[data-filter=place]").setValue(placeId);
   await flushPromises();
 }
 
@@ -98,8 +99,9 @@ describe("MessengerShell", () => {
     expect(wrapper.get("input[type=search]").attributes("placeholder")).toBeUndefined();
     expect(wrapper.find("[data-list=create]").exists()).toBe(true);
     expect(wrapper.find("[data-list=filter]").exists()).toBe(true);
-    expect(wrapper.find("[data-list=group]").exists()).toBe(true);
-    expect(wrapper.find("[data-list=select]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=group]").exists()).toBe(false);
+    expect(wrapper.find("[data-list=unanswered]").exists()).toBe(false);
+    expect(wrapper.find("[data-list=select]").exists()).toBe(false);
     expect(wrapper.find("[data-list=reset]").exists()).toBe(false);
   });
 
@@ -134,7 +136,7 @@ describe("MessengerShell", () => {
     expect(wrapper.get(".list-filter").text()).toContain("This device");
     expect(wrapper.get(".list-filter").text()).toContain("All");
     expect(wrapper.get(".list-filter").text()).toContain("No project");
-    await wrapper.get(".list-filter select").setValue("");
+    await wrapper.get("[data-filter=place]").setValue("");
     expect(wrapper.find(".messenger__crumbs").exists()).toBe(false);
   });
 
@@ -347,8 +349,8 @@ describe("MessengerShell", () => {
     expect(hit).toBeTruthy();
     await hit!.trigger("click");
     await flushPromises();
-    expect(wrapper.get(".messenger__path").text()).toContain("This device");
-    expect(wrapper.get(".messenger__path").text()).toContain("Вклад");
+    expect(wrapper.get(".messenger__path").text()).toBe("Вклад");
+    expect(wrapper.get(".messenger__caption").text()).not.toContain("This device");
   });
 
   it("меню строки удаляет чат после подтверждения", async () => {
@@ -535,10 +537,8 @@ describe("MessengerShell", () => {
     expect(chat!.text()).not.toContain("Chat ·");
     expect(channel!.text()).not.toContain("Channel ·");
     expect(chat!.find(".messenger-row__meta").exists()).toBe(false);
-    expect(chat!.get(".messenger-row__detail").text()).toBe("This device · Helper");
-    expect(chat!.get(".messenger-row__count").text()).toBe("0");
+    expect(chat!.get(".messenger-row__detail").text()).toBe("Helper");
     expect(channel!.get(".messenger-row__detail").text()).toBe("This device");
-    expect(channel!.find(".messenger-row__count").exists()).toBe(false);
     expect(chat!.find(".messenger-row__project").exists()).toBe(false);
   });
 
@@ -575,7 +575,7 @@ describe("MessengerShell", () => {
     expect(row!.get(".messenger-row__mark").classes()).toContain("is-busy");
   });
 
-  it("вторая строка показывает место и кого можно звать", async () => {
+  it("вторая строка показывает, кого можно звать", async () => {
     const session = {
       id: "sess-detail",
       agentId: "agent-1",
@@ -633,12 +633,10 @@ describe("MessengerShell", () => {
           ?.get(".messenger-row__detail")
           .text(),
       )
-      .toBe("This device · Helper, Writer");
+      .toBe("Helper, Writer");
     const chat = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
     const channel = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Редакция"));
-    expect(chat!.get(".messenger-row__detail").text()).toBe("This device · Helper");
-    expect(chat!.get(".messenger-row__count").text()).toBe("1");
-    expect(channel!.get(".messenger-row__count").text()).toBe("0");
+    expect(chat!.get(".messenger-row__detail").text()).toBe("Helper");
     expect(channel!.get(".messenger-row__mark").text()).toBe("📢");
     expect(chat!.text()).not.toContain("Смета на неделю готова");
   });
@@ -742,8 +740,10 @@ describe("MessengerShell", () => {
     const create = wrapper.findAll("[role=menuitem]").find((row) => row.text() === "New chat");
     await create!.trigger("click");
     const form = wrapper.get(".messenger__form");
-    expect(form.text()).toContain("Places");
-    expect(form.text()).toContain("This device");
+    expect(form.text()).not.toContain("Places");
+    expect(form.text()).not.toContain("semi-automatic");
+    await form.get("input[type=checkbox]").setValue(true);
+    expect(form.text()).toContain("semi-automatic");
     expect(form.text()).toContain("Project");
     await expect.poll(() => wrapper.get(".messenger__form").text()).toContain("Склад");
   });
@@ -833,7 +833,7 @@ describe("MessengerShell", () => {
     await expect.poll(() => wrapper.text()).toContain("No reply");
     const openRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
     const readRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Отчёт"));
-    expect(openRow!.get(".messenger-row__status").text()).toBe("No reply");
+    expect(openRow!.get(".messenger-row__status").text()).toBe("· No reply");
     expect(openRow!.classes()).toContain("is-unanswered");
     expect(readRow!.find(".messenger-row__status").exists()).toBe(false);
     expect(readRow!.classes()).not.toContain("is-unanswered");
@@ -871,7 +871,7 @@ describe("MessengerShell", () => {
     await flushPromises();
     await expect.poll(() => wrapper.text()).toContain("New reply");
     const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Закупка"));
-    expect(row!.get(".messenger-row__status").text()).toBe("New reply");
+    expect(row!.get(".messenger-row__status").text()).toBe("· New reply");
     expect(row!.classes()).toContain("is-unread");
   });
 
@@ -955,6 +955,7 @@ describe("MessengerShell", () => {
     const gapRow = wrapper.findAll(".messenger-row").find((row) => row.text().includes("Смета"));
     expect(gapRow!.classes()).toContain("is-unanswered");
 
+    await openFilter(wrapper);
     await wrapper.get("[data-list=unanswered]").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Смета");
@@ -1003,9 +1004,10 @@ describe("MessengerShell", () => {
     const wrapper = mountShell();
     await flushPromises();
     expect(wrapper.find(".list-select").exists()).toBe(false);
-    await wrapper.get("[data-list=select]").trigger("click");
-    expect(wrapper.find(".list-select").exists()).toBe(false);
-    await wrapper.get(".messenger-row__main").trigger("click");
+    HTMLElement.prototype.scrollIntoView = () => {};
+    await wrapper.get(".messenger-row__more").trigger("click");
+    const select = wrapper.findAll("[role=menuitem]").find((item) => item.text() === "Select");
+    await select!.trigger("click");
     await flushPromises();
     const panel = wrapper.get(".list-tools .list-select");
     expect(panel.text()).toContain("1 selected");
@@ -1081,14 +1083,45 @@ describe("MessengerShell", () => {
     agents.value = [agent()];
     const wrapper = mountShell();
     await flushPromises();
-    await wrapper.get("[data-list=group]").trigger("click");
-    await wrapper.get("[data-group=place]").trigger("click");
+    await openFilter(wrapper);
+    await wrapper.get("[data-list=group]").setValue("place");
     await flushPromises();
     const labels = wrapper.findAll(".messenger__label").map((item) => item.text());
     expect(labels[0]).toBe("Favorites");
     expect(labels).toContain("This device");
     expect(wrapper.text()).not.toContain("Recent chats");
     const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Смета"));
-    expect(row!.get(".messenger-row__count").text()).toBe("3");
+    expect(row!.get(".messenger-row__detail").text()).toBe("Helper");
+  });
+
+  it("первый запуск ведёт к подключениям и не показывает поиск и фильтр", async () => {
+    agents.value = [];
+    sessions.value = [];
+    sessionsLoaded.value = true;
+    const wrapper = mountShell();
+    await expect.poll(() => wrapper.find("[data-list=connect]").exists()).toBe(true);
+    expect(wrapper.find("[data-list=search]").exists()).toBe(false);
+    expect(wrapper.find("[data-list=filter]").exists()).toBe(false);
+    await wrapper.get("[data-list=connect]").trigger("click");
+    expect(wrapper.emitted("openConnections")).toHaveLength(1);
+  });
+
+  it("выбор чатов заканчивается кнопкой «Готово»", async () => {
+    const session = { id: "sess-done", agentId: "agent-1", title: "Смета", createdAt: 1, updatedAt: 2, messageCount: 0 };
+    await putSession(session);
+    sessions.value = [session];
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    HTMLElement.prototype.scrollIntoView = () => {};
+    const wrapper = mountShell();
+    await flushPromises();
+    await wrapper.get(".messenger-row__more").trigger("click");
+    await wrapper.findAll("[role=menuitem]").find((item) => item.text() === "Select")!.trigger("click");
+    await wrapper.get(".messenger-row__pick input").setValue(false);
+    expect(wrapper.get(".list-select").text()).toContain("0 selected");
+    expect(wrapper.get("[data-select=delete]").attributes("disabled")).toBeDefined();
+    await wrapper.get("[data-select=done]").trigger("click");
+    expect(wrapper.find(".list-select").exists()).toBe(false);
+    expect(wrapper.find(".messenger-row__pick").exists()).toBe(false);
   });
 });

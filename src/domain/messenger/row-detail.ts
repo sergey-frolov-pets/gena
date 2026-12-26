@@ -10,6 +10,7 @@ export const ROW_NAME_SEPARATOR = ", ";
 export function rowDetailLine(placeTitle: string, memberNames: readonly string[]): string {
   const names = memberNames.map((name) => name.trim()).filter(Boolean);
   if (names.length === 0) return placeTitle;
+  if (!placeTitle) return names.join(ROW_NAME_SEPARATOR);
   return `${placeTitle}${ROW_DETAIL_SEPARATOR}${names.join(ROW_NAME_SEPARATOR)}`;
 }
 
