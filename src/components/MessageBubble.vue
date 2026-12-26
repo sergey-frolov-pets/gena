@@ -312,41 +312,6 @@ const canExport = computed(
   cursor: pointer;
 }
 
-.chat-panel__cmd-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.chat-panel__cmd-button {
-  padding: 5px 12px;
-  border: 2px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--fg);
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-
-.chat-panel__cmd-button:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  border-color: var(--accent);
-}
-
-/* Команда-ссылка внутри текста (gena-cmd): подчёркнутая, как обычная ссылка. */
-.md-cmd {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.md-cmd:hover {
-  filter: brightness(1.15);
-}
-
 .chat-panel__edits .chat-panel__content {
   margin-top: 4px;
   padding-inline-start: 8px;

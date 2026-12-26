@@ -9,7 +9,7 @@ const render = (text: string, live = false) => linkifyCommandsHtml(renderMarkdow
 
 /** Команды сообщения: «что отправится» → «что видно». */
 function commands(text: string, live = false): [string, string][] {
-  return [...render(text, live).matchAll(/<a class="md-cmd"[^>]*data-cmd="([^"]*)">(.*?)<\/a>/g)].map((m) => [m[1], m[2]]);
+  return [...render(text, live).matchAll(/<a class="md-cmd[^>]*data-cmd="([^"]*)">(.*?)<\/a>/g)].map((m) => [m[1], m[2]]);
 }
 const sent = (text: string, live = false) => commands(text, live).map(([send]) => send);
 
@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 describe("одна команда — один вид, как бы её ни оформил агент", () => {
-  const expected = [["/approve 12345", "Подтвердить #12345"]];
+  const expected = [["/approve 12345", "/approve 12345"]];
   it.each([
     "Скажи /approve 12345 и продолжим.",
     "Скажи `/approve 12345` и продолжим.",
@@ -35,7 +35,12 @@ describe("одна команда — один вид, как бы её ни о�
   });
 
   it("текст вокруг команды сохраняется", () => {
-    expect(render("нажми /deny 7.")).toMatch(/^<p>нажми <a [^>]*>Отклонить 7<\/a>\.<\/p>\s*$/);
+    expect(render("нажми /deny 7.")).toMatch(/^<p>нажми <a [^>]*>\/deny 7<\/a>\.<\/p>\s*$/);
+  });
+
+  it("подпись из настроек — подсказка у команды", () => {
+    expect(render("Скажи /approve 12345")).toContain('title="Подтвердить #12345"');
+    expect(render("Скажи /weather")).not.toContain("title=");
   });
 
   it("длинный список команд размечается целиком", () => {
@@ -106,7 +111,7 @@ describe("защищённый чат: подсветка масок", () => {
   });
   it("маска шире команды: теги остаются парными", () => {
     const html = render(mark("Скажи /approve 12345 сейчас", "12345 сейчас"));
-    expect(html).toMatch(/Подтвердить #12345<\/a><span [^>]*> сейчас<\/span>/);
+    expect(html).toMatch(/>\/approve 12345<\/a><span [^>]*> сейчас<\/span>/);
   });
 });
 

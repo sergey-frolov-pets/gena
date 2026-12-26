@@ -19,9 +19,10 @@ interface Command {
   /** Границы в видимом тексте. */
   start: number;
   end: number;
-  /** Подпись из настроек; без неё остаётся исходный текст. */
+  /** Подпись из настроек: у команды — подсказка, у фразы — видимый текст. */
   label: string | null;
   send: string;
+  phrase?: boolean;
 }
 
 /** Видимый символ и его место в HTML: сущность `&lt;` — один символ. */
@@ -71,7 +72,7 @@ function visibleText(html: string): VisibleText {
 function buildCommand(name: string, arg: string, rule: SlashRule | undefined): Pick<Command, "label" | "send"> {
   const raw = arg ? `${name} ${arg}` : name;
   if (!rule) return { label: null, send: raw };
-  // Без аргумента подпись «Подтвердить #%s» бессмысленна — показываем команду.
+  // Без аргумента подпись «Подтвердить #%s» бессмысленна.
   if (!arg && rule.label.includes("%s")) return { label: null, send: name };
   const fill = (template: string): string => {
     if (template.includes("%s")) return template.replace("%s", () => arg).trim();
@@ -124,7 +125,10 @@ function findInProse(text: string, before: string, rules: readonly SlashRule[]):
 }
 
 /** `код` целиком из команды: границы известны, аргументы берём все. */
-function commandFromCode(codeHtml: string, rules: readonly SlashRule[]): Pick<Command, "label" | "send"> | null {
+function commandFromCode(
+  codeHtml: string,
+  rules: readonly SlashRule[],
+): (Pick<Command, "label" | "send"> & { text: string }) | null {
   // Подсветка масок внутри обратных кавычек приходит текстом тега, а не тегом.
   const text = visibleText(codeHtml).text.replace(/<span class="md-[^>]*>|<\/span>/g, "").trim();
   const m = /^(\/\p{L}[\p{L}\p{N}_-]*)(?:\s+(.+))?$/u.exec(text);
@@ -133,12 +137,13 @@ function commandFromCode(codeHtml: string, rules: readonly SlashRule[]): Pick<Co
   if (PLACEHOLDER.test(arg)) return null;
   const rule = ruleFor(m[1], rules);
   if (!rule && ROOT_DIRS.has(m[1].slice(1).toLowerCase())) return null;
-  const built = buildCommand(m[1], arg, rule && (rule.withArg || !arg) ? rule : undefined);
-  return { label: built.label ?? built.send, send: built.send };
+  return { text, ...buildCommand(m[1], arg, rule && (rule.withArg || !arg) ? rule : undefined) };
 }
 
-function link(command: Pick<Command, "send">, inner: string): string {
-  return `<a class="md-cmd" role="button" data-cmd="${escapeHtml(command.send)}">${inner}</a>`;
+function link(command: Pick<Command, "label" | "send" | "phrase">, inner: string): string {
+  const klass = command.phrase ? "md-cmd md-cmd--phrase" : "md-cmd";
+  const title = command.label && !command.phrase ? ` title="${escapeHtml(command.label)}"` : "";
+  return `<a class="${klass}" role="button"${title} data-cmd="${escapeHtml(command.send)}">${inner}</a>`;
 }
 
 /** Вставить ссылки в фрагмент; подсветка масок остаётся парной. */
@@ -160,7 +165,7 @@ function applyCommands(html: string, visible: VisibleText, commands: readonly Co
     }
     const balanced = !closeBefore && open.length === 0;
     const text = visible.text.slice(command.start, command.end);
-    const inner = command.label !== null ? escapeHtml(command.label) : balanced ? source : escapeHtml(text);
+    const inner = command.phrase ? escapeHtml(command.label ?? text) : balanced ? source : escapeHtml(text);
     out += html.slice(cursor, from) + closeBefore + link(command, inner) + open.join("");
     cursor = to;
   }
@@ -195,7 +200,7 @@ export function linkifyCommandsHtml(html: string, options: LinkifyOptions = {}):
         const inner = parts.slice(i + 1, last).join("");
         const command = name === "code" ? commandFromCode(inner, slash) : null;
         const complete = !options.live || hasTextFrom(last + 1);
-        out += command && complete ? link(command, escapeHtml(command.label ?? "")) : parts.slice(i, last + 1).join("");
+        out += command && complete ? link(command, escapeHtml(command.text)) : parts.slice(i, last + 1).join("");
         before = visibleText(inner).text.slice(-1);
         i = last + 1;
         continue;
@@ -225,7 +230,7 @@ export function linkifyCommandsHtml(html: string, options: LinkifyOptions = {}):
       const rule = phrases.find((item) => item.pattern.test(line));
       if (rule) {
         const start = visible.text.indexOf(line);
-        commands = [{ start, end: start + line.length, label: rule.label, send: rule.send ?? line }];
+        commands = [{ start, end: start + line.length, label: rule.label, send: rule.send ?? line, phrase: true }];
         if (more) phraseCount += 1;
       }
     }
