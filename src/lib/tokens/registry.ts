@@ -26,7 +26,7 @@ import {
 } from "@/crypto/token-cipher";
 import { CryptoUnavailableError } from "@/crypto/subtle";
 import { isValidTokenName, normalizeTokenName, tokenNameKey, tokensToValues } from "@/domain/token/format";
-import { valuesToTokens, type SubstitutionResult } from "@/domain/token/substitute";
+import { createMasker, type Masker, type SubstitutionResult } from "@/domain/token/substitute";
 import { withDeclensions } from "./morph/service";
 import type { TransferEntry } from "./transfer";
 import { planMerge, type MergeConflict, type MergePolicy } from "./merge";
@@ -168,6 +168,19 @@ export function entriesForSession(
   entries: readonly TokenEntry[] = tokenEntries.value,
 ): TokenEntry[] {
   return entries.filter((entry) => tokenInSession(entry, sessionId));
+}
+
+/**
+ * Весь справочник, но записи этого диалога и общие — первыми.
+ *
+ * При одинаковом значении подстановка берёт первую запись, поэтому порядок
+ * решает, чьим именем закроется значение.
+ */
+export function entriesFirstForSession(sessionId: string | null | undefined): TokenEntry[] {
+  const own = entriesForSession(sessionId);
+  if (own.length === tokenEntries.value.length) return tokenEntries.value;
+  const seen = new Set(own);
+  return [...own, ...tokenEntries.value.filter((entry) => !seen.has(entry))];
 }
 
 /**
@@ -421,7 +434,15 @@ export function replaceValues(
   onHit?: (hit: { name: string; form: string }) => void,
   entries?: readonly TokenEntry[],
 ): SubstitutionResult {
-  return valuesToTokens(text, withDeclensions(entries ?? tokenEntries.value), onHit);
+  return valueMasker(entries)(text, onHit);
+}
+
+/** Та же подстановка для пачки текстов: справочник готовится один раз. */
+export function valueMasker(entries?: readonly TokenEntry[]): Masker {
+  return createMasker(
+    withDeclensions(entries ?? tokenEntries.value),
+    tokenEntries.value.map((entry) => entry.name),
+  );
 }
 
 export interface ImportSummary {

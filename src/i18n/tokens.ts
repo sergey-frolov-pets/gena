@@ -75,6 +75,9 @@ const en = {
     "This connection is set to protected mode only. Chat cannot switch it off — change it in Connections, in the agent settings.",
   "chat.tokenModeNoEntries":
     "Protected mode is on. The dictionary is empty for now — select text in the input field and press “Make token”, or add a match in the table.",
+  "chat.uncheckableFiles":
+    "Not sent: the contents of {files} cannot be checked for personal data. Remove the attachment or send it in a regular chat.",
+  "chat.uncheckableImages": "images",
   "chat.tokenGuard":
     "Not sent: the token dictionary is unavailable, so the message could reach the agent with real values. Open the dictionary and check the entries.",
   "chat.viewTokens": "Show tokens",
@@ -234,6 +237,9 @@ const ru = {
     "Защиту выбирают при создании чата, снять её потом нельзя.",
   "chat.tokenModeNoEntries":
     "Защищённый режим включён. Справочник пока пуст — выделите текст в поле ввода и нажмите «Сделать токеном» или добавьте соответствие в таблице.",
+  "chat.uncheckableFiles":
+    "Не отправлено: содержимое ({files}) нельзя проверить на персональные данные. Уберите вложение или отправьте его в обычном чате.",
+  "chat.uncheckableImages": "изображения",
   "chat.tokenGuard":
     "Не отправлено: справочник подстановок не прочитан, и сообщение могло уйти агенту с настоящими значениями. Откройте «Справочник» и проверьте записи.",
   "chat.viewTokens": "Показать токены",
@@ -489,6 +495,9 @@ const de = {
   "chat.tokenModeOff": "Die Sitzung speichert wieder Klartext.",
   "chat.tokenModeNoEntries":
     "Geschützter Modus ist an. Das Wörterbuch ist noch leer — markieren Sie Text im Eingabefeld und tippen Sie auf «Token erstellen», oder fügen Sie einen Eintrag in der Tabelle hinzu.",
+  "chat.uncheckableFiles":
+    "Nicht gesendet: Der Inhalt von {files} kann nicht auf personenbezogene Daten geprüft werden. Entfernen Sie den Anhang oder senden Sie ihn in einem normalen Chat.",
+  "chat.uncheckableImages": "Bilder",
   "chat.tokenGuard":
     "Nicht gesendet: das Token-Wörterbuch ist nicht verfügbar, daher könnte die Nachricht mit echten Werten beim Agenten ankommen. Öffnen Sie das Wörterbuch und prüfen Sie die Einträge.",
 } as const satisfies LocaleMessages;
@@ -653,6 +662,9 @@ const es = {
   "chat.tokenModeOff": "La sesión vuelve a guardar texto plano.",
   "chat.tokenModeNoEntries":
     "El modo protegido está activo. El diccionario aún está vacío: selecciona texto en el campo y pulsa «Crear token», o añade una entrada en la tabla.",
+  "chat.uncheckableFiles":
+    "No enviado: no se puede comprobar si el contenido de {files} incluye datos personales. Quita el adjunto o envíalo en un chat normal.",
+  "chat.uncheckableImages": "imágenes",
   "chat.tokenGuard":
     "No enviado: el diccionario de tokens no está disponible, así que el mensaje podría llegar al agente con los valores reales. Abre el diccionario y revisa las entradas.",
 } as const satisfies LocaleMessages;
@@ -817,6 +829,9 @@ const pt = {
   "chat.tokenModeOff": "A sessão volta a guardar texto simples.",
   "chat.tokenModeNoEntries":
     "Modo protegido ativo. O dicionário ainda está vazio — selecione texto no campo e toque em «Criar token», ou adicione uma entrada na tabela.",
+  "chat.uncheckableFiles":
+    "Não enviado: não é possível verificar se o conteúdo de {files} inclui dados pessoais. Remova o anexo ou envie-o num chat normal.",
+  "chat.uncheckableImages": "imagens",
   "chat.tokenGuard":
     "Não enviado: o dicionário de tokens não está disponível, por isso a mensagem pode chegar ao agente com os valores reais. Abra o dicionário e verifique as entradas.",
 } as const satisfies LocaleMessages;
@@ -974,6 +989,9 @@ const zh = {
   "chat.tokenModeOn": "会话保存令牌，值由词典替换。",
   "chat.tokenModeOff": "会话已恢复保存明文。",
   "chat.tokenModeNoEntries": "保护模式已开启。词典还是空的——在输入框中选中文字后点「创建令牌」，或在表格里添加一条。",
+  "chat.uncheckableFiles":
+    "未发送：无法检查 {files} 的内容是否包含个人数据。请移除附件，或在普通聊天中发送。",
+  "chat.uncheckableImages": "图片",
   "chat.tokenGuard": "未发送：令牌词典不可用，消息可能带着真实值到达智能体。请打开词典检查条目。",
 } as const satisfies LocaleMessages;
 
@@ -1132,6 +1150,9 @@ const ja = {
   "chat.tokenModeOn": "セッションはトークンを保存し、値は辞書が差し込みます。",
   "chat.tokenModeOff": "セッションは再び平文を保存します。",
   "chat.tokenModeNoEntries": "保護モードがオンです。辞書はまだ空です。入力欄でテキストを選択して「トークン化」を押すか、表に項目を追加してください。",
+  "chat.uncheckableFiles":
+    "送信しませんでした：{files} の内容に個人データが含まれるか確認できません。添付を外すか、通常のチャットで送信してください。",
+  "chat.uncheckableImages": "画像",
   "chat.tokenGuard": "送信しませんでした：トークン辞書が利用できないため、実値のままエージェントに届くおそれがあります。辞書を開いて項目を確認してください。",
 } as const satisfies LocaleMessages;
 
@@ -1292,6 +1313,9 @@ const hi = {
   "chat.tokenModeOff": "सत्र फिर से सादा टेक्स्ट रखता है।",
   "chat.tokenModeNoEntries":
     "सुरक्षित मोड चालू है। शब्दकोश अभी खाली है — इनपुट फ़ील्ड में टेक्स्ट चुनें और «टोकन बनाएँ» दबाएँ, या तालिका में प्रविष्टि जोड़ें।",
+  "chat.uncheckableFiles":
+    "नहीं भेजा: {files} की सामग्री में निजी डेटा है या नहीं, यह जाँचा नहीं जा सकता। अटैचमेंट हटाएँ या उसे सामान्य चैट में भेजें।",
+  "chat.uncheckableImages": "चित्र",
   "chat.tokenGuard":
     "नहीं भेजा: टोकन शब्दकोश उपलब्ध नहीं है, इसलिए संदेश असली मानों के साथ एजेंट तक पहुँच सकता है। शब्दकोश खोलकर प्रविष्टियाँ जाँचें।",
 } as const satisfies LocaleMessages;
@@ -1453,6 +1477,9 @@ const ar = {
   "chat.tokenModeOff": "تعود الجلسة إلى حفظ النص العادي.",
   "chat.tokenModeNoEntries":
     "الوضع المحمي مفعّل. القاموس فارغ حتى الآن — حدّد نصًا في حقل الإدخال واضغط «إنشاء رمز»، أو أضف إدخالًا في الجدول.",
+  "chat.uncheckableFiles":
+    "لم يُرسَل: لا يمكن فحص محتوى {files} بحثًا عن بيانات شخصية. أزل المرفق أو أرسله في محادثة عادية.",
+  "chat.uncheckableImages": "الصور",
   "chat.tokenGuard":
     "لم يُرسَل: قاموس الرموز غير متاح، لذا قد تصل الرسالة إلى الوكيل بقيم حقيقية. افتح القاموس وتحقّق من الإدخالات.",
 } as const satisfies LocaleMessages;

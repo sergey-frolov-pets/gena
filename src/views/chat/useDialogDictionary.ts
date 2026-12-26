@@ -183,7 +183,11 @@ export function useDialogDictionary(deps: DialogDictionaryDeps) {
     const direct = sessionEntries.value.find((entry) => tokenNameKey(entry.name) === key);
     if (direct) return direct.value;
     const alias = aliasByName(dialogAliases.value, name);
-    if (!alias) return undefined;
+    if (!alias) {
+      // Значение из чужого диалога агент получает под чужим именем и так же
+      // отвечает. Имена уникальны на весь справочник, поэтому значение то самое.
+      return deps.tokenEntryByName(name)?.value;
+    }
     const sourceKey = tokenNameKey(alias.source);
     return sessionEntries.value.find((entry) => tokenNameKey(entry.name) === sourceKey)?.value;
   }

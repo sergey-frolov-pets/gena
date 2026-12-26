@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { TokenGuardError } from "@/lib/tokens/outgoing";
+import { tokenEntries, tokensBroken, tokensLoaded } from "@/lib/tokens/registry";
+import { deleteTokenRecord, putTokenRecord } from "@/storage/tokens";
 import { sendToAgent, trimHistory, AgentClientError } from "@/lib/agent/agent-client";
 import type { Agent, Message } from "@/storage/types";
 
@@ -99,5 +102,43 @@ describe("sendToAgent", () => {
         history: [],
       }, fakeFetch),
     ).rejects.toThrow(/reply/);
+  });
+});
+
+describe("sendToAgent: значения справочника не уходят ни одним путём", () => {
+  const entry = { id: "t", name: "имя1", value: "Пётр Йолкин", createdAt: 1, updatedAt: 1 };
+  const send = async () => {
+    let body = "";
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      body = String(init.body);
+      return new Response(JSON.stringify({ reply: "ok" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const history = [{ ...msg("1"), content: "я Пётр Йолкин" }];
+    const request = { message: "Пётр Йолкин тут", sessionId: "s", settings: agent.settings, history };
+    await sendToAgent(agent, "secret", request, fakeFetch);
+    return body;
+  };
+
+  afterEach(() => {
+    tokenEntries.value = [];
+    tokensLoaded.value = false;
+    tokensBroken.value = 0;
+  });
+
+  it("вызывающий забыл подстановку — её делает последний рубеж", async () => {
+    tokenEntries.value = [entry];
+    tokensLoaded.value = true;
+    const body = await send();
+    expect(body).toContain("⟦имя1⟧ тут");
+    expect(body).toContain("я ⟦имя1⟧");
+    expect(body).not.toContain("Йолкин");
+  });
+
+  it("запись не расшифрована — запроса нет", async () => {
+    await putTokenRecord({
+      id: "broken", name: "x", nameKey: "x", sealedValue: "enc:tk1:bad.bad", createdAt: 1, updatedAt: 1,
+    });
+    await expect(send()).rejects.toBeInstanceOf(TokenGuardError);
+    await deleteTokenRecord("broken");
   });
 });

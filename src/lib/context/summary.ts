@@ -11,6 +11,7 @@
  */
 
 import { sendToAgent } from "@/lib/agent/agent-client";
+import { forAgent } from "@/lib/tokens/outgoing";
 import { SUMMARY_SOURCE_LIMIT, truncateContext } from "@/lib/context/context-bridge";
 import { sessionToMarkdown } from "@/lib/session/session-export";
 import type { Agent, CachedSummary, Message, Session } from "@/storage/types";
@@ -204,7 +205,8 @@ export function cleanSummary(raw: string): string {
 /** Считает саммари выбранным агентом. Сеть — одна отправка без истории. */
 export async function summarize(options: SummarizeOptions): Promise<Omit<SummaryResult, "coveredMessageCount" | "coveredUntil">> {
   const { agent, apiKey, title } = options;
-  const source = truncateContext(options.body, SUMMARY_SOURCE_LIMIT);
+  // Подстановка — до обрезки: половину значения на краю она уже не узнает.
+  const source = truncateContext(forAgent(options.body), SUMMARY_SOURCE_LIMIT);
   if (!source.text.trim()) {
     throw new Error("нечего сжимать: текст пустой");
   }

@@ -149,4 +149,13 @@ describe("useDialogDictionary", () => {
     expect(groups.dictionary).toContain("имя");
     expect(groups.dialog).toEqual(["случайное"]);
   });
+
+  it("токен из чужого диалога раскрывается, но своим не становится", () => {
+    const h = setup({
+      sessionId: "s1",
+      entries: [{ id: "a", name: "имя1", value: "Пётр Йолкин", sessionId: "s2", shared: false }],
+    });
+    expect(h.dialogTokenLookup("имя1")).toBe("Пётр Йолкин");
+    expect(h.sessionEntries.value).toEqual([]);
+  });
 });
