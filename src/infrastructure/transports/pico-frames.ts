@@ -42,6 +42,11 @@ export type PicoEvent =
       model?: string;
       usage?: unknown;
     }
+  /**
+   * Картинки инструмента, показанные посреди хода (`kind: "tool_media"`).
+   * Ход они не завершают: прикладываются к ответу, который придёт следом.
+   */
+  | { type: "toolMedia"; id: string; attachments: TransportAttachment[] }
   /** Сообщение без `kind`: ответ, его стрим-обновление или служебная плашка. */
   | {
       type: "text";
@@ -68,6 +73,9 @@ function parseMessage(payload: Record<string, unknown>): PicoEvent {
   const kind = str(payload.kind);
   if (kind === "thought" || kind === "tool_calls") {
     return { type: "step", id, kind, content, model, usage: payload.usage };
+  }
+  if (kind === "tool_media") {
+    return { type: "toolMedia", id, attachments: parseIncomingAttachments(payload.attachments) };
   }
   if (kind) {
     return { type: "other" };

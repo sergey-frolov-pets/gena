@@ -23,7 +23,12 @@ import {
 import { delay, withTimeout } from "./pico-page";
 import { LinkRecovery } from "./pico-recovery";
 import { TurnTimers } from "./pico-timers";
-import type { TransportEvents, TransportReply, TransportRequest } from "./types";
+import type {
+  TransportAttachment,
+  TransportEvents,
+  TransportReply,
+  TransportRequest,
+} from "./types";
 
 const CONNECT_ATTEMPTS = 3;
 const CONNECT_BACKOFF_MS = 1_000;
@@ -79,6 +84,8 @@ class PicoTurn {
   private readonly seenSteps = new Set<string>();
   /** Финальный ответ; `null` — ответа ещё не было (только заглушка/шаги). */
   private reply: EventOf<"text"> | null = null;
+  /** Картинки инструментов этого хода по адресу: догон приносит кадры повторно. */
+  private readonly toolMedia = new Map<string, TransportAttachment>();
   /** `error`-кадр, которому ещё даём шанс оказаться шумом. */
   private pendingError: AgentClientError | null = null;
   private settled = false;
@@ -316,7 +323,17 @@ class PicoTurn {
         // Догон отдаёт и кадры уже показанного ответа: `message_id` совпадает с
         // историей ленты. Принять его за ответ — значит закрыть новый ход старым
         // текстом и не дождаться настоящего.
-        if (!this.knownIds.has(event.id)) this.showText(event);
+        if (this.knownIds.has(event.id)) {
+          // Картинки, пришедшие перед показанным ответом, — тоже из прошлого хода.
+          this.toolMedia.clear();
+          return;
+        }
+        this.showText(event);
+        return;
+      case "toolMedia":
+        for (const item of event.attachments) {
+          this.toolMedia.set(item.url, item);
+        }
         return;
     }
   }
@@ -397,10 +414,14 @@ class PicoTurn {
   // --- Конец хода ---
 
   private succeed({ id, content, attachments, model }: EventOf<"text">): void {
+    const all = new Map(this.toolMedia);
+    for (const item of attachments) {
+      all.set(item.url, item);
+    }
     this.finish(() =>
       this.resolve({
         reply: content,
-        ...(attachments.length > 0 ? { attachments } : {}),
+        ...(all.size > 0 ? { attachments: [...all.values()] } : {}),
         ...(id ? { serverId: id } : {}),
         ...(model ? { model } : {}),
       }),
