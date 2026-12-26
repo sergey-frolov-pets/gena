@@ -138,13 +138,22 @@ async function fetchFirstOk(
   pageOrigin?: string,
 ): Promise<{ response: Response; url: string }> {
   let failure: unknown = new Error("media request failed");
-  for (const url of mediaUrlCandidates(address, path, pageOrigin)) {
+  const urls = mediaUrlCandidates(address, path, pageOrigin);
+  for (const url of urls) {
     try {
       const response = await fetchImpl(url, {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
-      if (response.ok) return { response, url };
-      failure = new Error(`media request failed: ${response.status}`);
+      // Статический хостинг на чужой путь может отдать саму страницу с кодом 200:
+      // это не вложение, спрашиваем следующий адрес. Сам агент (последний адрес)
+      // может отдать и настоящий HTML-документ.
+      const isPage =
+        url !== urls[urls.length - 1] &&
+        (response.headers?.get("content-type") ?? "").startsWith("text/html");
+      if (response.ok && !isPage) return { response, url };
+      failure = new Error(
+        isPage ? "media request returned a page" : `media request failed: ${response.status}`,
+      );
     } catch (error) {
       failure = error;
     }

@@ -81,7 +81,9 @@ export interface UsageRecord {
  * пузырь: это незавершённый ход, и человек об этом должен узнать, а не гадать,
  * завис интерфейс или модель промолчала. Мысли и карточки инструментов
  * ответом не считаются: они не текст для чтения.
+ *
+ * Картинка или файл без подписи — это ответ: агент так отдаёт готовый документ.
  */
-export function isAnswerlessTurn(reply: string, heardText: boolean): boolean {
-  return !heardText && reply.trim().length === 0;
+export function isAnswerlessTurn(reply: string, heardText: boolean, attachments = 0): boolean {
+  return attachments === 0 && !heardText && reply.trim().length === 0;
 }

@@ -3406,6 +3406,8 @@ async function collectIncoming(
         }),
       );
     } catch {
+      // Картинка не скачалась: оставляем карточку с путём, а не пустое место.
+      result.push(fileAttachmentFromIncoming({ ...item, kind: "file" }));
       attachError.value = t("chat.attachIncomingError");
     }
   }

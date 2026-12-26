@@ -244,6 +244,22 @@ describe("pico-ws transport", () => {
     });
   });
 
+  it("модель упала после картинки: картинка доходит вместе с плашкой", async () => {
+    const { p, ws } = await connect();
+    const notice = "⚠️ Не смог обработать сообщение. Технические детали записал в лог.";
+    ws.frame(toolMedia("t1", "/pico/media/d1"));
+    ws.frame({ type: "message.create", payload: { content: notice, message_id: "n1" } });
+    // Связь живая, но ответа модели так и нет.
+    for (let i = 0; i < 25; i++) {
+      await vi.advanceTimersByTimeAsync(25_000);
+      ws.frame({ type: "pong", id: "x" });
+    }
+
+    const result = await p;
+    expect(result.reply).toBe(notice);
+    expect(result.attachments?.map((item) => item.url)).toEqual(["/pico/media/d1"]);
+  });
+
   it("догон не переносит картинку прошлого хода в новый ответ", async () => {
     const history = [{ id: "a", serverId: "srv-old" }] as unknown as Message[];
     const p = makePicoTransport(ctor).send(req({ history }), {});

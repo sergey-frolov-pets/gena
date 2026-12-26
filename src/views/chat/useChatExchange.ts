@@ -271,7 +271,7 @@ export function useChatExchange<T>(deps: ChatExchangeDeps<T>) {
           },
         },
       });
-      if (isAnswerlessTurn(response.reply, sawText)) {
+      if (isAnswerlessTurn(response.reply, sawText, response.incoming?.length)) {
         // Ход закрылся без текста. Пустой пузырь молчит так же, как зависший
         // экран, поэтому показываем плашку: у неё уже есть кнопка «Повторить».
         failed = true;

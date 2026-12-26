@@ -84,6 +84,8 @@ class PicoTurn {
   private readonly seenSteps = new Set<string>();
   /** Финальный ответ; `null` — ответа ещё не было (только заглушка/шаги). */
   private reply: EventOf<"text"> | null = null;
+  /** Последняя служебная плашка: если ход на ней и закончился, она — его итог. */
+  private noticeText = "";
   /** Картинки инструментов этого хода по адресу: догон приносит кадры повторно. */
   private readonly toolMedia = new Map<string, TransportAttachment>();
   /** `error`-кадр, которому ещё даём шанс оказаться шумом. */
@@ -119,7 +121,11 @@ class PicoTurn {
         if (this.pendingError) this.fail(this.pendingError);
       },
       onNoticeIdle: () => {
-        if (this.reply === null) {
+        if (this.reply !== null) return;
+        // Модель не ответила, но инструмент уже прислал картинки: отдаём их.
+        if (this.toolMedia.size > 0) {
+          this.succeed({ type: "text", id: "", content: this.noticeText, attachments: [] });
+        } else {
           this.fail(new AgentClientError("turn ended with a notice", undefined, "ws_timeout"));
         }
       },
@@ -398,6 +404,7 @@ class PicoTurn {
     // Если после неё ничего не придёт — ход действительно умер.
     if (this.reply === null && isTurnNotice(content)) {
       this.ev.onNotice?.(content);
+      this.noticeText = content;
       this.timers.armNotice();
       return;
     }
