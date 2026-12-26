@@ -60,7 +60,8 @@ export function readInitialFontSize(): number {
 }
 
 export function readInitialChatWidth(): number {
-  const saved = Number(readStorage(STORAGE_CHAT_WIDTH));
+  // Number(null) — это 0: без проверки первый запуск получал бы минимум вместо 960.
+  const saved = Number(readStorage(STORAGE_CHAT_WIDTH) || NaN);
   if (!Number.isFinite(saved)) return DEFAULT_CHAT_WIDTH;
   return Math.min(CHAT_WIDTH_MAX, Math.max(CHAT_WIDTH_MIN, Math.round(saved)));
 }
