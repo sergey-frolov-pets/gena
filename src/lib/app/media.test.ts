@@ -1,7 +1,8 @@
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   absoluteMediaUrl,
+  fetchMediaBlob,
   fileAttachmentFromIncoming,
   filenameFromDisposition,
   getCachedMedia,
@@ -108,6 +109,21 @@ describe("absoluteMediaUrl", () => {
 describe("getCachedMedia", () => {
   it("без скачивания возвращает undefined", () => {
     expect(getCachedMedia("wss://pico.test", "/pico/media/none")).toBeUndefined();
+  });
+});
+
+describe("fetchMediaBlob", () => {
+  it("страница вместо картинки на своём домене — берём с домена агента", async () => {
+    const createObjectURL = vi.fn(() => "blob:ok");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL }));
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
+      const own = String(url).startsWith("https://agent.example");
+      return new Response("x", { headers: { "content-type": own ? "image/png" : "text/html" } });
+    });
+    await expect(
+      fetchMediaBlob("wss://agent.example/pico/ws", "k", "/pico/media/html-first", fetchImpl),
+    ).resolves.toBe("blob:ok");
+    vi.unstubAllGlobals();
   });
 });
 

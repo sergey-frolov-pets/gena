@@ -11,6 +11,10 @@ describe("isAnswerlessTurn", () => {
     expect(isAnswerlessTurn("", true)).toBe(false);
   });
 
+  it("вложение без подписи — тоже ответ", () => {
+    expect(isAnswerlessTurn("", false, 1)).toBe(false);
+  });
+
   it("непустой ответ — обычный ход", () => {
     expect(isAnswerlessTurn("ответ", false)).toBe(false);
   });

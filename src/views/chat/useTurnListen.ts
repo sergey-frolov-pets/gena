@@ -134,7 +134,7 @@ export function useTurnListen(deps: TurnListenDeps) {
       });
       // Пустой ответ после догона — не «ответ», а оборванный ход: пусть
       // вызывающий повторит реплику, иначе человек увидит тишину.
-      if (isAnswerlessTurn(response.reply, heardText)) return "silent";
+      if (isAnswerlessTurn(response.reply, heardText, response.attachments?.length)) return "silent";
       const incoming = await deps.collectIncoming(agent, key, response.attachments ?? []);
       // Догон вернул ответ, который уже лежит в истории (тот же `serverId`):
       // не добавляем второй раз и не озвучиваем повторно.
