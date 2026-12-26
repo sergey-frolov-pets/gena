@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
       <div class="brand">
         <img class="brand-icon" :src="brandIcon" alt="" aria-hidden="true" />
         <div class="brand-text">
-          <strong class="brand-name">{{ t("app.name") }} <span class="brand-version" :title="t('app.footer.versionHint')">{{ APP_VERSION }}</span></strong>
+          <strong class="brand-name">{{ t("app.name") }} <span class="brand-version" :title="t('app.footer.versionHint')">v{{ APP_VERSION }}</span></strong>
           <span class="brand-sub">AI chat</span>
         </div>
       </div>
@@ -769,7 +769,9 @@ onBeforeUnmount(() => {
 
 .brand-version {
   flex: none;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -840,7 +842,7 @@ onBeforeUnmount(() => {
   border-radius: 0;
 }
 
-/* Широкий экран: колонка диалога по центру, ширина — из меню (--chat-width). */
+/* Широкий экран: мессенджер на всю область. Ширину диалога (--chat-width) держит MessengerShell. */
 @media (min-width: 721px) {
   .content--flush {
     align-items: center;
@@ -857,7 +859,6 @@ onBeforeUnmount(() => {
 
   .content--flush :deep(.messenger .chat-panel) {
     width: 100%;
-    border-inline: 0;
   }
 
   .content--flush :deep(.messenger-chat-host) {

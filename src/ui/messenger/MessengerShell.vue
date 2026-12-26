@@ -416,8 +416,16 @@ function placeKeyOfRecent(row: RecentRow): string {
   return rowPlaceId(row) ?? LOCAL_PLACE_ID;
 }
 
+/** Чат на сервере знает серверный id проекта, на устройстве — локальный: ключ у них общий. */
 function projectKeyOf(projectId: string | null | undefined): string {
-  return projectId || LIST_GROUP_NONE;
+  return projectOfMark(projectId)?.id ?? LIST_GROUP_NONE;
+}
+
+/** «Проект (Место)»: проекты с одним названием на разных серверах различимы. */
+function projectGroupTitle(key: string): string {
+  const project = projectOfMark(key);
+  if (!project) return t("messenger.projectNone");
+  return `${project.name} (${placeTitleOf(project.serverId ?? LOCAL_PLACE_ID)})`;
 }
 
 function agentKeyOfNames(names: readonly string[]): string {
@@ -446,10 +454,7 @@ function serverAgentNames(room: ServerPeopleRoom): string[] {
 
 function groupTitle(mode: ListGroupMode, key: string): string {
   if (mode === LIST_GROUP_PLACE) return placeTitleOf(key);
-  if (mode === LIST_GROUP_PROJECT) {
-    if (key === LIST_GROUP_NONE) return t("messenger.projectNone");
-    return projectMarkName(key) || t("messenger.projectNone");
-  }
+  if (mode === LIST_GROUP_PROJECT) return projectGroupTitle(key);
   if (mode === LIST_GROUP_AGENT) return key || t("messenger.groupNoAgent");
   return "";
 }
@@ -2874,6 +2879,13 @@ async function onInviteAccepted(): Promise<void> {
 }
 .messenger__chat :deep(.messenger-chat-host) {
   display: flex;
+}
+/* Широкий экран: колонка диалога по центру, ширина — из меню «Оформление» (--chat-width). */
+@media (min-width: 721px) {
+  .messenger__chat :deep(.chat-panel) {
+    max-width: var(--chat-width, 960px);
+    margin-inline: auto;
+  }
 }
 /* Путь уже показан крошками: старая полоска вкладок спорит с новым чатом. */
 .messenger__chat :deep(.chat-panel__tabbar) {

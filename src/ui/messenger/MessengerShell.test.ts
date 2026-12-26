@@ -2,11 +2,12 @@
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agents, appendMessage, loadSessions, sessions, sessionsLoaded, setActiveProject } from "@/lib/app/store";
-import { closeDb, getSession, listAllMessages, listRooms, putAgent, putInvite, putMessage, putProject, putRoom, putSession } from "@/storage/db";
+import { closeDb, getSession, listAllMessages, listRooms, putAgent, putInvite, putMessage, putProject, putRoom, putServer, putSession } from "@/storage/db";
 import { inviteCode } from "@/domain/messenger/invite";
 import type { Agent } from "@/storage/types";
 import { publishBusySessions } from "@/lib/chat/busy-sessions";
 import MessengerShell from "./MessengerShell.vue";
+import { makeServer, makeSession } from "./test-kit";
 
 vi.mock("@/storage/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/storage/db")>();
@@ -1097,6 +1098,30 @@ describe("MessengerShell", () => {
     expect(wrapper.text()).not.toContain("Recent chats");
     const row = wrapper.findAll(".messenger-row").find((item) => item.text().includes("Смета"));
     expect(row!.get(".messenger-row__detail").text()).toBe("Helper");
+  });
+
+  it("группа по проектам подписана проектом и местом", async () => {
+    const base = { sessionIds: [], createdAt: 1, updatedAt: 1 };
+    await putServer(makeServer("srv"));
+    await putProject({ ...base, id: "p-local", name: "Дача" });
+    await putProject({ ...base, id: "p-remote", name: "Дача", serverId: "srv", remoteId: "r-1" });
+    const chats = [
+      makeSession("local-chat", { projectId: "p-local", updatedAt: 4 }),
+      makeSession("server-chat", { projectId: "p-remote", updatedAt: 3 }),
+      makeSession("server-id-chat", { projectId: "r-1", updatedAt: 2 }),
+      makeSession("free-chat"),
+    ];
+    for (const chat of chats) await putSession(chat);
+    sessions.value = chats;
+    sessionsLoaded.value = true;
+    agents.value = [agent()];
+    const wrapper = mountShell();
+    await flushPromises();
+    await openFilter(wrapper);
+    await wrapper.get("[data-list=group]").setValue("project");
+    await expect
+      .poll(() => wrapper.findAll(".messenger__label").map((item) => item.text()))
+      .toEqual(["Дача (This device)", "Дача (Сервер srv)", "No project"]);
   });
 
   it("первый запуск ведёт к подключениям и не показывает поиск и фильтр", async () => {
