@@ -5,8 +5,9 @@
  * файл — с теми же значениями открытым текстом. Байты pdf или docx подстановкой
  * не поправить, поэтому вместо такого файла уходит его текст с токенами.
  *
- * Файлы без извлечённого текста (архивы, слишком большие) проверить нечем:
- * у них закрывается только имя.
+ * Файлы без извлечённого текста (архивы, слишком большие) и картинки проверить
+ * нечем: в защищённом диалоге они не уходят (`uncheckableFiles`), в обычном
+ * закрывается только имя.
  */
 
 import type { PreparedDocument } from "@/domain/documents";
@@ -16,6 +17,19 @@ import { replaceValues } from "./registry";
 export interface SafeDocumentOptions extends AgentExitContext {
   /** Диалог в защищённом режиме: исходный pdf/docx/xlsx не уходит вовсе. */
   protectedMode: boolean;
+}
+
+/**
+ * Вложения, которые нельзя проверить на персональные данные: имена файлов и
+ * `imagesLabel`, если есть картинки. Защищённый диалог с ними не отправляется.
+ */
+export function uncheckableFiles(
+  images: readonly unknown[],
+  docs: readonly PreparedDocument[],
+  imagesLabel: string,
+): string[] {
+  const names = docs.filter((doc) => !doc.text).map((doc) => doc.name);
+  return images.length > 0 ? [imagesLabel, ...names] : names;
 }
 
 /** Текст файла: UTF-8/UTF-16, а если это не они — Windows-1251 (выгрузки 1С, банков). */

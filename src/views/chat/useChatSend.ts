@@ -18,7 +18,7 @@ import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
 import { resolveContext, withContext } from "@/lib/context/context-resolve";
 import { mergeProjectPreamble } from "@/lib/project/project-preamble";
 import { forAgent } from "@/lib/tokens/outgoing";
-import { documentForAgent } from "@/lib/tokens/safe-document";
+import { documentForAgent, uncheckableFiles } from "@/lib/tokens/safe-document";
 import { AUTONOMOUS_TURN_LIMIT } from "@/domain/messenger/autonomous";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/domain/images";
@@ -204,6 +204,15 @@ export function useChatSend(deps: ChatSendDeps) {
       error.value = deps.t("chat.error.noKey");
       return false;
     }
+    // Вью проверяет это до очистки поля; здесь — для очереди и прочих путей.
+    const protectedMode = deps.isTokenSession(session);
+    if (protectedMode) {
+      const files = uncheckableFiles(payload.images, payload.docs, deps.t("chat.uncheckableImages"));
+      if (files.length > 0) {
+        error.value = deps.t("chat.uncheckableFiles", { files: files.join(", ") });
+        return false;
+      }
+    }
     // Справочник подстановок должен быть прочитан: иначе нельзя гарантировать,
     // что настоящие значения не уйдут агенту. Не прочитан — не отправляем.
     if (!deps.tokensReady()) {
@@ -223,7 +232,6 @@ export function useChatSend(deps: ChatSendDeps) {
       text = fixed.text;
     }
 
-    const protectedMode = deps.isTokenSession(session);
     /** Первый ход диалога: ещё нет истории (или только что создали запись). */
     let firstTurn = false;
     if (!session) {

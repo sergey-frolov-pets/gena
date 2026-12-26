@@ -12,7 +12,10 @@ import type { Agent, Message, Session } from "@/storage/types";
 import type { ChatSendDeps, SendQueueItem } from "./useChatSend";
 
 vi.mock("@/lib/tokens/outgoing", () => ({ forAgent: (text: string) => text }));
-vi.mock("@/lib/tokens/safe-document", () => ({ documentForAgent: async (doc: unknown) => doc }));
+vi.mock("@/lib/tokens/safe-document", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/tokens/safe-document")>("@/lib/tokens/safe-document")),
+  documentForAgent: async (doc: unknown) => doc,
+}));
 vi.mock("@/domain/documents", () => ({
   documentsToMessage: (text: string) => text,
   documentToUploads: async () => [{ dataUrl: "", filename: "", contentType: "" }],
@@ -159,6 +162,20 @@ describe("useChatSend.dispatch", () => {
     await expect(s.api.dispatch(payload, true)).resolves.toBe(false);
     expect(loadTokens).toHaveBeenCalledTimes(1);
     expect(s.error.value).toBe("chat.tokenGuard");
+  });
+
+  it("защищённый диалог не отправляет картинки и архивы, обычный — отправляет", async () => {
+    const zip = { kind: "file", name: "a.zip", text: "", bytes: 1 } as never;
+    const files = { ...payload, images: [{ dataUrl: "data:" }] as never, docs: [zip] };
+    const s = setup({ isTokenSession: vi.fn(() => true) });
+    await expect(s.api.dispatch(files, true)).resolves.toBe(false);
+    expect(s.error.value).toBe("chat.uncheckableFiles");
+    expect(s.appendMessage).not.toHaveBeenCalled();
+    expect(s.exchange).not.toHaveBeenCalled();
+
+    const open = setup();
+    await expect(open.api.dispatch(files, true)).resolves.toBe(true);
+    expect(open.exchange).toHaveBeenCalled();
   });
 
   it("лимит вызовов исчерпан — отказ без записи в историю", async () => {

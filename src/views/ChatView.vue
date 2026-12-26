@@ -203,6 +203,7 @@ import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
 import { canAutoSend, type VoiceSendState } from "@/lib/tokens/voice-send";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
+import { uncheckableFiles } from "@/lib/tokens/safe-document";
 import { historyFor, visibleHistory } from "@/application/history";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
@@ -2648,6 +2649,15 @@ async function gatePrivacySend(): Promise<boolean> {
   return true;
 }
 
+/** Вложения, которые не проверить, защищённый диалог не отправляет; поле не чистим. */
+function blockUncheckable(): boolean {
+  if (!isTokenSession(activeSession.value)) return false;
+  const files = uncheckableFiles(pendingImages.value, pendingDocs.value, t("chat.uncheckableImages"));
+  if (files.length === 0) return false;
+  error.value = t("chat.uncheckableFiles", { files: files.join(", ") });
+  return true;
+}
+
 /**
  * Отправка в защищённом режиме: сначала показать токены (не значения),
  * спросить подтверждение, при open-ПД — модалка щита.
@@ -2668,6 +2678,7 @@ async function send(): Promise<void> {
     await deliverSendNow();
     return;
   }
+  if (blockUncheckable()) return;
 
   const wasShowingValues = viewValues.value;
   const normalized = normalizeTokenForms(draft.value);
@@ -2701,6 +2712,7 @@ async function send(): Promise<void> {
 
 /** После явного подтверждения — только щит по open-ПД, без повторного баннера. */
 async function sendNow(): Promise<void> {
+  if (blockUncheckable()) return;
   if (await gatePrivacySend()) return;
   await deliverSendNow();
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DocumentKind, PreparedDocument } from "@/domain/documents";
 import { tokenEntries, tokensLoaded } from "./registry";
-import { documentForAgent } from "./safe-document";
+import { documentForAgent, uncheckableFiles } from "./safe-document";
 
 function doc(kind: DocumentKind, name: string, text: string, data: BlobPart = text): PreparedDocument {
   return { kind, name, text, bytes: 10, truncated: false, data: new Blob([data]), mime: "x/y" };
@@ -14,6 +14,13 @@ beforeEach(() => {
 afterEach(() => {
   tokenEntries.value = [];
   tokensLoaded.value = false;
+});
+
+it("uncheckableFiles: картинки и файлы без текста", () => {
+  const docs = [doc("text", "a.txt", "x"), doc("file", "b.zip", "")];
+  expect(uncheckableFiles([], docs, "фото")).toEqual(["b.zip"]);
+  expect(uncheckableFiles([1], [], "фото")).toEqual(["фото"]);
+  expect(uncheckableFiles([], [docs[0]], "фото")).toEqual([]);
 });
 
 describe("documentForAgent", () => {
