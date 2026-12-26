@@ -171,6 +171,7 @@ import {
   type TokenEntry,
 } from "@/lib/tokens/registry";
 import { formatToken, normalizeTokenForms, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { repairTokens } from "@/domain/token/repair";
 import { findSelectionEntry } from "@/domain/token/selection";
 import { restoreRemovedTokenNames } from "@/domain/privacy/restore-removed";
 import {
@@ -196,6 +197,7 @@ import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
 import { canAutoSend, type VoiceSendState } from "@/lib/tokens/voice-send";
 import { loadMorph } from "@/lib/tokens/morph/service";
 import { forAgent, tokensReady } from "@/lib/tokens/outgoing";
+import { uncheckableFiles } from "@/lib/tokens/safe-document";
 import { historyFor, visibleHistory } from "@/application/history";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { useDialogDictionary } from "@/views/chat/useDialogDictionary";
@@ -332,7 +334,12 @@ function storedContent(text: string, session?: Session | null): string {
   if (!isTokenSession(session)) return text;
   // В историю диалога попадают только его токены и общие. Чужое значение
   // остаётся текстом: агенту его всё равно закроет forAgent при отправке.
-  return replaceValues(text, undefined, entriesForSession(session?.id ?? null)).text;
+  // Ответ модели мог исказить скобки или имя токена — сначала чиним запись.
+  const names = [
+    ...tokenEntries.value.map((entry) => entry.name),
+    ...(session?.tokenAliases ?? []).map((alias) => alias.name),
+  ];
+  return replaceValues(repairTokens(text, names), undefined, entriesForSession(session?.id ?? null)).text;
 }
 
 /**
@@ -2607,6 +2614,15 @@ async function gatePrivacySend(): Promise<boolean> {
   return true;
 }
 
+/** Вложения, которые не проверить, защищённый диалог не отправляет; поле не чистим. */
+function blockUncheckable(): boolean {
+  if (!isTokenSession(activeSession.value)) return false;
+  const files = uncheckableFiles(pendingImages.value, pendingDocs.value, t("chat.uncheckableImages"));
+  if (files.length === 0) return false;
+  error.value = t("chat.uncheckableFiles", { files: files.join(", ") });
+  return true;
+}
+
 /**
  * Отправка в защищённом режиме: сначала показать токены (не значения),
  * спросить подтверждение, при open-ПД — модалка щита.
@@ -2627,6 +2643,7 @@ async function send(): Promise<void> {
     await deliverSendNow();
     return;
   }
+  if (blockUncheckable()) return;
 
   const wasShowingValues = viewValues.value;
   const normalized = normalizeTokenForms(draft.value);
@@ -2660,6 +2677,7 @@ async function send(): Promise<void> {
 
 /** После явного подтверждения — только щит по open-ПД, без повторного баннера. */
 async function sendNow(): Promise<void> {
+  if (blockUncheckable()) return;
   if (await gatePrivacySend()) return;
   await deliverSendNow();
 }
@@ -3211,7 +3229,10 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSessionForDraft(agent.id, sessionTitle(text));
+  const created = await createSessionForDraft(
+    agent.id,
+    sessionTitle(isTokenSession(null) ? forAgent(text) : text),
+  );
   pendingCreatedTitle.value = "";
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);

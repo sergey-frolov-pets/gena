@@ -11,6 +11,7 @@
 import { AgentClientError } from "@/lib/agent/agent-client";
 import { AgentKeyCipherError } from "@/crypto/agent-key-cipher";
 import { CryptoUnavailableError } from "@/crypto/subtle";
+import { TokenGuardError } from "@/lib/tokens/outgoing";
 import { translateForLocale } from "@/i18n";
 import { DEFAULT_LOCALE } from "@/i18n/constants";
 import type { LocaleKey, TranslateFn } from "@/i18n/types";
@@ -58,6 +59,9 @@ export function describeCipherError(error: AgentKeyCipherError, t: TranslateFn =
 export function describeError(error: unknown, t: TranslateFn = tDefault): string {
   if (error instanceof CryptoUnavailableError) {
     return t("errors.cipher.insecure");
+  }
+  if (error instanceof TokenGuardError) {
+    return t("chat.tokenGuard");
   }
   if (error instanceof AgentKeyCipherError) {
     return describeCipherError(error, t);

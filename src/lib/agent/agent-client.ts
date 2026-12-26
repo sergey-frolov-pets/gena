@@ -12,6 +12,7 @@ import { getTransport, type TransportEvents } from "@/infrastructure/transports"
 import type { TransportAttachment, TransportUpload } from "@/infrastructure/transports/types";
 import type { CancelResult } from "@/infrastructure/transports/types";
 import { trimHistory } from "@/infrastructure/transports/history";
+import { sealRequest } from "@/lib/tokens/outgoing";
 
 export interface AgentRequest {
   message: string;
@@ -53,9 +54,10 @@ export interface SendOptions {
 export async function sendToAgent(
   agent: Agent,
   apiKey: string,
-  request: AgentRequest,
+  rawRequest: AgentRequest,
   options?: SendOptions | typeof fetch,
 ): Promise<AgentResponse> {
+  const request = await sealRequest(rawRequest);
   const opts: SendOptions =
     typeof options === "function" ? { fetchImpl: options } : (options ?? {});
   if (agent.protocol === "model_pool" || agent.protocol === "model_mix") {

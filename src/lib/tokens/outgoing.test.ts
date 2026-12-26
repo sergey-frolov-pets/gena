@@ -72,6 +72,15 @@ describe("tokens/outgoing: что уходит агенту", () => {
     expect(list[0].content).toBe("у меня 2 345 678 ₽");
   });
 
+  it("одно значение в двух диалогах — имя берётся из своего", () => {
+    withEntries([
+      { ...entry, id: "a", name: "сумма1", sessionId: "s1", shared: false },
+      { ...entry, id: "b", name: "сумма2", sessionId: "s2", shared: false },
+    ]);
+    expect(forAgent("2345678", { sessionId: "s2" })).toBe("⟦сумма2⟧");
+    expect(historyForAgent([{ content: "2345678", sessionId: "s1" }])[0].content).toBe("⟦сумма1⟧");
+  });
+
   it("справочник не прочитан — отправка запрещена", () => {
     expect(tokensReady()).toBe(false);
     withEntries([entry]);
