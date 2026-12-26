@@ -276,6 +276,11 @@ function runTurn(
   return new Promise<TransportReply>((resolve, reject) => {
     /** Финальный ответ; `null` — ответа ещё не было (только заглушка/шаги). */
     let reply: FinalFrame | null = null;
+    /**
+     * Картинки инструментов, показанные посреди хода (`kind: "tool_media"`).
+     * Ход они не завершают: прикладываются к ответу, который придёт следом.
+     */
+    let toolMedia: TransportAttachment[] = [];
     let settled = false;
     let quietTimer: ReturnType<typeof setTimeout> | null = null;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -378,8 +383,13 @@ function runTurn(
 
     function withAttachments(): TransportReply {
       const base: TransportReply = { reply: reply?.content ?? "" };
-      if (reply?.attachments && reply.attachments.length > 0) {
-        base.attachments = reply.attachments;
+      // Догон после обрыва приносит те же кадры ещё раз — повторы по адресу убираем.
+      const byUrl = new Map<string, TransportAttachment>();
+      for (const item of [...toolMedia, ...(reply?.attachments ?? [])]) {
+        if (!byUrl.has(item.url)) byUrl.set(item.url, item);
+      }
+      if (byUrl.size > 0) {
+        base.attachments = [...byUrl.values()];
       }
       if (reply?.id) {
         base.serverId = reply.id;
@@ -793,10 +803,16 @@ function runTurn(
         // историей ленты. Принять его за ответ — значит закрыть новый ход старым
         // текстом и не дождаться настоящего.
         if (frameId && knownIds.has(frameId)) {
+          // Картинки, пришедшие перед показанным ответом, — тоже из прошлого хода.
+          toolMedia = [];
           return;
         }
         if (kind === "thought" || kind === "tool_calls") {
           setAux(payload, kind);
+          return;
+        }
+        if (kind === "tool_media") {
+          toolMedia.push(...parseIncomingAttachments(payload.attachments));
           return;
         }
         if (kind) {
