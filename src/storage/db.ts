@@ -322,6 +322,7 @@ export async function deleteSession(id: string): Promise<void> {
     await msgStore.delete(key);
   }
   await tx.done;
+  messagesChanged(id);
 }
 
 // ---------- Projects ----------
@@ -409,9 +410,28 @@ function cloneForDb<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+type MessagesListener = (sessionId: string) => void;
+const messagesListeners = new Set<MessagesListener>();
+
+/**
+ * Узнавать, в каком диалоге записали или удалили сообщения.
+ *
+ * Список диалогов держит историю в памяти и по этому сигналу перечитывает
+ * только изменённые диалоги. Зовётся после записи. Возвращает отписку.
+ */
+export function onMessagesChanged(listener: MessagesListener): () => void {
+  messagesListeners.add(listener);
+  return () => messagesListeners.delete(listener);
+}
+
+function messagesChanged(sessionId: string): void {
+  for (const listener of messagesListeners) listener(sessionId);
+}
+
 export async function putMessage(message: Message): Promise<void> {
   const db = await getDb();
   await db.put("messages", cloneForDb(message));
+  messagesChanged(message.sessionId);
 }
 
 export async function listMessages(sessionId: string): Promise<Message[]> {
@@ -430,7 +450,11 @@ export async function listAllMessages(): Promise<Message[]> {
 
 export async function deleteMessage(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete("messages", id);
+  const tx = db.transaction("messages", "readwrite");
+  const stored = await tx.store.get(id);
+  await tx.store.delete(id);
+  await tx.done;
+  if (stored) messagesChanged(stored.sessionId);
 }
 
 export async function deleteMessagesBySession(sessionId: string): Promise<void> {
@@ -442,6 +466,7 @@ export async function deleteMessagesBySession(sessionId: string): Promise<void> 
     await store.delete(key);
   }
   await tx.done;
+  messagesChanged(sessionId);
 }
 
 // ---------- Usage (счётчик вызовов агента за сутки) ----------

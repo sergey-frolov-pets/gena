@@ -41,6 +41,11 @@ export function placeOfSession(session: {
   return { kind: "local", placeId: LOCAL_PLACE_ID };
 }
 
+/** Id места сессии. `null` — серверный диалог, у которого место ещё не записано. */
+export function placeIdOfSession(session: { serverId?: string; serverRef?: string }): string | null {
+  return placeOfSession(session).placeId;
+}
+
 /** Место проекта: `serverId` проекта — запись сервера, иначе локальное место. */
 export function placeIdOfProject(project: { serverId?: string }): string {
   const serverId = project.serverId?.trim() ?? "";
