@@ -232,8 +232,6 @@ export const appMessages = {
   "messenger.gitMissing": "O servidor do projeto não está disponível.",
   "subscriptions.title": "Subscrições",
   "subscriptions.lead": "Saldos dos fornecedores pela API e restos manuais. As chaves não aparecem.",
-  "subscriptions.manual": "Linhas manuais",
-  "subscriptions.manualEmpty": "Ainda não há linhas manuais.",
   "subscriptions.kind": "Tipo",
   "subscriptions.expires": "Validade",
   "subscriptions.row": "Nome",

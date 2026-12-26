@@ -232,8 +232,6 @@ export const appMessages = {
   "messenger.gitMissing": "项目服务器不可用。",
   "subscriptions.title": "订阅",
   "subscriptions.lead": "接口返回的服务商余额和手动余量。密钥不会显示。",
-  "subscriptions.manual": "手动行",
-  "subscriptions.manualEmpty": "还没有手动行。",
   "subscriptions.kind": "类型",
   "subscriptions.expires": "到期",
   "subscriptions.row": "名称",

@@ -20,6 +20,7 @@
   --accent: #4f8cff;
   --danger: #e5534b;
   --ok: #3fb950;
+  --budget-low: #d29922;
   /* Фон строки списка: едва теплее или холоднее панели, без яркого пятна. */
   --reply-unanswered: #252220;
   --reply-unread: #1a2422;
@@ -69,6 +70,7 @@
   --accent: #0969da;
   --danger: #cf222e;
   --ok: #1a7f37;
+  --budget-low: #9a6700;
   --reply-unanswered: #f6f3ee;
   --reply-unread: #eef4f0;
   --tokens-bg: #fdecec;

@@ -232,8 +232,6 @@ export const appMessages = {
   "messenger.gitMissing": "プロジェクトのサーバーに届きません。",
   "subscriptions.title": "サブスクリプション",
   "subscriptions.lead": "API の残高と手動の残額です。キーは表示しません。",
-  "subscriptions.manual": "手動の行",
-  "subscriptions.manualEmpty": "手動の行はまだありません。",
   "subscriptions.kind": "種類",
   "subscriptions.expires": "期限",
   "subscriptions.row": "名前",

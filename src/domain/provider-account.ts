@@ -3,6 +3,8 @@
  * Нет поля в ответе — в таблице пусто, цифры не подставляются из памяти.
  */
 
+import { deepSeekBudgets, moonshotBudgets, openRouterBudgets, type BlockedModel, type Budget } from "./provider-budget";
+
 export type ProviderKind =
   | "openrouter"
   | "openai"
@@ -11,6 +13,7 @@ export type ProviderKind =
   | "anthropic"
   | "mistral"
   | "gemini"
+  | "moonshot"
   | "unknown";
 
 export interface ProviderProfile {
@@ -27,6 +30,7 @@ const TOP_UP: Record<ProviderKind, string> = {
   anthropic: "https://console.anthropic.com/settings/billing",
   mistral: "https://console.mistral.ai/billing",
   gemini: "https://aistudio.google.com/apikey",
+  moonshot: "https://platform.kimi.ai/",
   unknown: "",
 };
 
@@ -51,20 +55,33 @@ export function providerProfile(address: string): ProviderProfile {
               ? "mistral"
               : host.endsWith("googleapis.com")
                 ? "gemini"
-                : "unknown";
+                : host.endsWith("moonshot.ai") || host.endsWith("moonshot.cn")
+                  ? "moonshot"
+                  : "unknown";
+  // У китайской площадки Moonshot отдельный кабинет и отдельные ключи.
+  if (host.endsWith("moonshot.cn")) return { kind, topUpUrl: "https://platform.kimi.com/" };
   return { kind, topUpUrl: TOP_UP[kind] };
 }
 
+/** Провайдеры, у которых остаток можно спросить обычным ключом. */
+export function reportsBudget(kind: ProviderKind): boolean {
+  return kind === "openrouter" || kind === "deepseek" || kind === "moonshot";
+}
+
 export interface AccountFacts {
-  /** Остаток в деньгах, как отдал провайдер. */
-  money: string;
-  /** Бесплатный или квотный остаток. */
-  free: string;
+  /** Все остатки и лимиты, которые отдал провайдер. */
+  budgets: Budget[];
+  /** Расход по ключу в USD, если провайдер его считает. */
+  spent?: { day: number; month: number };
+  /** Ключ рабочий, но общий баланс счёта ему не показывают. */
+  balanceHidden?: boolean;
+  /** Модели на паузе до сброса квоты (сообщает шлюз). */
+  blocked?: BlockedModel[];
   /** Срок ключа, если провайдер его сообщил. */
   expiresAt: string;
 }
 
-const EMPTY: AccountFacts = { money: "", free: "", expiresAt: "" };
+const EMPTY: AccountFacts = { budgets: [], expiresAt: "" };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
@@ -94,48 +111,18 @@ function expiryFrom(record: Record<string, unknown> | null): string {
   return formatExpiry(record.expires_at ?? record.expiresAt ?? record.expiry ?? record.expires);
 }
 
-/** OpenRouter: кредиты и, если есть, срок ключа. */
-export function parseOpenRouterAccount(credits: unknown, keyInfo: unknown): AccountFacts {
-  const creditData = asRecord(asRecord(credits)?.data) ?? asRecord(credits);
+/** OpenRouter: все бюджеты, расход по ключу и срок. `credits` = null — баланс ключу не отдали. */
+export function parseOpenRouterAccount(credits: unknown, keyInfo: unknown, now: number = Date.now()): AccountFacts {
   const keyData = asRecord(asRecord(keyInfo)?.data) ?? asRecord(keyInfo);
-  let money = "";
-  if (creditData) {
-    const total = Number(creditData.total_credits);
-    const used = Number(creditData.total_usage);
-    if (Number.isFinite(total) && Number.isFinite(used)) {
-      money = `${(total - used).toFixed(2)} USD`;
-    }
-  }
-  let free = "";
-  if (keyData) {
-    if (keyData.is_free_tier === true) free = "free";
-    const left = text(keyData.limit_remaining);
-    const limit = text(keyData.limit);
-    if (left && limit) free = free ? `${free}, ${left}/${limit}` : `${left}/${limit}`;
-    else if (left) free = free ? `${free}, ${left}` : left;
-  }
-  return { money, free, expiresAt: expiryFrom(keyData) };
-}
-
-/** DeepSeek: все валюты денежного и подаренного баланса. */
-export function parseDeepSeekBalance(payload: unknown): AccountFacts {
-  const root = asRecord(payload);
-  const infos = Array.isArray(root?.balance_infos) ? root.balance_infos : [];
-  const money: string[] = [];
-  const free: string[] = [];
-  let expiresAt = "";
-  for (const item of infos) {
-    const row = asRecord(item);
-    if (!row) continue;
-    const currency = text(row.currency) || "USD";
-    const total = text(row.total_balance);
-    const granted = text(row.granted_balance);
-    if (total) money.push(`${total} ${currency}`);
-    if (granted && granted !== "0" && granted !== "0.00") free.push(`${granted} ${currency}`);
-    expiresAt = expiresAt || expiryFrom(row);
-  }
-  if (money.length === 0 && free.length === 0) return EMPTY;
-  return { money: money.join(", "), free: free.join(", "), expiresAt: expiresAt || expiryFrom(root) };
+  const budgets = openRouterBudgets(credits, keyInfo, now);
+  const day = keyData?.usage_daily;
+  const month = keyData?.usage_monthly;
+  return {
+    budgets,
+    ...(typeof day === "number" && typeof month === "number" ? { spent: { day, month } } : {}),
+    ...(budgets.some((item) => item.kind === "balance") ? {} : { balanceHidden: true }),
+    expiresAt: expiryFrom(keyData),
+  };
 }
 
 /**
@@ -319,25 +306,31 @@ async function getJson(url: string, apiKey: string, headers: Record<string, stri
   return response.json();
 }
 
-/** Запросить баланс и срок ключа. Неизвестный провайдер — пустые поля, без запроса. */
+/** Запросить бюджеты и срок ключа. Провайдер их не отдаёт — пустые поля, без запроса. */
 export async function fetchAccount(address: string, apiKey: string): Promise<AccountFacts> {
   const { kind } = providerProfile(address);
-  if (!apiKey || kind === "unknown" || kind === "openai" || kind === "groq" || kind === "anthropic" || kind === "mistral" || kind === "gemini") {
-    return EMPTY;
-  }
+  if (!apiKey || !reportsBudget(kind)) return EMPTY;
   if (kind === "openrouter") {
     const creditsUrl = endpoint(address, "/api/v1/credits");
     const keyUrl = endpoint(address, "/api/v1/key");
     if (!creditsUrl || !keyUrl) return EMPTY;
+    // Обычному ключу `/credits` отвечает 403, и это не поломка. А `/key` отдают
+    // любому рабочему ключу: его ошибку показываем.
     const [credits, keyInfo] = await Promise.all([
       getJson(creditsUrl, apiKey).catch(() => null),
-      getJson(keyUrl, apiKey).catch(() => null),
+      getJson(keyUrl, apiKey),
     ]);
     return parseOpenRouterAccount(credits, keyInfo);
   }
+  if (kind === "moonshot") {
+    const url = endpoint(address, "/v1/users/me/balance");
+    if (!url) return EMPTY;
+    const currency = new URL(url).hostname.endsWith(".cn") ? "CNY" : "USD";
+    return { ...EMPTY, budgets: moonshotBudgets(await getJson(url, apiKey), currency) };
+  }
   const balanceUrl = endpoint(address, "/user/balance");
   if (!balanceUrl) return EMPTY;
-  return parseDeepSeekBalance(await getJson(balanceUrl, apiKey));
+  return { ...EMPTY, budgets: deepSeekBudgets(await getJson(balanceUrl, apiKey)) };
 }
 
 /** Идентификаторы из OpenAI-совместимого `/models`. */
@@ -441,7 +434,10 @@ export function readSnapshots(): Record<string, AccountSnapshot> {
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== "object" || parsed === null) return {};
-    return parsed as Record<string, AccountSnapshot>;
+    // Снимки до 0.2.313 хранили остаток готовой строкой: чисел в них нет, ждём обновления.
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, AccountSnapshot>).filter(([, item]) => Array.isArray(item?.budgets)),
+    );
   } catch {
     return {};
   }

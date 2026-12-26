@@ -240,8 +240,6 @@ export const appMessages = {
   "messenger.gitMissing": "Сервер проекта недоступен.",
   "subscriptions.title": "Подписки",
   "subscriptions.lead": "Остатки провайдеров по API и ручные строки. Ключи не показываются.",
-  "subscriptions.manual": "Ручные строки",
-  "subscriptions.manualEmpty": "Ручных строк пока нет.",
   "subscriptions.kind": "Вид",
   "subscriptions.expires": "Срок",
   "subscriptions.row": "Название",

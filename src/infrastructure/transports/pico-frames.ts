@@ -136,6 +136,11 @@ export function cancelFrame(id: string): PicoFrame {
   return { type: "cancel", id, timestamp: Date.now(), payload: {} };
 }
 
+/** Просьба прислать балансы провайдеров, которые знает шлюз. */
+export function budgetFrame(): PicoFrame {
+  return { type: "budget.get", id: newId(), timestamp: Date.now(), payload: {} };
+}
+
 /** Просьба прислать кадры новее `since` (Unix-мс). */
 export function resumeFrame(since: number): PicoFrame {
   return {

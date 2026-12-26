@@ -232,8 +232,6 @@ export const appMessages = {
   "messenger.gitMissing": "خادم المشروع غير متاح.",
   "subscriptions.title": "الاشتراكات",
   "subscriptions.lead": "أرصدة المزودين من الواجهة والصفوف اليدوية. المفاتيح لا تظهر.",
-  "subscriptions.manual": "صفوف يدوية",
-  "subscriptions.manualEmpty": "لا صفوف يدوية بعد.",
   "subscriptions.kind": "النوع",
   "subscriptions.expires": "المهلة",
   "subscriptions.row": "الاسم",
