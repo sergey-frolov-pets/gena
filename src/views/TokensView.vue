@@ -1,26 +1,20 @@
 <script setup lang="ts">
 /**
- * Справочник подстановок: записи, ручной ввод, перенос файлом.
+ * Справочник масок: сначала список с поиском, правка — в отдельном окне,
+ * редкие настройки (основы имён, словарь, перенос) свёрнуты под списком.
  *
- * Значения показываются по кнопке: по умолчанию строка замаскирована.
- * Экспорт и импорт — один файл и один пароль (см. `lib/tokens/transfer.ts`).
+ * Значения закрыты точками, пока человек сам их не откроет.
  */
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useLocale } from "@/i18n";
-import { isLocaleKey, type LocaleKey } from "@/i18n/types";
 import {
-  importTokenEntries,
   loadTokens,
-  removeToken,
-  saveToken,
   tokenEntries,
   tokenIsCommon,
   tokensBroken,
   tokensLoaded,
-  transferEntries,
   type TokenEntry,
 } from "@/lib/tokens/registry";
-import { findConflicts, type MergeConflict, type MergePolicy } from "@/lib/tokens/merge";
 import {
   downloadMorph,
   loadMorph,
@@ -29,56 +23,122 @@ import {
   morphStatus,
   removeMorphDictionary,
 } from "@/lib/tokens/morph/service";
-import {
-  checkTransferPassword,
-  exportTokenFile,
-  importTokenFile,
-  TRANSFER_MIN_PASSWORD,
-  type TransferEntry,
-} from "@/lib/tokens/transfer";
-import ConfirmModal from "@/components/ConfirmModal.vue";
 import { loadNameBases, saveNameBases } from "@/domain/token/name-bases";
+import { listSessions } from "@/storage/db";
+import { describeTokenError } from "./tokens/describe-error";
+import { filterMasks, type MaskScope } from "./tokens/filter-masks";
+import TokenEditSheet from "./tokens/TokenEditSheet.vue";
+import TokenTransferPanel from "./tokens/TokenTransferPanel.vue";
 
 const { t, locale } = useLocale();
 
 const error = ref("");
 const notice = ref("");
-
-const editingId = ref<string | null>(null);
-const form = reactive({
-  name: "",
-  value: "",
-  variants: "",
-  note: "",
-  caseSensitive: false,
-  shared: true,
-});
+const query = ref("");
+const scope = ref<MaskScope>("all");
 const revealed = ref<Set<string>>(new Set());
 const savedId = ref("");
+/** Открытое окно: новая маска, правка записи или ничего. */
+const editing = ref<null | { entry?: TokenEntry }>(null);
+const sessionTitles = ref<Map<string, string>>(new Map());
 
-const filePassword = ref("");
-const filePassword2 = ref("");
-/** Текст выбранного файла: расшифровываем только по кнопке. */
-const importText = ref("");
-const importName = ref("");
-const pending = ref<TransferEntry[] | null>(null);
-const conflicts = ref<MergeConflict[]>([]);
-const perEntry = ref(false);
-const decisions = reactive<Record<string, MergePolicy>>({});
-const importing = ref(false);
-const exporting = ref(false);
+const nameBasesText = ref(loadNameBases().join("\n"));
+const nameBasesCount = ref(loadNameBases().length);
+const basesSaved = ref(false);
 
-const confirmDeleteId = ref("");
+const scopes = computed(() => [
+  { id: "all" as const, label: t("tokens.filterAll"), count: tokenEntries.value.length },
+  {
+    id: "shared" as const,
+    label: t("tokens.sheet.tabShared"),
+    count: tokenEntries.value.filter(tokenIsCommon).length,
+  },
+  {
+    id: "chat" as const,
+    label: t("tokens.filterChat"),
+    count: tokenEntries.value.filter((entry) => !tokenIsCommon(entry)).length,
+  },
+]);
 
-/** Скачать или обновить морфологический словарь. */
-async function runDownloadMorph(): Promise<void> {
-  await downloadMorph();
+const rows = computed(() =>
+  filterMasks(tokenEntries.value, query.value, scope.value, locale.value),
+);
+
+const allRevealed = computed(
+  () => rows.value.length > 0 && rows.value.every((entry) => revealed.value.has(entry.id)),
+);
+
+onMounted(async () => {
+  void loadMorph();
+  void listSessions()
+    .then((list) => {
+      sessionTitles.value = new Map(list.map((session) => [session.id, session.title]));
+    })
+    .catch(() => undefined);
+  try {
+    await loadTokens();
+  } catch (e) {
+    error.value = describeTokenError(e, t);
+  }
+});
+
+function toggleReveal(id: string): void {
+  const next = new Set(revealed.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  revealed.value = next;
 }
 
-/** Убрать словарь с устройства: падежи снова только из ручных вариантов. */
-async function runRemoveMorph(): Promise<void> {
-  await removeMorphDictionary();
+function toggleRevealAll(): void {
+  const next = new Set(revealed.value);
+  const hide = allRevealed.value;
+  for (const entry of rows.value) {
+    if (hide) next.delete(entry.id);
+    else next.add(entry.id);
+  }
+  revealed.value = next;
 }
+
+/** Где маска работает: везде или в одном чате. */
+function placeOf(entry: TokenEntry): string {
+  if (tokenIsCommon(entry)) return t("tokens.everywhere");
+  const title = entry.sessionId ? sessionTitles.value.get(entry.sessionId)?.trim() : "";
+  return title ? t("tokens.inChat", { title }) : t("tokens.oneChat");
+}
+
+function openEditor(entry?: TokenEntry): void {
+  error.value = "";
+  notice.value = "";
+  editing.value = { entry };
+}
+
+function onSaved(id: string): void {
+  editing.value = null;
+  savedId.value = id;
+  notice.value = t("tokens.saved");
+  // Сохранённая запись не должна пропасть за старым поиском или фильтром.
+  if (!rows.value.some((entry) => entry.id === id)) {
+    query.value = "";
+    scope.value = "all";
+  }
+}
+
+function onDeleted(): void {
+  editing.value = null;
+  notice.value = t("tokens.deleted");
+}
+
+function saveBases(): void {
+  const stored = saveNameBases(nameBasesText.value.split(/\n/));
+  nameBasesText.value = stored.join("\n");
+  nameBasesCount.value = stored.length;
+  basesSaved.value = true;
+}
+
+const morphState = computed(() => {
+  if (morphStatus.value === "loading") return `${Math.round(morphProgress.value * 100)}%`;
+  return t(morphStatus.value === "ready" ? "tokens.dict.on" : "tokens.dict.off");
+});
 
 function formatMorphSize(bytes: number): string {
   if (!bytes || bytes <= 0) return "—";
@@ -93,751 +153,417 @@ function formatLemmas(count: number): string {
     return String(count);
   }
 }
-
-const nameBasesText = ref(loadNameBases().join("\n"));
-
-function saveBases(): void {
-  const stored = saveNameBases(nameBasesText.value.split(/\n/));
-  nameBasesText.value = stored.join("\n");
-  notice.value = t("tokens.nameBasesSaved");
-}
-
-onMounted(async () => {
-  void loadMorph();
-  try {
-    await loadTokens();
-  } catch (e) {
-    error.value = describe(e);
-  }
-});
-
-/** Человеческий текст ошибки: по коду — перевод, иначе как есть. */
-function describe(e: unknown): string {
-  const code = (e as { code?: unknown }).code;
-  if (typeof code === "string" && isLocaleKey(`tokens.error.${code}`)) {
-    return t(`tokens.error.${code}` as LocaleKey, { min: TRANSFER_MIN_PASSWORD });
-  }
-  return e instanceof Error ? e.message : String(e);
-}
-
-function resetForm(): void {
-  editingId.value = null;
-  form.name = "";
-  form.value = "";
-  form.variants = "";
-  form.note = "";
-  form.caseSensitive = false;
-  // Новый токен из справочника общего: личный прячется в диалоге, а его здесь нет.
-  form.shared = true;
-}
-
-function startEdit(entry: TokenEntry): void {
-  error.value = "";
-  notice.value = "";
-  editingId.value = entry.id;
-  form.name = entry.name;
-  form.value = entry.value;
-  form.variants = (entry.variants ?? []).join("\n");
-  form.note = entry.note ?? "";
-  form.caseSensitive = entry.caseSensitive === true;
-  form.shared = tokenIsCommon(entry);
-  revealed.value = new Set([...revealed.value, entry.id]);
-}
-
-async function submit(): Promise<void> {
-  error.value = "";
-  notice.value = "";
-  try {
-    const saved = await saveToken({
-      id: editingId.value ?? undefined,
-      name: form.name,
-      value: form.value,
-      variants: form.variants.split("\n"),
-      note: form.note,
-      caseSensitive: form.caseSensitive,
-      // У новой записи нет диалога-хозяина: «не общий» спрятал бы её отовсюду.
-      shared: editingId.value ? form.shared : true,
-    });
-    savedId.value = saved.id;
-    resetForm();
-    notice.value = t("tokens.saved");
-  } catch (e) {
-    error.value = describe(e);
-  }
-}
-
-function toggleReveal(id: string): void {
-  const next = new Set(revealed.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  revealed.value = next;
-}
-
-function askDelete(id: string): void {
-  confirmDeleteId.value = id;
-}
-
-async function confirmDelete(): Promise<void> {
-  const id = confirmDeleteId.value;
-  confirmDeleteId.value = "";
-  if (!id) return;
-  error.value = "";
-  notice.value = "";
-  try {
-    await removeToken(id);
-    if (editingId.value === id) resetForm();
-    notice.value = t("tokens.deleted");
-  } catch (e) {
-    error.value = describe(e);
-  }
-}
-
-function masked(text: string): string {
-  const length = [...text].length;
-  return "•".repeat(Math.min(12, Math.max(4, length)));
-}
-
-/** Канон и ручные варианты — все формы записи, не только первая. */
-function formsOf(entry: TokenEntry): string[] {
-  const extra = (entry.variants ?? []).map((item) => item.trim()).filter((item) => item.length > 0);
-  return [entry.value, ...extra];
-}
-
-const pendingDelete = computed(() =>
-  tokenEntries.value.find((entry) => entry.id === confirmDeleteId.value) ?? null,
-);
-
-/** Проверка пароля файла: пустой, короткий и несовпадающий — разные подсказки. */
-function checkFilePassword(repeat: boolean): void {
-  const problem = checkTransferPassword(filePassword.value);
-  if (problem) throw Object.assign(new Error(problem), { code: problem });
-  if (repeat && filePassword.value !== filePassword2.value) {
-    throw Object.assign(new Error("password_mismatch"), { code: "password_mismatch" });
-  }
-}
-
-function fileName(): string {
-  const now = new Date();
-  const stamp = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0"),
-  ].join("");
-  return `gena-tokens-${stamp}.json`;
-}
-
-function download(name: string, text: string): void {
-  const blob = new Blob([text], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-async function runExport(): Promise<void> {
-  error.value = "";
-  notice.value = "";
-  exporting.value = true;
-  try {
-    checkFilePassword(true);
-    const entries = transferEntries();
-    if (entries.length === 0) {
-      throw Object.assign(new Error("no_entries"), { code: "no_entries" });
-    }
-    const file = await exportTokenFile(entries, filePassword.value);
-    download(fileName(), file);
-    filePassword.value = "";
-    filePassword2.value = "";
-    notice.value = t("tokens.transfer.exported", { count: entries.length });
-  } catch (e) {
-    error.value = describe(e);
-  } finally {
-    exporting.value = false;
-  }
-}
-
-function pickFile(event: Event): void {
-  error.value = "";
-  notice.value = "";
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  importName.value = file.name;
-  importText.value = "";
-  void file.text().then((text) => {
-    importText.value = text;
-  });
-}
-
-async function runImport(): Promise<void> {
-  error.value = "";
-  notice.value = "";
-  if (!importText.value) return;
-  importing.value = true;
-  try {
-    checkFilePassword(false);
-    const incoming = await importTokenFile(importText.value, filePassword.value);
-    const found = findConflicts(tokenEntries.value, incoming);
-    pending.value = incoming;
-    if (found.length === 0) {
-      await applyImport(() => "replace");
-      return;
-    }
-    conflicts.value = found;
-    perEntry.value = false;
-    for (const key of Object.keys(decisions)) delete decisions[key];
-    for (const conflict of found) decisions[conflict.nameKey] = "replace";
-  } catch (e) {
-    error.value = describe(e);
-  } finally {
-    importing.value = false;
-  }
-}
-
-async function applyImport(decide: (conflict: MergeConflict) => MergePolicy): Promise<void> {
-  if (!pending.value) return;
-  const summary = await importTokenEntries(pending.value, decide);
-  notice.value = t("tokens.transfer.imported", {
-    added: summary.added,
-    replaced: summary.replaced,
-    kept: summary.kept,
-  });
-  pending.value = null;
-  conflicts.value = [];
-  perEntry.value = false;
-  importText.value = "";
-  importName.value = "";
-  filePassword.value = "";
-}
-
-async function importReplaceAll(): Promise<void> {
-  error.value = "";
-  try {
-    await applyImport(() => "replace");
-  } catch (e) {
-    error.value = describe(e);
-  }
-}
-
-async function importKeepAll(): Promise<void> {
-  error.value = "";
-  try {
-    await applyImport(() => "keep");
-  } catch (e) {
-    error.value = describe(e);
-  }
-}
-
-async function importPerEntry(): Promise<void> {
-  error.value = "";
-  try {
-    await applyImport((conflict) => decisions[conflict.nameKey] ?? "replace");
-  } catch (e) {
-    error.value = describe(e);
-  }
-}
-
-function setDecision(key: string, policy: MergePolicy): void {
-  decisions[key] = policy;
-}
 </script>
 
 <template>
-  <section>
-    <h2>{{ t("tokens.title") }}</h2>
-    <p class="muted small">{{ t("tokens.intro") }}</p>
+  <section class="masks">
+    <header class="masks__head">
+      <h2>{{ t("app.nav.tokens") }}</h2>
+      <button type="button" class="primary masks__add" @click="openEditor()">
+        + {{ t("tokens.add") }}
+      </button>
+    </header>
+    <p class="muted masks__lead">{{ t("tokens.lead") }}</p>
 
-    <p v-if="error" class="tokens-banner is-error" role="alert">{{ error }}</p>
-    <p v-else-if="notice" class="tokens-banner is-ok" role="status">{{ notice }}</p>
-    <p v-if="tokensBroken > 0" class="tokens-banner is-warn">
+    <p v-if="tokensBroken > 0" class="masks__warn" role="alert">
       {{ t("tokens.error.broken", { count: tokensBroken }) }}
     </p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-else-if="notice" class="ok" role="status">{{ notice }}</p>
 
-    <section class="tokens-dict">
-      <h3 class="tokens-subtitle">{{ t("tokens.nameBases") }}</h3>
-      <p class="muted small">{{ t("tokens.nameBasesHint") }}</p>
-      <textarea v-model="nameBasesText" rows="4" :aria-label="t('tokens.nameBases')" />
-      <div class="tokens-actions">
-        <button type="button" class="is-primary" @click="saveBases">{{ t("tokens.save") }}</button>
-      </div>
-    </section>
-
-    <section class="tokens-dict">
-      <h3 class="tokens-subtitle">{{ t("tokens.dict.title") }}</h3>
-      <p class="muted small">{{ t("tokens.dict.intro") }}</p>
-      <p v-if="morphStatus === 'ready'" class="small">
-        {{
-          t("tokens.dict.ready", {
-            lemmas: formatLemmas(morphStats?.lemmas ?? 0),
-            size: formatMorphSize(morphStats?.bytes ?? 0),
-          })
-        }}
-      </p>
-      <p v-else-if="morphStatus === 'loading'" class="small">
-        {{ t("tokens.dict.loading", { percent: Math.round(morphProgress * 100) }) }}
-      </p>
-      <p v-else-if="morphStatus === 'error'" class="tokens-banner is-error" role="alert">
-        {{ t("tokens.dict.error") }}
-      </p>
-      <p v-else class="small muted">{{ t("tokens.dict.missing") }}</p>
-      <progress
-        v-if="morphStatus === 'loading'"
-        class="tokens-dict__progress"
-        :value="morphProgress"
-        max="1"
+    <p v-if="tokensLoaded && tokenEntries.length === 0" class="masks__empty">
+      {{ t("tokens.emptyMasks") }}
+    </p>
+    <template v-else-if="tokenEntries.length > 0">
+      <input
+        v-model="query"
+        type="search"
+        class="masks__search"
+        :placeholder="t('tokens.searchMasks')"
+        :aria-label="t('tokens.searchMasks')"
       />
-      <div class="tokens-actions">
+      <div class="masks__bar">
         <button
-          v-if="morphStatus !== 'ready'"
+          v-for="item in scopes"
+          :key="item.id"
           type="button"
-          class="is-primary"
-          :disabled="morphStatus === 'loading'"
-          @click="runDownloadMorph"
+          class="masks__chip"
+          :class="{ 'is-on': scope === item.id }"
+          :aria-pressed="scope === item.id"
+          @click="scope = item.id"
         >
-          {{ t("tokens.dict.download") }}
+          {{ item.label }} <span class="masks__num">{{ item.count }}</span>
         </button>
-        <template v-else>
-          <button type="button" @click="runDownloadMorph">
-            {{ t("tokens.dict.update") }}
-          </button>
-          <button type="button" class="is-danger" @click="runRemoveMorph">
-            {{ t("tokens.dict.remove") }}
-          </button>
-        </template>
+        <button
+          v-if="rows.length > 0"
+          type="button"
+          class="masks__all"
+          @click="toggleRevealAll"
+        >
+          {{ t(allRevealed ? "tokens.hideAll" : "tokens.showAll") }}
+        </button>
       </div>
-      <p class="muted small">{{ t("tokens.dict.priority") }}</p>
-    </section>
 
-    <form class="tokens-form" @submit.prevent="submit">
-      <label class="tokens-field">
-        <span>{{ t("tokens.name") }}</span>
-        <input v-model="form.name" type="text" maxlength="80" :placeholder="t('tokens.namePlaceholder')" />
-      </label>
-      <label class="tokens-field">
-        <span>{{ t("tokens.value") }}</span>
-        <input v-model="form.value" type="text" :placeholder="t('tokens.valuePlaceholder')" />
-      </label>
-      <label class="tokens-field">
-        <span>{{ t("tokens.variants") }}</span>
-        <textarea v-model="form.variants" rows="3" />
-        <small class="muted">{{ t("tokens.variantsHint") }}</small>
-      </label>
-      <label class="tokens-field">
-        <span>{{ t("tokens.note") }}</span>
-        <input v-model="form.note" type="text" :placeholder="t('tokens.notePlaceholder')" />
-      </label>
-      <label class="tokens-field tokens-field--check">
-        <input v-model="form.caseSensitive" type="checkbox" />
-        <span>{{ t("tokens.caseSensitive") }}</span>
-      </label>
-      <label v-if="editingId" class="tokens-field tokens-field--check">
-        <input v-model="form.shared" type="checkbox" />
-        <span>{{ t("tokens.shared") }}</span>
-      </label>
-      <div class="tokens-actions">
-        <button type="submit" class="is-primary">{{ t("tokens.save") }}</button>
-        <button v-if="editingId" type="button" @click="resetForm">{{ t("tokens.cancel") }}</button>
-      </div>
-    </form>
-
-    <p v-if="tokensLoaded && tokenEntries.length === 0" class="muted">{{ t("tokens.empty") }}</p>
-    <div v-else class="tokens-table-wrap">
-    <table class="tokens-table">
-      <thead>
-        <tr>
-          <th scope="col">{{ t("tokens.name") }}</th>
-          <th scope="col">{{ t("tokens.value") }}</th>
-          <th scope="col">{{ t("tokens.note") }}</th>
-          <th scope="col"><span class="tokens-visually-hidden">{{ t("tokens.sheet.actions") }}</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="entry in tokenEntries" :key="entry.id" :class="{ 'is-saved': entry.id === savedId }">
-          <td>
-            <strong class="tokens-name">⟦{{ entry.name }}⟧</strong>
-            <span
-              v-if="entry.caseSensitive"
-              class="tokens-case"
-              :title="t('tokens.caseSensitive')"
-              :aria-label="t('tokens.caseSensitive')"
-            >
-              Aa
+      <p v-if="rows.length === 0" class="masks__empty">{{ t("tokens.sheet.noMatch") }}</p>
+      <ul v-else class="masks__list">
+        <li
+          v-for="entry in rows"
+          :key="entry.id"
+          class="masks__row"
+          :class="{ 'is-saved': entry.id === savedId }"
+        >
+          <button
+            type="button"
+            class="masks__open"
+            :aria-label="`${t('tokens.edit')}: ${entry.name}`"
+            @click="openEditor(entry)"
+          >
+            <span class="masks__name">{{ entry.name }}</span>
+            <span class="masks__value">
+              <template v-if="revealed.has(entry.id)">
+                {{ [entry.value, ...(entry.variants ?? [])].join(" · ") }}
+              </template>
+              <template v-else>••••••••</template>
             </span>
-          </td>
-          <td>
-            <ul class="tokens-forms">
-              <li v-for="(formText, index) in formsOf(entry)" :key="index" class="tokens-value">
-                {{ revealed.has(entry.id) ? formText : masked(formText) }}
-              </li>
-            </ul>
-          </td>
-          <td class="muted small">{{ entry.note }}</td>
-          <td>
-            <div class="tokens-buttons">
-              <button type="button" class="tokens-mini" @click="toggleReveal(entry.id)">
-                {{ revealed.has(entry.id) ? t("tokens.hide") : t("tokens.reveal") }}
-              </button>
-              <button type="button" class="tokens-mini" @click="startEdit(entry)">
-                {{ t("tokens.edit") }}
-              </button>
-              <button type="button" class="tokens-mini is-danger" @click="askDelete(entry.id)">
-                {{ t("tokens.delete") }}
-              </button>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    </div>
-
-    <h3 class="tokens-subtitle">{{ t("tokens.transfer.title") }}</h3>
-    <p class="muted small">{{ t("tokens.transfer.intro", { min: TRANSFER_MIN_PASSWORD }) }}</p>
-
-    <div class="tokens-transfer">
-      <label class="tokens-field">
-        <span>{{ t("tokens.transfer.password") }}</span>
-        <input v-model="filePassword" type="password" autocomplete="new-password" />
-      </label>
-      <label class="tokens-field">
-        <span>{{ t("tokens.transfer.passwordRepeat") }}</span>
-        <input v-model="filePassword2" type="password" autocomplete="new-password" />
-      </label>
-      <div class="tokens-actions">
-        <button type="button" class="is-primary" :disabled="exporting" @click="runExport">
-          {{ t("tokens.transfer.export") }}
-        </button>
-      </div>
-
-      <div class="tokens-import">
-        <label class="file-btn">
-          <input type="file" accept="application/json,.json" @change="pickFile" />
-          {{ importName || t("tokens.transfer.import") }}
-        </label>
-        <button type="button" :disabled="importing || !importText" @click="runImport">
-          {{ t("tokens.transfer.import") }}
-        </button>
-      </div>
-    </div>
-
-    <div v-if="pending && conflicts.length > 0" class="tokens-conflict" role="group">
-      <p class="tokens-conflict__text">
-        {{ t("tokens.transfer.conflicts", { count: conflicts.length }) }}
-      </p>
-      <div class="tokens-actions">
-        <button type="button" class="is-primary" @click="importReplaceAll">
-          {{ t("tokens.transfer.replaceAll") }}
-        </button>
-        <button type="button" @click="importKeepAll">{{ t("tokens.transfer.keepAll") }}</button>
-        <button type="button" @click="perEntry = !perEntry">
-          {{ t("tokens.transfer.perEntry") }}
-        </button>
-      </div>
-      <ul v-if="perEntry" class="tokens-conflict__list">
-        <li v-for="conflict in conflicts" :key="conflict.nameKey">
-          <span class="tokens-conflict__name">⟦{{ conflict.name }}⟧</span>
-          <span class="tokens-conflict__choices">
-            <label>
-              <input
-                type="radio"
-                :name="`m-${conflict.nameKey}`"
-                :checked="decisions[conflict.nameKey] !== 'keep'"
-                @change="setDecision(conflict.nameKey, 'replace')"
-              />
-              {{ t("tokens.transfer.replaceOne") }}
-            </label>
-            <label>
-              <input
-                type="radio"
-                :name="`m-${conflict.nameKey}`"
-                :checked="decisions[conflict.nameKey] === 'keep'"
-                @change="setDecision(conflict.nameKey, 'keep')"
-              />
-              {{ t("tokens.transfer.keepOne") }}
-            </label>
-          </span>
+            <span class="masks__meta">
+              {{ placeOf(entry) }}<template v-if="entry.note"> · {{ entry.note }}</template
+              ><template v-if="entry.variants?.length">
+                · {{ t("tokens.moreForms", { count: entry.variants.length }) }}</template
+              ><template v-if="entry.caseSensitive"> · {{ t("tokens.caseSensitive") }}</template>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="masks__eye"
+            :aria-pressed="revealed.has(entry.id)"
+            :aria-label="`${t(revealed.has(entry.id) ? 'tokens.hide' : 'tokens.reveal')}: ${entry.name}`"
+            @click="toggleReveal(entry.id)"
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+              <path v-if="revealed.has(entry.id)" d="M4 20L20 4" />
+            </svg>
+          </button>
         </li>
       </ul>
-      <div v-if="perEntry" class="tokens-actions">
-        <button type="button" class="is-primary" @click="importPerEntry">
-          {{ t("tokens.transfer.apply") }}
-        </button>
-      </div>
+    </template>
+
+    <h3 class="masks__settings">{{ t("tokens.settings") }}</h3>
+    <div class="masks__panels">
+      <details>
+        <summary>
+          <span>{{ t("tokens.nameBases") }}</span>
+          <span class="masks__state">{{ nameBasesCount }}</span>
+        </summary>
+        <div class="masks__panel">
+          <p class="muted small">{{ t("tokens.nameBasesHint") }}</p>
+          <textarea
+            v-model="nameBasesText"
+            rows="9"
+            :aria-label="t('tokens.nameBases')"
+            @input="basesSaved = false"
+          />
+          <button type="button" class="primary" @click="saveBases">{{ t("tokens.save") }}</button>
+          <p v-if="basesSaved" class="ok" role="status">{{ t("tokens.nameBasesSaved") }}</p>
+        </div>
+      </details>
+
+      <details>
+        <summary>
+          <span>{{ t("tokens.dict.title") }}</span>
+          <span class="masks__state">{{ morphState }}</span>
+        </summary>
+        <div class="masks__panel">
+          <p class="muted small">{{ t("tokens.dict.intro") }} {{ t("tokens.dict.priority") }}</p>
+          <p v-if="morphStatus === 'ready'" class="small">
+            {{
+              t("tokens.dict.ready", {
+                lemmas: formatLemmas(morphStats?.lemmas ?? 0),
+                size: formatMorphSize(morphStats?.bytes ?? 0),
+              })
+            }}
+          </p>
+          <progress v-else-if="morphStatus === 'loading'" :value="morphProgress" max="1" />
+          <p v-else-if="morphStatus === 'error'" class="error" role="alert">
+            {{ t("tokens.dict.error") }}
+          </p>
+          <button
+            v-if="morphStatus !== 'ready'"
+            type="button"
+            class="primary"
+            :disabled="morphStatus === 'loading'"
+            @click="downloadMorph()"
+          >
+            {{ t("tokens.dict.download") }}
+          </button>
+          <div v-else class="masks__pair">
+            <button type="button" @click="downloadMorph()">{{ t("tokens.dict.update") }}</button>
+            <button type="button" class="danger" @click="removeMorphDictionary()">
+              {{ t("tokens.dict.remove") }}
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary>
+          <span>{{ t("tokens.transfer.title") }}</span>
+        </summary>
+        <div class="masks__panel">
+          <TokenTransferPanel />
+        </div>
+      </details>
     </div>
 
-    <ConfirmModal
-      :open="confirmDeleteId !== ''"
-      :title="t('tokens.sheet.removeTitle')"
-      :message="t('tokens.sheet.removeQuestion', { name: pendingDelete?.name ?? '' })"
-      :confirm-label="t('tokens.delete')"
-      :cancel-label="t('tokens.cancel')"
-      @confirm="confirmDelete"
-      @cancel="confirmDeleteId = ''"
+    <TokenEditSheet
+      v-if="editing"
+      :entry="editing.entry"
+      @close="editing = null"
+      @saved="onSaved"
+      @deleted="onDeleted"
     />
   </section>
 </template>
 
 <style scoped>
-.tokens-dict {
-  margin: 14px 0 18px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-.tokens-dict__progress {
-  width: 100%;
-  height: 6px;
-  margin: 6px 0 10px;
-}
-.tokens-banner {
-  margin: 10px 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  font-size: 0.86rem;
-}
-.tokens-banner.is-error {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.tokens-banner.is-ok {
-  border-color: var(--ok, #2f8f5b);
-}
-.tokens-banner.is-warn {
-  border-color: var(--warn, #b98216);
+.masks {
+  max-width: 720px;
+  margin: 0 auto;
 }
 
-.tokens-form,
-.tokens-transfer {
-  display: grid;
-  gap: 10px;
-  margin: 14px 0 18px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel-2);
-}
-
-.tokens-field {
-  display: grid;
-  gap: 5px;
-  font-size: 0.86rem;
-}
-
-.tokens-field input,
-.tokens-field textarea {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-}
-
-/* Галочка «учитывать регистр» — свойство записи, а не серии замен. */
-.tokens-field--check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  cursor: pointer;
-}
-
-.tokens-field--check input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.tokens-case {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.68rem;
-  color: var(--muted);
-}
-
-.tokens-actions {
+.masks__head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
 }
 
-.tokens-actions button {
-  padding: 7px 14px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.86rem;
-  cursor: pointer;
-}
-
-.tokens-actions button.is-primary {
-  border-color: var(--accent, #2f8f5b);
-  background: var(--accent-soft, rgb(47 143 91 / 14%));
-}
-
-.tokens-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-}
-
-.tokens-table {
-  width: 100%;
-  min-width: 560px;
-  border-collapse: collapse;
-}
-
-@media (max-width: 640px) {
-  .tokens-mini {
-    padding: 7px 11px;
-  }
-}
-
-.tokens-table th,
-.tokens-table td {
-  padding: 8px 6px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-  text-align: start;
-}
-
-.tokens-table th {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.tokens-table tr.is-saved td {
-  background: color-mix(in srgb, var(--accent, #2f8f5b) 10%, transparent);
-}
-
-.tokens-forms {
+.masks__head h2 {
+  flex: 1 1 auto;
   margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 2px;
+  font-size: 1.3rem;
 }
 
-.tokens-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+.masks__add {
+  min-height: 44px;
   white-space: nowrap;
-  border: 0;
 }
 
-.tokens-name {
-  font-size: 0.92rem;
+.masks__lead {
+  margin: 6px 0 14px;
+  font-size: 0.88rem;
+  line-height: 1.4;
 }
 
-.tokens-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.86rem;
-  word-break: break-word;
-}
-
-.tokens-buttons {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.tokens-mini {
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.tokens-mini.is-danger {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.tokens-list li.is-saved {
-  border-color: var(--accent, #2f8f5b);
-}
-
-.tokens-subtitle {
-  margin: 22px 0 4px;
-  font-size: 0.98rem;
-}
-
-.tokens-import {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.tokens-import button {
-  padding: 7px 14px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.86rem;
-  cursor: pointer;
-}
-
-.tokens-conflict {
-  margin: 14px 0;
-  padding: 12px;
+.masks__warn {
+  padding: 10px 12px;
   border: 1px solid var(--warn, #b98216);
-  border-radius: 12px;
-  display: grid;
-  gap: 10px;
-}
-
-.tokens-conflict__text {
-  margin: 0;
+  border-radius: 10px;
   font-size: 0.88rem;
 }
 
-.tokens-conflict__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
+/* 16px: мельче — и Safari на iPhone увеличит страницу при фокусе. */
+.masks__search {
+  min-height: 44px;
+  font-size: 16px;
 }
 
-.tokens-conflict__list li {
-  display: grid;
-  gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-}
-
-.tokens-conflict__choices {
+.masks__bar {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.masks__chip {
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: transparent;
   font-size: 0.84rem;
 }
 
-.tokens-conflict__choices label {
+.masks__chip.is-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.masks__num {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.masks__all {
+  min-height: 36px;
+  margin-inline-start: auto;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.84rem;
+}
+
+.masks__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.masks__row {
   display: flex;
-  gap: 5px;
+  align-items: stretch;
+}
+
+.masks__row + .masks__row {
+  border-top: 1px solid var(--border);
+}
+
+.masks__row.is-saved {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.masks__open {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px 14px;
+  grid-template-columns: minmax(96px, 30%) minmax(0, 1fr);
+  padding: 11px 0 11px 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: start;
+}
+
+.masks__open:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.masks__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.masks__value {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.masks__meta {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.masks__eye {
+  flex: 0 0 48px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.masks__eye[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.masks__open:focus-visible,
+.masks__eye:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.masks__empty {
+  padding: 24px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.masks__settings {
+  margin: 26px 0 8px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.masks__panels {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.masks__panels details + details {
+  border-top: 1px solid var(--border);
+}
+
+.masks__panels summary {
+  display: flex;
   align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.masks__panels summary::-webkit-details-marker {
+  display: none;
+}
+
+.masks__panels summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 3px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.masks__panels details[open] > summary::after {
+  margin: 3px 3px 0;
+  transform: rotate(225deg);
+}
+
+.masks__panels summary > span:first-child {
+  flex: 1 1 auto;
+}
+
+.masks__state {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.masks__panel {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 2px 14px 16px;
+}
+
+.masks__panel > p {
+  margin: 0;
+}
+
+.masks__panel > :deep(.tokens-transfer),
+.masks__panel > progress {
+  width: 100%;
+}
+
+.masks__panel button {
+  min-height: 44px;
+}
+
+.masks__pair {
+  display: flex;
+  gap: 8px;
 }
 </style>
