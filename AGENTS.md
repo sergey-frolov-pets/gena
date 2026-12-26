@@ -62,8 +62,11 @@ npm run check         # всё разом: typecheck + test + i18n --strict + la
   словом и после предлога не склоняются; вн. падеж = им. для неодуш. муж.; `variants`
   важнее словаря; добавляются написания без «ё»). Ассет `public/morph/ru-morph-v1.json`
   пересобирается `scripts/gen-morph.py`, проверяется `scripts/check-morph.mjs`.
-- **Восстановление сокета** — `recover()` в `transports/pico-ws.ts`: 6 попыток, паузы
-  0.5→15 с, `turn.resume` с `since − 60 с`; флаг `linkUp` отделяет свой `close`.
+- **Восстановление сокета** — `LinkRecovery` в `transports/pico-recovery.ts`: 6 попыток, паузы
+  0.5→15 с, `turn.resume` с момента отправки реплики (`listen` — с запасом 60 с); флаг `linkUp`
+  в `pico-turn.ts` отделяет свой `close`.
+- **Формат кадров Pico** — `transports/pico-frames.ts`; примеры в `src/test/fixtures/pico/`
+  записаны с кода GenaClaw, сверка: `node scripts/pico-fixtures.mjs <папка GenaClaw> --check`.
 - **Композер** — Enter = перенос строки, Ctrl/⌘+Enter = отправка (`type="button"`); JSON на 11k записей нельзя импортировать в TS-тест — проверять node-скриптом.
 
 ## Сервер

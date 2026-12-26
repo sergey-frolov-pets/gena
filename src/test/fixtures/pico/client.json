@@ -1,0 +1,79 @@
+{
+  "ping": { "type": "ping", "id": "ping-1", "timestamp": 1800000000000 },
+  "cancelIdle": { "type": "cancel", "id": "cancel-1", "timestamp": 1800000000000, "payload": {} },
+  "emptyMessage": {
+    "type": "message.send",
+    "id": "req-1",
+    "timestamp": 1800000000000,
+    "payload": { "content": "" }
+  },
+  "message": {
+    "type": "message.send",
+    "id": "req-2",
+    "timestamp": 1800000000000,
+    "payload": { "content": "привет" }
+  },
+  "messageWithImage": {
+    "type": "message.send",
+    "id": "req-3",
+    "timestamp": 1800000000000,
+    "payload": {
+      "content": "посмотри",
+      "media": ["data:image/png;base64,aGVsbG8="]
+    }
+  },
+  "messageWithFile": {
+    "type": "message.send",
+    "id": "req-4",
+    "timestamp": 1800000000000,
+    "payload": {
+      "content": "прочитай",
+      "attachments": [
+        {
+          "data_url": "data:text/plain;base64,aGVsbG8=",
+          "filename": "note.txt",
+          "content_type": "text/plain"
+        }
+      ]
+    }
+  },
+  "messageWithChunks": {
+    "type": "message.send",
+    "id": "req-5",
+    "timestamp": 1800000000000,
+    "payload": {
+      "content": "большой файл",
+      "attachments": [
+        {
+          "data_url": "data:text/plain;base64,aGVs",
+          "filename": "big.txt",
+          "content_type": "text/plain",
+          "type": "chunk",
+          "upload_id": "upload-1",
+          "part": 1,
+          "parts": 2,
+          "total_size": 5,
+          "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        },
+        {
+          "data_url": "data:text/plain;base64,bG8=",
+          "filename": "big.txt",
+          "content_type": "text/plain",
+          "type": "chunk",
+          "upload_id": "upload-1",
+          "part": 2,
+          "parts": 2,
+          "total_size": 5,
+          "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        }
+      ]
+    }
+  },
+  "cancelActive": { "type": "cancel", "id": "cancel-2", "timestamp": 1800000000000, "payload": {} },
+  "resume": {
+    "type": "turn.resume",
+    "id": "resume-1",
+    "timestamp": 1800000000000,
+    "payload": { "since": 1700000000000, "limit": 200 }
+  }
+}
