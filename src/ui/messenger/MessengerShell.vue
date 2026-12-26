@@ -3,13 +3,20 @@
  * Оболочка мессенджера: последние, место, комната и крошки.
  * Лента и композер остаются в ChatView.
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
-import { hitFromServer, mergeSearchHits } from "@/application/server-search";
-import { relocateRoom, type RelocateMode, type RelocateSource } from "@/application/messenger-relocate";
-import { relocatePlaces, relocateProjects } from "@/domain/messenger/relocate";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  createDirectRoom,
+  createLocalChannelRoom,
+  createPeopleRoomSession,
+  createServerRoom as createRoomOnServer,
+  getServerRoom,
+  listServerRooms,
+  searchServers,
+} from "@/application/messenger-rooms";
+import { mergeSearchHits, peopleRoomTag } from "@/application/server-search";
 import { openServerSession } from "@/lib/server/server-sessions";
 import ArtifactList from "@/components/ArtifactList.vue";
-import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, messages, pinSession, removeSession, sessions, sessionsLoaded, setActiveProject, setActiveServer, setSessionTokenMode } from "@/lib/app/store";
+import { activeProjectId, activeSessionId, agents, clearMessages, createSession, loadAgents, loadSessions, sessions, sessionsLoaded, setActiveProject, setActiveServer, setSessionTokenMode } from "@/lib/app/store";
 import { setCreateIntent } from "@/lib/chat/create-intent";
 import { agentRequiresTokens } from "@/lib/tokens/agent-lock";
 import {
@@ -22,34 +29,17 @@ import {
 } from "@/domain/messenger/list-group";
 import { projectScope } from "@/lib/project/project-scope";
 import { createProject, createServerProject } from "@/lib/project/projects";
-import { deleteMembership, deleteRoom, listAllMemberships, listAllMessages, listMemberships, listProjects, listRooms, listServers, putMembership, putRoom, putSession } from "@/storage/db";
 import ConfirmModal from "@/components/ConfirmModal.vue";
 import { formatRowTime } from "@/domain/messenger/preview";
 import { engageMemberNames, rowDetailLine } from "@/domain/messenger/row-detail";
-import { clientFor } from "@/lib/server/gena-server";
-import type { ServerPeopleRoom, ServerPerson, ServerRoomEngage } from "@/lib/server/gena-server";
+import type { ServerPeopleRoom } from "@/lib/server/gena-server";
 import { isServerProject } from "@/lib/app/artifacts";
 import { colorOfProject } from "@/lib/project/project-color";
-import { busySessionIds } from "@/lib/chat/busy-sessions";
-import {
-  lastTurnMessage,
-  matchesReplyFilter,
-  readReplyMarks,
-  replyMark,
-  writeReplyMarks,
-  type ReplyMark,
-} from "@/domain/messenger/reply-mark";
-import { groupMessagesBySession, messagesOfSession } from "@/domain/messenger/messages-by-session";
-import { readModelPrices } from "@/domain/provider-account";
-import { channelSpend, roomCapOf } from "@/domain/messenger/channel-gate";
-import { isAutonomousRole } from "@/domain/messenger/autonomous";
-import { newId } from "@/shared/id";
+import { matchesReplyFilter, type ReplyMark } from "@/domain/messenger/reply-mark";
 import { LOCAL_PERSON_ID } from "@/domain/messenger/roster";
-import type { Message, Project, Session } from "@/storage/types";
-import type { GenaServer } from "@/domain/session";
+import type { Project, Session } from "@/storage/types";
 import type { Room } from "@/domain/messenger/room";
-import { chatRoomId, projectRoomId, roomOfSession, type EngageEntry } from "@/domain/messenger/room";
-import type { Membership } from "@/domain/messenger/member";
+import { roomOfSession } from "@/domain/messenger/room";
 import { recentFeed, type RecentRow } from "@/domain/messenger/recent";
 import {
   COMPOSITION_FILTER_ANY,
@@ -64,10 +54,9 @@ import {
 } from "@/domain/messenger/list-filter";
 import { SEARCH_SERVER_DEBOUNCE_MS, searchLocal, type SearchHit } from "@/domain/messenger/search";
 import { HOME_PATH, openPlace, openRoom, shellBack, type ShellPath } from "@/domain/messenger/nav";
-import { LOCAL_PLACE_ID, placeOfSession } from "@/domain/messenger/place";
-import { placeIdOfProject } from "@/domain/messenger/place";
+import { LOCAL_PLACE_ID, placeIdOfProject, placeIdOfSession } from "@/domain/messenger/place";
 import { showsProjectPanels, tabsForRoom, type RoomTab } from "@/domain/messenger/room-shell";
-import { buildRoster, contactKindOf, deviceActor, actorCanAddPerson } from "@/domain/messenger/roster";
+import { actorCanAddPerson } from "@/domain/messenger/roster";
 import type { ArtifactSource } from "@/domain/artifact";
 import { useLocale } from "@/i18n";
 import InviteAccept from "./InviteAccept.vue";
@@ -80,6 +69,11 @@ import MessengerRow from "./MessengerRow.vue";
 import InvitesBoard from "./InvitesBoard.vue";
 import ChannelRolesPanel from "./ChannelRolesPanel.vue";
 import { invitesBoardOpen, closeInvitesBoard } from "@/lib/messenger/invites-board";
+import { rowKey, useListActions } from "./useListActions";
+import { useMessageIndex } from "./useMessageIndex";
+import { usePlaceData } from "./usePlaceData";
+import { useReplyMarks } from "./useReplyMarks";
+import { useRoomRoster } from "./useRoomRoster";
 
 const { t, locale } = useLocale();
 
@@ -108,14 +102,6 @@ const narrow = ref(false);
 const listCollapsed = ref(typeof localStorage === "undefined" ? false : readListCollapsed());
 /** На узком экране список и чат не стоят рядом, поэтому сворачивать нечего. */
 const listFolded = computed(() => !narrow.value && listCollapsed.value);
-const servers = ref<GenaServer[]>([]);
-const projects = ref<Project[]>([]);
-const rooms = ref<Room[]>([]);
-/** История списка без глубокой обёртки: иначе каждая строка тормозит телефон на длинной переписке. */
-const allMessages = shallowRef<Message[]>([]);
-const messagesBySession = computed(() => groupMessagesBySession(allMessages.value));
-const replyReads = ref<Record<string, number>>(readReplyMarks());
-const memberships = ref<Membership[]>([]);
 const query = ref("");
 const remoteHits = ref<SearchHit[]>([]);
 const focusMessageId = ref<string | null>(null);
@@ -125,30 +111,10 @@ const startNew = ref(false);
 const preferAgentId = ref<string | null>(null);
 const chatInstance = ref(0);
 const roomTab = ref<RoomTab>("chat");
-const workspaceServerId = ref("");
-const workspaceChecked = ref(false);
 const rosterOpen = ref(false);
-/** Перечень нового чата, пока сессии ещё нет. */
-const draftEngage = ref<EngageEntry[] | null>(null);
-const selecting = ref(false);
-const selectedKeys = ref<string[]>([]);
 const projectForm = ref(false);
 const projectTitle = ref("");
 const projectError = ref("");
-const pendingDelete = ref<{ keys: string[]; title: string; channel: boolean; many: boolean } | null>(null);
-const deleteError = ref("");
-const pendingRelocate = ref<{
-  mode: RelocateMode;
-  sources: RelocateSource[];
-  title: string;
-  many: boolean;
-  sourcePlaceId: string;
-  serverRoom: boolean;
-} | null>(null);
-const relocatePlaceId = ref(LOCAL_PLACE_ID);
-const relocateProjectId = ref("");
-const relocateError = ref("");
-const relocateBusy = ref(false);
 const listBody = ref<HTMLElement | null>(null);
 const settingsProjectId = ref<string | null>(null);
 const projectSettingsRequest = ref(0);
@@ -185,7 +151,6 @@ const inviteServerRooms = ref<ServerPeopleRoom[]>([]);
 const filterModelId = ref<string | null>(null);
 const filterPersonId = ref<string | null>(null);
 const filterComposition = ref(COMPOSITION_FILTER_ANY);
-const filterMemberships = ref<Membership[]>([]);
 /** Выбранное место на «Последних». Пусто — все места. */
 const filterPlaceId = ref<string | null>(null);
 /** Фильтр проекта: все, без проекта или id проекта. */
@@ -197,183 +162,121 @@ const rolesOpen = ref(false);
 const issueOpen = ref(false);
 const roomForm = ref(false);
 const gitPath = ref("");
-const placePeople = ref<ServerPerson[]>([]);
-const serverEngage = ref<ServerRoomEngage[]>([]);
-const serverCapTokens = ref(0);
-const serverCapMoney = ref(0);
-const PEOPLE_ROOM_TAG_PREFIX = "people-room:";
 const PEOPLE_ROOM_FALLBACK_AGENT = "people";
-const peopleRooms = ref<ServerPeopleRoom[]>([]);
-const roomModelIds = ref<string[] | null>(null);
 const localPersonNote = ref(false);
-const peopleSelf = ref<ServerPerson | null>(null);
-const peopleRoom = computed(() => {
-  if (!path.value.roomId || path.value.placeId === LOCAL_PLACE_ID || path.value.level !== "room") return null;
-  if (!peopleRooms.value.some((room) => room.id === path.value.roomId)) return null;
-  return { placeId: path.value.placeId!, roomId: path.value.roomId };
+
+const messageIndex = useMessageIndex();
+const { allMessages, messagesOf } = messageIndex;
+const { markOpenReplyRead, replyKind, replyStatus, seedReplyReads, sessionIsBusy } = useReplyMarks({ path, messagesOf, t });
+
+const place = usePlaceData({
+  path,
+  filterPlaceId,
+  messages: messageIndex,
+  onMessages: () => {
+    seedReplyReads();
+    markOpenReplyRead();
+  },
+  t,
 });
-const mentionPeople = computed(() =>
-  memberships.value
-    .filter((item) => item.memberKind === "person")
-    .map((item) => ({ id: item.memberId, name: item.name || item.memberId })),
-);
+const {
+  servers,
+  projects,
+  rooms,
+  filterMemberships,
+  peopleRooms,
+  peopleSelf,
+  workspaceServerId,
+  workspaceChecked,
+  currentPlaceId,
+  listPlaceId,
+  peopleRoom,
+  serverChannels,
+  serverPeopleRooms,
+  placePeopleContacts,
+  actor,
+  actorOfPlace,
+  canManageChannel,
+  placeTitleOf,
+  storedRoom,
+  channelProjectIdOf,
+  loadPeopleRooms,
+  refreshWorkspaceServer,
+  refreshMessages,
+  reloadShell,
+} = place;
 
-function peopleRoomTag(roomId: string): string {
-  return `${PEOPLE_ROOM_TAG_PREFIX}${roomId}`;
-}
+const {
+  draftEngage,
+  roomModelIds,
+  mentionPeople,
+  refreshPeopleMemberships,
+  loadMemberships,
+  openChannelRoom,
+  openServerRoom,
+  rosterEngageable,
+  rosterEngage,
+  rosterCapTokens,
+  rosterCapMoney,
+  rosterChannel,
+  ownModels,
+  rosterRows,
+  channelGate,
+  channelWorkflow,
+  channelRoleMembers,
+  channelProject,
+  canDelegateRole,
+  addChannelPerson,
+  addOwnModel,
+  saveLocalEngage,
+  toggleEngage,
+  setEngageLimit,
+  setMemberRole,
+} = useRoomRoster({ path, place, preferAgentId, messagesOf, error: channelError, t });
 
-function currentPlaceId(): string | null {
-  if (path.value.level === "home") return filterPlaceId.value;
-  return path.value.placeId;
-}
-
-async function loadPlacePeople(): Promise<void> {
-  const placeId = currentPlaceId();
-  if (!placeId || placeId === LOCAL_PLACE_ID) {
-    placePeople.value = [];
-    return;
-  }
-  const server = servers.value.find((item) => item.id === placeId);
-  if (!server) {
-    placePeople.value = [];
-    return;
-  }
-  try {
-    const client = await clientFor(server);
-    const people = await client.listPeople();
-    if (currentPlaceId() !== placeId) return;
-    placePeople.value = people;
-  } catch {
-    if (currentPlaceId() === placeId) placePeople.value = [];
-  }
-}
-
-async function loadPeopleSelf(): Promise<void> {
-  const placeId = currentPlaceId();
-  if (!placeId || placeId === LOCAL_PLACE_ID) {
-    peopleSelf.value = null;
-    return;
-  }
-  const server = servers.value.find((item) => item.id === placeId);
-  if (!server) {
-    peopleSelf.value = null;
-    return;
-  }
-  try {
-    const client = await clientFor(server);
-    const [status, people] = await Promise.all([client.status(), client.listPeople()]);
-    if (currentPlaceId() !== placeId) return;
-    peopleSelf.value =
-      status.role === "owner"
-        ? people.find((person) => person.id === "person:owner") ?? null
-        : people.find((person) => person.accessId && person.accessId === status.accessId) ?? null;
-  } catch {
-    if (currentPlaceId() === placeId) peopleSelf.value = null;
-  }
-}
-
-async function loadPeopleRooms(): Promise<void> {
-  const placeId = path.value.level === "home" ? filterPlaceId.value : path.value.placeId;
-  if (!placeId || placeId === LOCAL_PLACE_ID) {
-    peopleRooms.value = [];
-    peopleSelf.value = null;
-    placePeople.value = [];
-    return;
-  }
-  void loadPeopleSelf();
-  void loadPlacePeople();
-  const server = servers.value.find((item) => item.id === placeId);
-  if (!server) {
-    peopleRooms.value = [];
-    return;
-  }
-  try {
-    const client = await clientFor(server);
-    const rooms = await client.listPeopleRooms();
-    const current = path.value.level === "home" ? filterPlaceId.value : path.value.placeId;
-    if (current !== placeId) return;
-    peopleRooms.value = rooms;
-  } catch {
-    const current = path.value.level === "home" ? filterPlaceId.value : path.value.placeId;
-    if (current === placeId) peopleRooms.value = [];
-  }
-}
-
-async function refreshPeopleMemberships(roomId: string): Promise<void> {
-  const placeId = path.value.placeId;
-  const server = placeId ? servers.value.find((item) => item.id === placeId) : undefined;
-  if (!server) return;
-  try {
-    const client = await clientFor(server);
-    const [payload, people] = await Promise.all([client.getPeopleRoom(roomId), client.listPeople()]);
-    if (path.value.roomId !== roomId) return;
-    const names = new Map<string, string>(people.map((person: ServerPerson) => [person.id, person.name]));
-    memberships.value = payload.members.map((member) => ({
-      id: `${member.roomId}:${member.personId}`,
-      scope: "chat",
-      scopeId: roomId,
-      memberId: member.personId,
-      memberKind: "person",
-      status: member.status,
-      role: member.role,
-      canAddOwnModel: Boolean(member.canAddOwnModel),
-      name: names.get(member.personId) || member.personId,
-    }));
-    roomModelIds.value = (payload.room.models ?? []).map((model) => model.memberId);
-    serverEngage.value = payload.room.engage ?? [];
-    serverCapTokens.value = payload.room.capTokens ?? 0;
-    serverCapMoney.value = payload.room.capMoney ?? 0;
-    const index = peopleRooms.value.findIndex((room) => room.id === roomId);
-    if (index >= 0) peopleRooms.value[index] = payload.room;
-  } catch {
-    if (path.value.roomId === roomId) {
-      memberships.value = [];
-      roomModelIds.value = [];
-    }
-  }
-}
+const {
+  selecting,
+  selectedKeys,
+  pendingDelete,
+  deleteError,
+  pendingRelocate,
+  relocatePlaceId,
+  relocateProjectId,
+  relocateError,
+  relocateBusy,
+  toggleSelected,
+  startSelect,
+  stopSelect,
+  toggleFavoriteSession,
+  toggleFavoriteRoom,
+  selectedPinnable,
+  selectedAllPinned,
+  pinSelected,
+  askDelete,
+  askDeleteSelected,
+  confirmDelete,
+  relocatePlaceChoices,
+  relocateProjectChoices,
+  askRelocateSelected,
+  askRelocateRow,
+  askRelocateSession,
+  askRelocateChannel,
+  askRelocateServer,
+  chooseRelocatePlace,
+  cancelRelocate,
+  confirmRelocate,
+} = useListActions({
+  path,
+  place,
+  places: () => feed.value.places,
+  revealRelocate: revealRelocatePanel,
+  t,
+});
 
 let narrowQuery: MediaQueryList | null = null;
 
 function syncNarrow(): void {
   narrow.value = narrowQuery?.matches ?? false;
-}
-
-async function refreshWorkspaceServer(): Promise<void> {
-  const placeId = path.value.placeId;
-  workspaceChecked.value = false;
-  const candidates = servers.value.filter((server) => !placeId || placeId === LOCAL_PLACE_ID || server.id === placeId);
-  for (const server of candidates) {
-    try {
-      const info = await (await clientFor(server)).status();
-      if (info.workspace) {
-        workspaceServerId.value = server.id;
-        workspaceChecked.value = true;
-        return;
-      }
-    } catch {
-      // Сервер без workspace или без связи пропускаем.
-    }
-  }
-  workspaceServerId.value = "";
-  workspaceChecked.value = true;
-}
-
-async function reloadShell(): Promise<void> {
-  const [nextServers, nextProjects, nextRooms, nextMessages] = await Promise.all([
-    listServers(),
-    listProjects(),
-    listRooms(),
-    listAllMessages(),
-  ]);
-  servers.value = nextServers;
-  void refreshWorkspaceServer();
-  projects.value = nextProjects;
-  rooms.value = nextRooms;
-  allMessages.value = nextMessages;
-  seedReplyReads();
-  markOpenReplyRead();
-  filterMemberships.value = await listAllMemberships();
 }
 
 onMounted(() => {
@@ -396,23 +299,12 @@ onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer);
 });
 
-watch(
-  () => path.value.placeId,
-  () => {
-    void refreshWorkspaceServer();
-  },
-);
-
 watch(sessionsLoaded, (loaded) => {
   if (loaded) void reloadShell();
 });
 
 watch(sessions, () => {
-  void listAllMessages().then((rows) => {
-    allMessages.value = rows;
-    seedReplyReads();
-    markOpenReplyRead();
-  });
+  void refreshMessages();
 });
 
 const feed = computed(() =>
@@ -658,16 +550,7 @@ const hits = computed(() =>
 );
 
 async function loadServerHits(needle: string): Promise<void> {
-  const found: SearchHit[] = [];
-  for (const server of servers.value) {
-    try {
-      const client = await clientFor(server);
-      const payload = await client.search(needle);
-      for (const hit of payload.hits) found.push(hitFromServer(server.id, hit, sessions.value));
-    } catch {
-      // Сервер без поиска не должен прятать локальные совпадения.
-    }
-  }
+  const found = await searchServers(servers.value, needle, () => sessions.value);
   if (query.value.trim() !== needle) return;
   remoteHits.value = found;
 }
@@ -677,9 +560,7 @@ watch(query, (value) => {
   if (searchTimer) clearTimeout(searchTimer);
   const needle = value.trim();
   if (!needle) return;
-  void listAllMessages().then((rows) => {
-    if (query.value.trim() === needle) allMessages.value = rows;
-  });
+  void messageIndex.refresh(() => sessions.value);
   searchTimer = setTimeout(() => void loadServerHits(needle), SEARCH_SERVER_DEBOUNCE_MS);
 });
 
@@ -726,14 +607,6 @@ const placeChannels = computed(() => {
   return rooms.value.filter((room) => room.kind === "channel" && room.placeId === placeId);
 });
 
-const serverChannels = computed(() => peopleRooms.value.filter((room) => room.kind === "channel"));
-const serverPeopleRooms = computed(() =>
-  peopleRooms.value.filter((room) => room.kind === "chat" || room.kind === "project" || room.kind === "dm"),
-);
-const placePeopleContacts = computed(() => {
-  const selfId = peopleSelf.value?.id;
-  return placePeople.value.filter((person) => person.id !== selfId);
-});
 const canIssue = computed(() => actor.value.status === "owner" || actor.value.status === "admin");
 
 const issuePlaceId = computed(() => {
@@ -741,18 +614,6 @@ const issuePlaceId = computed(() => {
   if (path.value.level === "place") return path.value.placeId;
   return filterPlaceId.value;
 });
-
-function actorOfPlace(placeId: string | null) {
-  if (!placeId || placeId === LOCAL_PLACE_ID) return deviceActor({ placeIsLocal: true });
-  const role = servers.value.find((server) => server.id === placeId)?.lastCheck?.role;
-  const same = placeId === (path.value.level === "home" ? filterPlaceId.value : path.value.placeId);
-  return deviceActor({
-    placeIsLocal: false,
-    serverRole: role,
-    peopleStatus: same ? peopleSelf.value?.status : undefined,
-    canAddOwnModel: same ? peopleSelf.value?.canAddOwnModel : undefined,
-  });
-}
 
 const issueActor = computed(() => actorOfPlace(issuePlaceId.value ?? null));
 const issueCanIssue = computed(() => issueActor.value.status === "owner" || issueActor.value.status === "admin");
@@ -782,7 +643,7 @@ const issueChats = computed(() => {
       .filter((id): id is string => Boolean(id)),
   );
   return sessions.value
-    .filter((session) => sessionPlaceId(session) === placeId && !channelSessions.has(session.id))
+    .filter((session) => placeIdOfSession(session) === placeId && !channelSessions.has(session.id))
     .map((session) => ({ id: session.id, title: session.title || t("messenger.untitled") }));
 });
 
@@ -804,11 +665,9 @@ const placeSessions = computed(() => {
     placeChannels.value.map((room) => room.sessionId).filter((id): id is string => Boolean(id)),
   );
   return sessions.value.filter(
-    (session) => sessionPlaceId(session) === placeId && !channelSessions.has(session.id),
+    (session) => placeIdOfSession(session) === placeId && !channelSessions.has(session.id),
   );
 });
-
-const listPlaceId = computed(() => filterPlaceId.value ?? path.value.placeId);
 
 const createProjects = computed(() =>
   projects.value.filter((project) => placeIdOfProject(project) === createPlaceId.value),
@@ -837,44 +696,6 @@ const openProject = computed(() => {
   return projects.value.find((project) => project.id === id) ?? null;
 });
 
-const actor = computed(() => {
-  const placeId = currentPlaceId();
-  if (!placeId || placeId === LOCAL_PLACE_ID) return deviceActor({ placeIsLocal: true });
-  const role = servers.value.find((server) => server.id === placeId)?.lastCheck?.role;
-  return deviceActor({
-    placeIsLocal: false,
-    serverRole: role,
-    peopleStatus: peopleSelf.value?.status,
-    canAddOwnModel: peopleSelf.value?.canAddOwnModel,
-  });
-});
-
-const rosterRows = computed(() => {
-  const fromMemberships = memberships.value
-    .filter((item) => item.memberKind === "person" && item.memberId !== LOCAL_PERSON_ID)
-    .map((item) => ({
-      id: item.memberId,
-      name: item.name || item.memberId,
-      status: item.status,
-      role: item.role,
-    }));
-  const fromPlace =
-    path.value.level === "place" && path.value.placeId !== LOCAL_PLACE_ID
-      ? placePeopleContacts.value.map((person) => ({
-          id: person.id,
-          name: person.name,
-          status: person.status,
-        }))
-      : [];
-  return buildRoster({
-    localPersonName: t("messenger.you"),
-    actor: actor.value,
-    agents: agents.value,
-    memberships: memberships.value,
-    people: fromPlace.length > 0 ? fromPlace : fromMemberships,
-  });
-});
-
 const rosterSheet = computed(
   () => rosterOpen.value && narrow.value && (path.value.level !== "home" || Boolean(filterPlaceId.value)),
 );
@@ -891,29 +712,10 @@ watch(showRoom, (open) => {
 });
 const showRoster = computed(() => rosterOpen.value && (path.value.level !== "home" || Boolean(filterPlaceId.value)));
 
-function sessionPlaceId(session: Session): string | null {
-  const place = placeOfSession(session);
-  if (place.kind === "local") return LOCAL_PLACE_ID;
-  return place.placeId;
-}
-
 function editProject(project: Project): void {
   openProjectRoom(project);
   settingsProjectId.value = project.id;
   projectSettingsRequest.value += 1;
-}
-
-function storedRoom(session: Session): Room | undefined {
-  const own = rooms.value.find((room) => room.sessionId === session.id);
-  if (own) return own;
-  if (!session.projectId) return undefined;
-  return rooms.value.find((room) => room.kind === "project" && room.projectId === session.projectId);
-}
-
-function channelProjectIdOf(room: Room): string | null {
-  if (room.projectId) return room.projectId;
-  const session = room.sessionId ? sessions.value.find((item) => item.id === room.sessionId) : undefined;
-  return session?.projectId ?? null;
 }
 
 function resetRoomChrome(): void {
@@ -995,8 +797,7 @@ async function loadInviteRooms(placeId: string): Promise<void> {
     return;
   }
   try {
-    const client = await clientFor(server);
-    inviteServerRooms.value = await client.listPeopleRooms();
+    inviteServerRooms.value = await listServerRooms(server);
   } catch {
     inviteServerRooms.value = [];
   }
@@ -1112,53 +913,10 @@ async function protectCreatedSession(sessionId: string, agentId: string | undefi
   await setSessionTokenMode(sessionId, true);
 }
 
-async function loadMemberships(): Promise<void> {
-  const placeId = currentPlaceId();
-  if (!placeId) {
-    memberships.value = [];
-    return;
-  }
-  if (peopleRoom.value) {
-    await refreshPeopleMemberships(peopleRoom.value.roomId);
-    return;
-  }
-  if (path.value.level === "room" && path.value.roomKind === "project" && path.value.projectId) {
-    memberships.value = await listMemberships("project", path.value.projectId);
-    return;
-  }
-  if (path.value.level === "room" && path.value.roomKind === "channel" && path.value.roomId) {
-    if (peopleRooms.value.some((room) => room.id === path.value.roomId)) {
-      await refreshPeopleMemberships(path.value.roomId);
-      return;
-    }
-    memberships.value = await listMemberships("channel", path.value.roomId);
-    return;
-  }
-  if (path.value.level === "room" && path.value.sessionId) {
-    memberships.value = await listMemberships("chat", path.value.sessionId);
-    return;
-  }
-  if (placeId !== LOCAL_PLACE_ID) {
-    await loadPlacePeople();
-    memberships.value = placePeople.value.map((person) => ({
-      id: person.id,
-      scope: "place",
-      scopeId: placeId,
-      memberId: person.id,
-      memberKind: "person",
-      status: person.status,
-      canAddOwnModel: Boolean(person.canAddOwnModel),
-      name: person.name,
-    }));
-    return;
-  }
-  memberships.value = await listMemberships("place", placeId);
-}
-
 function chooseSession(session: Session): void {
   focusMessageId.value = null;
   focusRemoteId.value = null;
-  const placeId = sessionPlaceId(session) ?? LOCAL_PLACE_ID;
+  const placeId = placeIdOfSession(session) ?? LOCAL_PLACE_ID;
   const room = roomOfSession(session, storedRoom(session));
   const project = room.projectId
     ? projects.value.find((item) => item.id === room.projectId)
@@ -1207,9 +965,7 @@ async function chooseHit(hit: SearchHit): Promise<void> {
       const server = servers.value.find((item) => item.id === hit.placeId);
       if (!server) return;
       try {
-        const client = await clientFor(server);
-        const payload = await client.getPeopleRoom(hit.peopleRoomId);
-        room = payload.room;
+        room = await getServerRoom(server, hit.peopleRoomId);
       } catch {
         return;
       }
@@ -1271,183 +1027,13 @@ function startChat(agentId: string | null, projectId: string | null = null, plac
   void loadMemberships();
 }
 
-const openChannelRoom = computed(() => {
-  const id = path.value.roomId;
-  if (!id || path.value.roomKind !== "channel") return null;
-  return rooms.value.find((room) => room.id === id) ?? null;
-});
-
-const openServerRoom = computed(() => {
-  const id = path.value.roomId;
-  if (!id || path.value.placeId === LOCAL_PLACE_ID) return null;
-  return peopleRooms.value.find((room) => room.id === id) ?? null;
-});
-
-/** Локальный чат, быстрый вопрос и проект тоже держат перечень вовлечения. */
-const localEngageable = computed(() => {
-  if (path.value.level !== "room" || openServerRoom.value) return false;
-  const kind = path.value.roomKind;
-  return kind === "channel" || kind === "chat" || kind === "quick" || kind === "project";
-});
-const rosterEngageable = computed(
-  () => localEngageable.value || path.value.roomKind === "channel" || Boolean(openServerRoom.value),
-);
-
-function currentEngageAgentId(): string | null {
-  const session = path.value.sessionId
-    ? sessions.value.find((item) => item.id === path.value.sessionId)
-    : undefined;
-  return session?.agentId ?? preferAgentId.value;
-}
-
-/** Сохранённая комната чата или проекта. У старого чата записи ещё нет. */
-const storedEngageRoom = computed(() => {
-  const roomId = path.value.roomId;
-  if (roomId) {
-    const byId = rooms.value.find((room) => room.id === roomId);
-    if (byId) return byId;
-  }
-  if (path.value.sessionId) {
-    const bySession = rooms.value.find((room) => room.sessionId === path.value.sessionId && room.kind !== "channel");
-    if (bySession) return bySession;
-  }
-  if (path.value.projectId) {
-    return rooms.value.find((room) => room.kind === "project" && room.projectId === path.value.projectId) ?? null;
-  }
-  return null;
-});
-
-const rosterEngage = computed(() => {
-  if (openServerRoom.value) return serverEngage.value;
-  if (openChannelRoom.value) return openChannelRoom.value.engage ?? [];
-  if (!localEngageable.value) return [];
-  if (draftEngage.value) return draftEngage.value;
-  if (storedEngageRoom.value?.engage) return storedEngageRoom.value.engage;
-  const agentId = currentEngageAgentId();
-  return agentId ? [{ memberId: agentId }] : [];
-});
-const rosterCapTokens = computed(
-  () => openChannelRoom.value?.capTokens ?? storedEngageRoom.value?.capTokens ?? serverCapTokens.value,
-);
-const rosterCapMoney = computed(
-  () => openChannelRoom.value?.capMoney ?? storedEngageRoom.value?.capMoney ?? serverCapMoney.value,
-);
-const rosterChannel = computed(() => path.value.roomKind === "channel" || Boolean(openServerRoom.value));
-const ownModels = computed(() => {
-  const present = new Set(roomModelIds.value ?? []);
-  return agents.value
-    .filter((agent) => !present.has(agent.id))
-    .map((agent) => ({ id: agent.id, name: agent.name }));
-});
-
-function channelMessages(sessionId: string): Message[] {
-  if (activeSessionId.value === sessionId) {
-    const live = messages.value.filter((item) => item.sessionId === sessionId);
-    if (live.length > 0) return live;
-  }
-  return messagesOfSession(messagesBySession.value, sessionId);
-}
-
-const channelGate = computed(() => {
-  const local = openChannelRoom.value;
-  const remote = openServerRoom.value;
-  const chatRoom =
-    !local && !remote && localEngageable.value
-      ? {
-          engage: rosterEngage.value,
-          capTokens: storedEngageRoom.value?.capTokens,
-          capMoney: storedEngageRoom.value?.capMoney,
-          capCalls: storedEngageRoom.value?.capCalls,
-        }
-      : null;
-  const room = local
-    ? local
-    : remote
-      ? {
-          engage: serverEngage.value,
-          capTokens: serverCapTokens.value,
-          capMoney: serverCapMoney.value,
-        }
-      : chatRoom;
-  if (!room || !path.value.sessionId) return null;
-  const session = sessions.value.find((item) => item.id === path.value.sessionId);
-  const agent = agents.value.find((item) => item.id === (session?.agentId ?? preferAgentId.value));
-  const spend = channelSpend(
-    channelMessages(path.value.sessionId).map((item) => ({
-      ...item,
-      responderId: item.responderId || session?.agentId,
-    })),
-    readModelPrices(),
-    agent?.settings.llmModel ?? "",
-  );
-  return {
-    engage: room.engage ?? [],
-    roomCap: roomCapOf(room),
-    spentRoom: spend.room,
-    spentByMember: spend.byMember,
-    moneyUnknown: spend.moneyUnknown,
-    autonomousIds: memberships.value
-      .filter((item) => isAutonomousRole(item.role))
-      .map((item) => item.memberId),
-  };
-});
-
-const channelWorkflow = computed(() => {
-  const room = openChannelRoom.value;
-  if (!room?.workflowScript && !room?.workflowPrompt) return null;
-  return {
-    seats: room.channelRoles ?? [],
-    delegates: room.roleDelegates ?? [],
-    script: room.workflowScript ?? "",
-    prompt: room.workflowPrompt ?? "",
-  };
-});
-
-const channelRoleMembers = computed(() => {
-  const seen = new Map<string, string>();
-  const selfId = peopleSelf.value?.id || LOCAL_PERSON_ID;
-  seen.set(selfId, peopleSelf.value?.name || t("messenger.you"));
-  for (const item of memberships.value) {
-    seen.set(
-      item.memberId,
-      item.name || agents.value.find((agent) => agent.id === item.memberId)?.name || item.memberId,
-    );
-  }
-  for (const entry of openChannelRoom.value?.engage ?? []) {
-    const agent = agents.value.find((item) => item.id === entry.memberId);
-    if (agent) seen.set(agent.id, agent.name);
-  }
-  return [...seen.entries()].map(([id, name]) => ({ id, name }));
-});
-
-const channelProject = computed(() => {
-  const id = openChannelRoom.value?.projectId;
-  if (!id) return null;
-  return projects.value.find((item) => item.id === id) ?? null;
-});
-
-const canDelegateRole = computed(() => {
-  const room = openChannelRoom.value;
-  if (!room) return false;
-  const selfId = peopleSelf.value?.id || LOCAL_PERSON_ID;
-  const seated = (room.channelRoles ?? []).some((seat) => seat.memberIds.includes(selfId));
-  if (!seated) return false;
-  const mine = memberships.value.find((item) => item.memberId === selfId);
-  if (mine) return mine.canAddOwnModel || mine.status === "owner" || mine.status === "admin";
-  return actor.value.canAddOwnModel || actor.value.status === "owner" || actor.value.status === "admin";
-});
-
 async function openPeopleRoom(room: ServerPeopleRoom): Promise<void> {
   const placeId = currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID) return;
   const tag = peopleRoomTag(room.id);
   let session = sessions.value.find((item) => item.tags?.includes(tag) && item.serverRef === placeId);
   if (!session) {
-    session = await createSession(agents.value[0]?.id ?? PEOPLE_ROOM_FALLBACK_AGENT, room.title);
-    session.tags = [tag];
-    session.serverRef = placeId;
-    await putSession(session);
-    await loadSessions();
+    session = await createPeopleRoomSession(room, placeId, agents.value[0]?.id ?? PEOPLE_ROOM_FALLBACK_AGENT);
   }
   setActiveServer(placeId);
   setActiveProject(room.projectId ?? null);
@@ -1473,12 +1059,7 @@ async function openServerPerson(personId: string, name: string): Promise<void> {
   const server = servers.value.find((item) => item.id === placeId);
   if (!server) return;
   try {
-    const client = await clientFor(server);
-    const room = await client.createPeopleRoom({
-      kind: "dm",
-      title: name,
-      memberIds: [personId],
-    });
+    const room = await createDirectRoom(server, personId, name);
     await loadPeopleRooms();
     await openPeopleRoom(room);
   } catch {
@@ -1525,10 +1106,6 @@ function toggleChannelAgent(agentId: string): void {
     : [...channelPicked.value, agentId];
 }
 
-function canManageChannel(): boolean {
-  return actor.value.status === "owner" || actor.value.status === "admin";
-}
-
 async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
   const placeId = createPlaceId.value || currentPlaceId();
   if (!placeId || placeId === LOCAL_PLACE_ID || !canManageChannel()) return;
@@ -1541,18 +1118,11 @@ async function createServerRoom(kind: "channel" | "chat"): Promise<void> {
   const server = servers.value.find((item) => item.id === placeId);
   if (!server) return;
   try {
-    const client = await clientFor(server);
-    const room = await client.createPeopleRoom({
+    const room = await createRoomOnServer(server, {
       kind,
       title,
-      ...(channelProjectId.value ? { projectId: channelProjectId.value } : {}),
-    });
-    for (const id of picked) {
-      const agent = agents.value.find((item) => item.id === id);
-      if (agent) await client.addPeopleRoomModel(room.id, agent.id, agent.name);
-    }
-    await client.patchPeopleRoom(room.id, {
-      engage: picked.map((memberId) => ({ memberId })),
+      projectId: channelProjectId.value || undefined,
+      models: picked.flatMap((id) => agents.value.filter((agent) => agent.id === id)),
       capTokens: capAmount(channelCapTokens.value),
       capMoney: capAmount(channelCapMoney.value),
     });
@@ -1589,30 +1159,15 @@ async function createLocalChannel(): Promise<void> {
   const projectId = channelProjectId.value || undefined;
   const session = await createSession(picked[0]!, title, projectId);
   await protectCreatedSession(session.id, picked[0], channelProtected.value);
-  const now = Date.now();
-  const room: Room = {
-    id: newId("channel"),
+  const room = await createLocalChannelRoom({
     placeId,
-    kind: "channel",
     title,
+    projectId,
     sessionId: session.id,
-    ...(projectId ? { projectId } : {}),
-    engage: picked.map((memberId) => ({ memberId })),
-    capTokens: capAmount(channelCapTokens.value) || undefined,
-    capMoney: capAmount(channelCapMoney.value) || undefined,
-    createdAt: now,
-    updatedAt: now,
-  };
-  await putRoom(room);
-  await putMembership({
-    id: newId("mem"),
-    scope: "channel",
-    scopeId: room.id,
-    memberId: LOCAL_PERSON_ID,
-    memberKind: "person",
-    status: "owner",
-    canAddOwnModel: true,
-    name: t("messenger.you"),
+    memberIds: picked,
+    capTokens: capAmount(channelCapTokens.value),
+    capMoney: capAmount(channelCapMoney.value),
+    ownerName: t("messenger.you"),
   });
   closeChannelForm();
   await reloadShell();
@@ -1634,10 +1189,6 @@ function closeChannelForm(): void {
   channelProjectId.value = "";
   channelProtected.value = false;
   channelError.value = "";
-}
-
-function rowKey(kind: string, id: string): string {
-  return `${kind}:${id}`;
 }
 
 function rowTime(updatedAt: number): string {
@@ -1689,55 +1240,6 @@ function projectMarkName(projectId: string | null | undefined): string {
   return projectOfMark(projectId)?.name ?? "";
 }
 
-function sessionIsBusy(sessionId: string | null | undefined): boolean {
-  return Boolean(sessionId && busySessionIds.value.has(sessionId));
-}
-
-function messagesOf(sessionId: string): Message[] {
-  return messagesOfSession(messagesBySession.value, sessionId);
-}
-
-function seedReplyReads(): void {
-  const next = { ...replyReads.value };
-  let changed = false;
-  for (const session of sessions.value) {
-    if (next[session.id] != null) continue;
-    const last = lastTurnMessage(messagesOf(session.id));
-    next[session.id] = last?.createdAt ?? 0;
-    changed = true;
-  }
-  if (!changed) return;
-  replyReads.value = next;
-  writeReplyMarks(next);
-}
-
-function markReplyRead(sessionId: string | null | undefined): void {
-  if (!sessionId) return;
-  const last = lastTurnMessage(messagesOf(sessionId));
-  const at = Math.max(Date.now(), last?.createdAt ?? 0);
-  if (replyReads.value[sessionId] === at) return;
-  const next = { ...replyReads.value, [sessionId]: at };
-  replyReads.value = next;
-  writeReplyMarks(next);
-}
-
-function markOpenReplyRead(): void {
-  if (path.value.level !== "room") return;
-  markReplyRead(path.value.sessionId);
-}
-
-function replyKind(sessionId: string | null | undefined): ReplyMark | "" {
-  if (!sessionId) return "";
-  return replyMark(messagesOf(sessionId), sessionIsBusy(sessionId), replyReads.value[sessionId] ?? null) ?? "";
-}
-
-function replyStatus(sessionId: string | null | undefined): string {
-  const mark = replyKind(sessionId);
-  if (mark === "unanswered") return t("messenger.noReply");
-  if (mark === "unread") return t("messenger.newReply");
-  return "";
-}
-
 function toggleReplyFilter(kind: ReplyMark): void {
   if (kind === "unanswered") filterUnanswered.value = !filterUnanswered.value;
   else filterUnread.value = !filterUnread.value;
@@ -1774,317 +1276,12 @@ function serverRowDetail(room: ServerPeopleRoom): string {
   return rowDetailLine(placeTitleOf(placeId), names);
 }
 
-function toggleSelected(key: string): void {
-  selectedKeys.value = selectedKeys.value.includes(key)
-    ? selectedKeys.value.filter((item) => item !== key)
-    : [...selectedKeys.value, key];
-}
-
-function startSelect(): void {
-  selecting.value = true;
-  selectedKeys.value = [];
-}
-
-function stopSelect(): void {
-  selecting.value = false;
-  selectedKeys.value = [];
-}
-
-async function toggleFavoriteSession(sessionId: string, pinned: boolean): Promise<void> {
-  await pinSession(sessionId, !pinned);
-}
-
-async function toggleFavoriteRoom(room: Room): Promise<void> {
-  await putRoom({ ...room, pinned: room.pinned !== true, updatedAt: Date.now() });
-  await reloadShell();
-}
-
-function askDelete(keys: string[], title: string, channel: boolean): void {
-  deleteError.value = "";
-  pendingDelete.value = { keys, title, channel, many: keys.length > 1 };
-}
-
-function askDeleteSelected(): void {
-  if (selectedKeys.value.length !== 1) {
-    askDelete(selectedKeys.value, "", false);
-    return;
-  }
-  const key = selectedKeys.value[0]!;
-  const split = key.indexOf(":");
-  const kind = key.slice(0, split);
-  const id = key.slice(split + 1);
-  if (kind === "session") {
-    const title = sessions.value.find((item) => item.id === id)?.title || t("messenger.untitled");
-    askDelete([key], title, false);
-    return;
-  }
-  if (kind === "channel") {
-    const title = rooms.value.find((item) => item.id === id)?.title || t("messenger.untitled");
-    askDelete([key], title, true);
-    return;
-  }
-  const room = peopleRooms.value.find((item) => item.id === id);
-  askDelete([key], room?.title || t("messenger.untitled"), room?.kind === "channel");
-}
-
-const relocatePlaceChoices = computed(() => {
-  const pending = pendingRelocate.value;
-  if (!pending) return [];
-  return pending.sources.reduce(
-    (places, source) => {
-      const placeId = source.kind === "server" ? source.placeId : pending.sourcePlaceId;
-      const allowed = new Set(relocatePlaces(feed.value.places, placeId, source.kind === "server").map((place) => place.id));
-      return places.filter((place) => allowed.has(place.id));
-    },
-    [...feed.value.places],
-  );
-});
-
-type PinnableSelection = { kind: "session" | "channel"; id: string; pinned: boolean };
-
-const selectedPinnable = computed(() => {
-  const items: PinnableSelection[] = [];
-  for (const key of selectedKeys.value) {
-    const split = key.indexOf(":");
-    const kind = key.slice(0, split);
-    const id = key.slice(split + 1);
-    if (kind === "session") {
-      const session = sessions.value.find((item) => item.id === id);
-      if (session) items.push({ kind: "session", id, pinned: session.pinned === true });
-    } else if (kind === "channel") {
-      const room = rooms.value.find((item) => item.id === id);
-      if (room) items.push({ kind: "channel", id, pinned: room.pinned === true });
-    }
-  }
-  return items;
-});
-
-const selectedAllPinned = computed(
-  () => selectedPinnable.value.length > 0 && selectedPinnable.value.every((item) => item.pinned),
-);
-
-const relocateProjectChoices = computed(() => relocateProjects(projects.value, relocatePlaceId.value));
-
-function askRelocate(
-  mode: RelocateMode,
-  source: RelocateSource,
-  title: string,
-  sourcePlaceId: string,
-  serverRoom: boolean,
-  projectId: string | null,
-): void {
-  relocateError.value = "";
-  pendingRelocate.value = { mode, sources: [source], title, many: false, sourcePlaceId, serverRoom };
-  relocatePlaceId.value = sourcePlaceId;
-  relocateProjectId.value = projectId ?? "";
-  void revealRelocatePanel();
-}
-
-function relocateSourceOf(key: string): { source: RelocateSource; placeId: string; projectId: string | null } | null {
-  const split = key.indexOf(":");
-  const kind = key.slice(0, split);
-  const id = key.slice(split + 1);
-  if (kind === "session") {
-    const session = sessions.value.find((item) => item.id === id);
-    if (!session) return null;
-    return {
-      source: { kind: "session", id },
-      placeId: sessionPlaceId(session) ?? LOCAL_PLACE_ID,
-      projectId: session.projectId ?? null,
-    };
-  }
-  if (kind === "channel") {
-    const room = rooms.value.find((item) => item.id === id);
-    if (!room) return null;
-    return { source: { kind: "channel", id }, placeId: room.placeId, projectId: channelProjectIdOf(room) };
-  }
-  if (kind === "server") {
-    const placeId = listPlaceId.value;
-    if (!placeId || placeId === LOCAL_PLACE_ID) return null;
-    const room = peopleRooms.value.find((item) => item.id === id);
-    return { source: { kind: "server", id, placeId }, placeId, projectId: room?.projectId ?? null };
-  }
-  return null;
-}
-
-function askRelocateSelected(mode: RelocateMode): void {
-  const resolved = selectedKeys.value
-    .map(relocateSourceOf)
-    .filter((item): item is NonNullable<ReturnType<typeof relocateSourceOf>> => item !== null);
-  if (resolved.length === 0) return;
-  if (resolved.length === 1) {
-    const only = resolved[0]!;
-    const title =
-      only.source.kind === "session"
-        ? sessions.value.find((item) => item.id === only.source.id)?.title || t("messenger.untitled")
-        : only.source.kind === "channel"
-          ? rooms.value.find((item) => item.id === only.source.id)?.title || t("messenger.untitled")
-          : peopleRooms.value.find((item) => item.id === only.source.id)?.title || t("messenger.untitled");
-    askRelocate(mode, only.source, title, only.placeId, only.source.kind === "server", only.projectId);
-    return;
-  }
-  const placeIds = new Set(resolved.map((item) => item.placeId));
-  const projectIds = new Set(resolved.map((item) => item.projectId ?? ""));
-  relocateError.value = "";
-  pendingRelocate.value = {
-    mode,
-    sources: resolved.map((item) => item.source),
-    title: "",
-    many: true,
-    sourcePlaceId: placeIds.size === 1 ? resolved[0]!.placeId : LOCAL_PLACE_ID,
-    serverRoom: resolved.some((item) => item.source.kind === "server"),
-  };
-  relocatePlaceId.value = placeIds.size === 1 ? resolved[0]!.placeId : relocatePlaceChoices.value[0]?.id ?? LOCAL_PLACE_ID;
-  relocateProjectId.value = projectIds.size === 1 ? (resolved[0]!.projectId ?? "") : "";
-  void revealRelocatePanel();
-}
-
-async function pinSelected(): Promise<void> {
-  if (selectedPinnable.value.length === 0) return;
-  const pinned = !selectedAllPinned.value;
-  for (const item of selectedPinnable.value) {
-    if (item.kind === "session") await pinSession(item.id, pinned);
-    else {
-      const room = rooms.value.find((entry) => entry.id === item.id);
-      if (room) await putRoom({ ...room, pinned, updatedAt: Date.now() });
-    }
-  }
-  await reloadShell();
-}
-
 /** Панель выбора места стоит в начале списка: после прокрутки её нужно показать. */
 async function revealRelocatePanel(): Promise<void> {
   await nextTick();
   const panel = listBody.value?.querySelector(".messenger__relocate");
   if (panel instanceof HTMLElement && typeof panel.scrollIntoView === "function") {
     panel.scrollIntoView({ block: "start" });
-  }
-}
-
-function askRelocateRow(mode: RelocateMode, row: RecentRow): void {
-  const placeId = rowPlaceId(row) ?? LOCAL_PLACE_ID;
-  if (row.kind === "channel") {
-    askRelocate(mode, { kind: "channel", id: row.id }, row.title || t("messenger.untitled"), placeId, false, row.room.projectId);
-    return;
-  }
-  askRelocate(mode, { kind: "session", id: row.id }, row.title || t("messenger.untitled"), placeId, false, row.room.projectId);
-}
-
-function askRelocateSession(mode: RelocateMode, session: Session): void {
-  const placeId = sessionPlaceId(session) ?? LOCAL_PLACE_ID;
-  askRelocate(
-    mode,
-    { kind: "session", id: session.id },
-    session.title || t("messenger.untitled"),
-    placeId,
-    false,
-    session.projectId ?? null,
-  );
-}
-
-function askRelocateChannel(mode: RelocateMode, room: Room): void {
-  askRelocate(mode, { kind: "channel", id: room.id }, room.title, room.placeId, false, channelProjectIdOf(room));
-}
-
-function askRelocateServer(mode: RelocateMode, room: ServerPeopleRoom): void {
-  const placeId = listPlaceId.value;
-  if (!placeId || placeId === LOCAL_PLACE_ID) return;
-  askRelocate(mode, { kind: "server", id: room.id, placeId }, room.title, placeId, true, room.projectId ?? null);
-}
-
-function chooseRelocatePlace(placeId: string): void {
-  relocatePlaceId.value = placeId;
-  const project = projects.value.find((item) => item.id === relocateProjectId.value);
-  if (!project || placeIdOfProject(project) !== placeId) relocateProjectId.value = "";
-}
-
-function cancelRelocate(): void {
-  pendingRelocate.value = null;
-  relocateError.value = "";
-  relocateBusy.value = false;
-}
-
-async function confirmRelocate(): Promise<void> {
-  const pending = pendingRelocate.value;
-  if (!pending || relocateBusy.value) return;
-  relocateBusy.value = true;
-  relocateError.value = "";
-  try {
-    for (const source of pending.sources) {
-      await relocateRoom(pending.mode, source, {
-        placeId: relocatePlaceId.value,
-        projectId: relocateProjectId.value || null,
-      });
-    }
-    const movedOpen =
-      pending.mode === "move" &&
-      path.value.level === "room" &&
-      pending.sources.some((source) => path.value.sessionId === source.id || path.value.roomId === source.id);
-    pendingRelocate.value = null;
-    await loadSessions();
-    await reloadShell();
-    if (listPlaceId.value && listPlaceId.value !== LOCAL_PLACE_ID) await loadPeopleRooms();
-    if (movedOpen) path.value = { ...HOME_PATH };
-  } catch (err) {
-    relocateError.value = err instanceof Error ? err.message : t("messenger.relocateFailed");
-  } finally {
-    relocateBusy.value = false;
-  }
-}
-
-async function confirmDelete(): Promise<void> {
-  const pending = pendingDelete.value;
-  if (!pending) return;
-  pendingDelete.value = null;
-  try {
-    for (const key of pending.keys) await deleteListItem(key);
-    stopSelect();
-    await loadSessions();
-    await reloadShell();
-    if (path.value.level === "room") {
-      const gone = pending.keys.some((key) => key.endsWith(`:${path.value.sessionId}`) || key.endsWith(`:${path.value.roomId}`));
-      if (gone) path.value = { ...HOME_PATH };
-    }
-    if (path.value.placeId && path.value.placeId !== LOCAL_PLACE_ID) await loadPeopleRooms();
-  } catch (err) {
-    deleteError.value = err instanceof Error ? err.message : t("messenger.deleteFailed");
-  }
-}
-
-async function deleteListItem(key: string): Promise<void> {
-  const split = key.indexOf(":");
-  const kind = key.slice(0, split);
-  const id = key.slice(split + 1);
-  if (kind === "session") {
-    const result = await removeSession(id);
-    if (result.message) throw new Error(result.message);
-    const owned = rooms.value.filter(
-      (room) => room.sessionId === id && (room.kind === "chat" || room.kind === "quick"),
-    );
-    for (const room of owned) await deleteRoom(room.id);
-    return;
-  }
-  if (kind === "channel") {
-    const room = rooms.value.find((item) => item.id === id);
-    if (!room) return;
-    if (room.sessionId) {
-      const result = await removeSession(room.sessionId);
-      if (result.message) throw new Error(result.message);
-    }
-    const members = await listMemberships("channel", room.id);
-    for (const member of members) await deleteMembership(member.id);
-    await deleteRoom(room.id);
-    return;
-  }
-  if (kind === "server") {
-    const placeId = path.value.placeId;
-    const server = placeId ? servers.value.find((item) => item.id === placeId) : undefined;
-    if (!server) throw new Error(t("messenger.deleteFailed"));
-    const client = await clientFor(server);
-    await client.deletePeopleRoom(id);
-    const tag = peopleRoomTag(id);
-    const session = sessions.value.find((item) => item.tags?.includes(tag) && item.serverRef === placeId);
-    if (session) await removeSession(session.id);
   }
 }
 
@@ -2104,170 +1301,6 @@ async function createPlaceProject(): Promise<void> {
   } catch (err) {
     projectError.value = err instanceof Error ? err.message : String(err);
   }
-}
-
-async function addChannelPerson(name: string, accessId = ""): Promise<void> {
-  if (!actorCanAddPerson(actor.value)) return;
-  const trimmed = name.trim();
-  if (!trimmed) return;
-  const placeId = path.value.placeId ?? LOCAL_PLACE_ID;
-  if (placeId !== LOCAL_PLACE_ID) {
-    const server = servers.value.find((item) => item.id === placeId);
-    if (!server || !accessId.trim()) return;
-    try {
-      const client = await clientFor(server);
-      const person = await client.addPerson({ name: trimmed, accessId: accessId.trim() });
-      const room = openServerRoom.value;
-      if (room) await client.addPeopleRoomMember(room.id, person.id);
-      await loadPlacePeople();
-      await loadMemberships();
-    } catch (err) {
-      channelError.value = err instanceof Error ? err.message : String(err);
-    }
-    return;
-  }
-  const room = openChannelRoom.value;
-  await putMembership({
-    id: newId("mem"),
-    scope: room ? "channel" : "place",
-    scopeId: room?.id ?? placeId,
-    memberId: newId("person"),
-    memberKind: "person",
-    status: "member",
-    canAddOwnModel: false,
-    name: trimmed,
-  });
-  await loadMemberships();
-}
-
-async function addOwnModel(memberId: string): Promise<void> {
-  const room = openServerRoom.value;
-  const agent = agents.value.find((item) => item.id === memberId);
-  const placeId = path.value.placeId;
-  if (!room || !agent || !placeId || !actor.value.canAddOwnModel) return;
-  const server = servers.value.find((item) => item.id === placeId);
-  if (!server) return;
-  try {
-    const client = await clientFor(server);
-    await client.addPeopleRoomModel(room.id, agent.id, agent.name);
-    await refreshPeopleMemberships(room.id);
-  } catch (err) {
-    channelError.value = err instanceof Error ? err.message : String(err);
-  }
-}
-
-async function persistServerEngage(engage: ServerRoomEngage[]): Promise<void> {
-  const room = openServerRoom.value;
-  const placeId = path.value.placeId;
-  if (!room || !placeId || !canManageChannel()) return;
-  const server = servers.value.find((item) => item.id === placeId);
-  if (!server) return;
-  const client = await clientFor(server);
-  const updated = await client.patchPeopleRoom(room.id, {
-    engage,
-    capTokens: serverCapTokens.value,
-    capMoney: serverCapMoney.value,
-  });
-  serverEngage.value = updated.engage ?? [];
-  peopleRooms.value = peopleRooms.value.map((item) => (item.id === updated.id ? updated : item));
-}
-
-async function saveLocalEngage(engage: EngageEntry[]): Promise<void> {
-  const sessionId = path.value.sessionId;
-  if (!sessionId || !canManageChannel()) return;
-  const existing = openChannelRoom.value ?? storedEngageRoom.value;
-  const now = Date.now();
-  const projectId = path.value.projectId ?? undefined;
-  const kind = path.value.roomKind === "project" ? "project" : path.value.roomKind === "channel" ? "channel" : "chat";
-  const room: Room = existing
-    ? { ...existing, engage, updatedAt: now, sessionId: existing.sessionId ?? sessionId }
-    : {
-        id:
-          path.value.roomId ||
-          (projectId ? projectRoomId(projectId) : chatRoomId(sessionId)),
-        placeId: path.value.placeId ?? LOCAL_PLACE_ID,
-        kind,
-        title: path.value.roomTitle || "",
-        sessionId: kind === "project" ? sessionId : sessionId,
-        ...(projectId ? { projectId } : {}),
-        engage,
-        createdAt: now,
-        updatedAt: now,
-      };
-  await putRoom(room);
-  rooms.value = [...rooms.value.filter((item) => item.id !== room.id), room];
-}
-
-async function toggleEngage(memberId: string): Promise<void> {
-  if (openServerRoom.value) {
-    const engage = serverEngage.value;
-    const next = engage.some((item) => item.memberId === memberId)
-      ? engage.filter((item) => item.memberId !== memberId)
-      : [...engage, { memberId }];
-    await persistServerEngage(next);
-    return;
-  }
-  if (!rosterEngageable.value || !canManageChannel()) return;
-  const engage = rosterEngage.value;
-  const next = engage.some((item) => item.memberId === memberId)
-    ? engage.filter((item) => item.memberId !== memberId)
-    : [...engage, { memberId }];
-  if (!path.value.sessionId) {
-    draftEngage.value = next;
-    return;
-  }
-  await saveLocalEngage(next);
-}
-
-async function setEngageLimit(memberId: string, field: "limitTokens" | "limitMoney", raw: string): Promise<void> {
-  if (openServerRoom.value) {
-    const value = Number(raw);
-    const limit = Number.isFinite(value) && value > 0 ? value : undefined;
-    const engage = serverEngage.value.map((item) =>
-      item.memberId === memberId ? { ...item, [field]: limit } : item,
-    );
-    await persistServerEngage(engage);
-    return;
-  }
-  if (!rosterEngageable.value || !canManageChannel()) return;
-  const value = Number(raw);
-  const limit = Number.isFinite(value) && value > 0 ? value : undefined;
-  const engage = rosterEngage.value.map((item) =>
-    item.memberId === memberId ? { ...item, [field]: limit } : item,
-  );
-  if (!path.value.sessionId) {
-    draftEngage.value = engage;
-    return;
-  }
-  await saveLocalEngage(engage);
-}
-
-async function setMemberRole(memberId: string, role: string): Promise<void> {
-  if (openServerRoom.value) {
-    const placeId = path.value.placeId;
-    const server = placeId ? servers.value.find((item) => item.id === placeId) : undefined;
-    if (!server || !canManageChannel()) return;
-    const client = await clientFor(server);
-    await client.patchPeopleRoomMember(openServerRoom.value.id, memberId, role);
-    await refreshPeopleMemberships(openServerRoom.value.id);
-    return;
-  }
-  const room = openChannelRoom.value;
-  if (!room || !canManageChannel()) return;
-  const existing = memberships.value.find((item) => item.memberId === memberId);
-  const agent = agents.value.find((item) => item.id === memberId);
-  await putMembership({
-    id: existing?.id ?? newId("mem"),
-    scope: "channel",
-    scopeId: room.id,
-    memberId,
-    memberKind: existing?.memberKind ?? (agent ? contactKindOf(agent.protocol) : "person"),
-    status: existing?.status ?? "member",
-    role: role || undefined,
-    canAddOwnModel: existing?.canAddOwnModel ?? false,
-    name: existing?.name,
-  });
-  await loadMemberships();
 }
 
 function openArtifactSource(target: ArtifactSource): void {
@@ -2397,11 +1430,6 @@ function toggleRoster(): void {
 function toggleList(): void {
   listCollapsed.value = !listCollapsed.value;
   writeListCollapsed(listCollapsed.value);
-}
-
-function placeTitleOf(placeId: string): string {
-  if (!placeId || placeId === LOCAL_PLACE_ID) return t("messenger.localPlace");
-  return servers.value.find((server) => server.id === placeId)?.name || t("messenger.placeUnknown");
 }
 
 async function onInviteAccepted(): Promise<void> {
@@ -3440,7 +2468,7 @@ async function onInviteAccepted(): Promise<void> {
                   nested
                   kind="chat"
                   :title="item.session.title || t('messenger.untitled')"
-                  :preview="localRowDetail(sessionPlaceId(item.session) ?? LOCAL_PLACE_ID, item.session.id)"
+                  :preview="localRowDetail(placeIdOfSession(item.session) ?? LOCAL_PLACE_ID, item.session.id)"
                   :message-count="sessionMessageCount(item.session.id)"
                   :time="rowTime(item.session.updatedAt)"
                   :pinned="item.session.pinned === true"
@@ -3493,7 +2521,7 @@ async function onInviteAccepted(): Promise<void> {
             nested
             kind="chat"
             :title="session.title || t('messenger.untitled')"
-            :preview="localRowDetail(sessionPlaceId(session) ?? LOCAL_PLACE_ID, session.id)"
+            :preview="localRowDetail(placeIdOfSession(session) ?? LOCAL_PLACE_ID, session.id)"
             :message-count="sessionMessageCount(session.id)"
             :time="rowTime(session.updatedAt)"
             :pinned="session.pinned === true"
