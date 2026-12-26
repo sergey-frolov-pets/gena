@@ -1,5 +1,5 @@
 /**
- * Содержимое композера как реплика: забрать всё из поля.
+ * Содержимое композера как реплика: забрать всё из поля и вернуть, если не ушло.
  *
  * Текст, вложения, формы вхождений и чипы контекста уходят вместе, поэтому и
  * снимаются в одном месте. Чисто экранные последствия (высота поля, сохранённый
@@ -20,13 +20,24 @@ export interface ComposerPayloadDeps {
   contextChips: Ref<ContextChip[]>;
   contextStates: ChatSendState["contextStates"];
   tokenForms: FormStore;
+  activeSessionId: Ref<string | null>;
   clearPending: () => void;
   /** Поле опустело: сбросить высоту, проверку и сохранённый черновик. */
   onTaken: () => void;
+  /** Положить в поле текст с токенами и формы его вхождений. */
+  showTokenText: (text: string, forms: readonly string[]) => void;
+  /** Сохранённый черновик диалога, который сейчас не открыт. */
+  readDraft: (sessionId: string | null) => string;
+  writeDraft: (sessionId: string | null, text: string) => void;
+}
+
+/** Возвращённый текст идёт первым: его набрали раньше. */
+function joinDraft(returned: string, current: string): string {
+  return current.trim() ? `${returned}\n${current}` : returned;
 }
 
 export function useComposerPayload(deps: ComposerPayloadDeps) {
-  const { draft, pendingImages, pendingDocs, contextChips, contextStates, tokenForms } = deps;
+  const { draft, pendingImages, pendingDocs, contextChips, contextStates, tokenForms, activeSessionId } = deps;
 
   /** Забрать содержимое композера в полезную нагрузку (поле очищается). */
   function takeComposer(): ComposerPayload | null {
@@ -47,5 +58,22 @@ export function useComposerPayload(deps: ComposerPayloadDeps) {
     return { text, images, docs, forms, context };
   }
 
-  return { takeComposer };
+  /**
+   * Вернуть в композер то, что не ушло. Набранное за это время не стираем,
+   * а если открыт уже другой диалог — текст ложится в черновик своего.
+   */
+  function restoreComposer(payload: ComposerPayload, sessionId: string | null): void {
+    pendingImages.value = [...payload.images, ...pendingImages.value];
+    pendingDocs.value = [...payload.docs, ...pendingDocs.value];
+    contextChips.value = [...(payload.context ?? []), ...contextChips.value];
+    if (!payload.text) return;
+    if (sessionId !== activeSessionId.value) {
+      deps.writeDraft(sessionId, joinDraft(payload.text, deps.readDraft(sessionId)));
+      return;
+    }
+    const forms = [...(payload.forms ?? []), ...formsOf(tokenForms, draft.value)];
+    deps.showTokenText(joinDraft(payload.text, draft.value), forms);
+  }
+
+  return { takeComposer, restoreComposer };
 }

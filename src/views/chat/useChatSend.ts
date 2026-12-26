@@ -127,6 +127,8 @@ export interface ChatSendDeps extends ChatSendState, ChatSendActions, ChatSendOu
   /** Первая отправка в защищённом диалоге ждёт подтверждения. */
   pendingTokenSend: Ref<boolean>;
   takeComposer: () => ComposerPayload | null;
+  /** Вернуть в поле то, что не ушло, не стирая набранное за это время. */
+  restoreComposer: (payload: ComposerPayload, sessionId: string | null) => void;
   dropLifted: () => Promise<void>;
   showTokenText: (text: string, saved?: readonly string[] | null) => void;
   keptForms: (messageId: string) => readonly string[] | null | undefined;
@@ -139,7 +141,8 @@ function sessionTitle(text: string, t: TranslateFn): string {
   return line || t("chat.newDialogTitle");
 }
 
-function attachmentsOf(payload: ComposerPayload): MessageAttachment[] {
+/** Вложения реплики в том виде, в каком их хранит лента. */
+export function attachmentsOf(payload: ComposerPayload): MessageAttachment[] {
   return [
     ...payload.images.map((img) => ({
       kind: "image" as const,
@@ -378,6 +381,25 @@ export function useChatSend(deps: ChatSendDeps) {
     ];
   }
 
+  /** Ход уже идёт или слоты заняты — реплика ждёт в очереди своего диалога. */
+  function mustWait(sessionId: string | null): boolean {
+    return (
+      Boolean(sessionId && deps.isBusySession(sessionId)) ||
+      deps.liveTurnCount() >= deps.turnLimit()
+    );
+  }
+
+  /** Отправить в указанный диалог или поставить в его очередь, если он занят. */
+  async function dispatchOrQueue(
+    payload: ComposerPayload,
+    persist: boolean,
+    sessionId: string,
+  ): Promise<boolean> {
+    if (!mustWait(sessionId)) return dispatch(payload, persist, sessionId);
+    await enqueue(payload, persist, sessionId);
+    return true;
+  }
+
   /**
    * Отправить из поля ввода. Пустое поле не проверяем и не чистим: если
    * отправлять некуда, текст остаётся на месте — его не должно терять.
@@ -407,12 +429,8 @@ export function useChatSend(deps: ChatSendDeps) {
       deps.lifted.value && deps.lifted.value.message.sessionId === activeSessionId.value
         ? deps.lifted.value.message
         : undefined;
-    // Ход уже идёт или слоты заняты — реплика ждёт в очереди своего диалога.
     const targetId = activeSessionId.value;
-    if (
-      (targetId && deps.isBusySession(targetId)) ||
-      deps.liveTurnCount() >= deps.turnLimit()
-    ) {
+    if (mustWait(targetId)) {
       await deps.dropLifted();
       await enqueue(payload);
       return;
@@ -421,6 +439,7 @@ export function useChatSend(deps: ChatSendDeps) {
       const sent = await dispatch(payload, true, undefined, replace);
       // Не ушло (нет ключа, лимит) — текст возвращаем в поле, реплика ждёт отмены.
       if (!sent && replace) deps.showTokenText(replace.content, deps.keptForms(replace.id));
+      else if (!sent) deps.restoreComposer(payload, targetId);
     } catch (e) {
       error.value = deps.describeError(e, deps.t);
     }
@@ -445,5 +464,5 @@ export function useChatSend(deps: ChatSendDeps) {
     deps.queue.value = deps.queue.value.filter((q) => q.id !== id);
   }
 
-  return { dispatch, enqueue, send, sendNow, sendQueuedNow, removeQueued };
+  return { dispatch, dispatchOrQueue, enqueue, send, sendNow, sendQueuedNow, removeQueued };
 }

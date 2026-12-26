@@ -16,8 +16,8 @@ import {
 } from "@/domain/messenger/channel-roles";
 import { addressedModel, mentionedModel, type MentionTarget } from "@/domain/messenger/mentions";
 import type { ServerPersonMessage } from "@/lib/server/gena-server";
-import type { Agent, Message, Session } from "@/storage/types";
-import type { ChatSendActions, ComposerPayload } from "@/views/chat/useChatSend";
+import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
+import { attachmentsOf, type ChatSendActions, type ComposerPayload } from "@/views/chat/useChatSend";
 
 /** Где пишут: заполнено то, что относится к открытой комнате. */
 export interface RoomPlace {
@@ -61,11 +61,20 @@ export interface RoomSendDeps {
     content: string,
     remoteId: string,
     authorName: string,
-    createdAt?: number,
+    createdAt: number,
+    attachments: MessageAttachment[],
   ) => Promise<void>;
   appendMessage: ChatSendActions["appendMessage"];
   storedContent: ChatSendActions["storedContent"];
-  dispatch: (payload: ComposerPayload, persist: boolean) => Promise<boolean>;
+  keepForms: ChatSendActions["keepForms"];
+  takeComposer: () => ComposerPayload | null;
+  /** Вернуть в поле то, что не ушло, не стирая набранное за это время. */
+  restoreComposer: (payload: ComposerPayload, sessionId: string | null) => void;
+  /** Реплика, забранная из ленты на правку. */
+  lifted: Ref<{ message: Message } | null>;
+  dropLifted: () => Promise<void>;
+  dispatchOrQueue: (payload: ComposerPayload, persist: boolean, sessionId: string) => Promise<boolean>;
+  describeError: (e: unknown, t: TranslateFn) => string;
   /** Обычная отправка агенту (`useChatSend.sendNow`). */
   sendToAgent: () => Promise<void>;
   /** Спросить согласие на нарезку большого файла. */
@@ -74,9 +83,11 @@ export interface RoomSendDeps {
 }
 
 export function useRoomSend(deps: RoomSendDeps) {
-  const { room, draft, error, activeSession, agentId, agents, messages, pendingDocs, t } = deps;
+  const { room, draft, error, activeSession, agentId, agents, messages, pendingDocs, lifted, t } = deps;
 
   /**
+   * Отправить, если реплика не для обычного хода агента; false — для него.
+   *
    * Комната людей и канал: без @ модель не зовётся, если их несколько.
    * Единственная модель или агент получает сообщение и без @.
    */
@@ -95,7 +106,7 @@ export function useRoomSend(deps: RoomSendDeps) {
       if (!room.peopleRoom) return false;
     } else if (!room.peopleRoom && !room.channelGate) {
       return false;
-    } else if (!called && room.channelWorkflow?.script) {
+    } else if (room.channelWorkflow?.script) {
       const script = parseWorkflowScript(room.channelWorkflow.script);
       const turns = messages.value.filter((item) => item.role === "assistant").length;
       const speaker = nextQueueSpeaker(script, room.channelWorkflow.seats, room.channelWorkflow.delegates, turns);
@@ -110,39 +121,83 @@ export function useRoomSend(deps: RoomSendDeps) {
       error.value = t("chat.error.noSession");
       return true;
     }
-
-    if (room.peopleRoom) {
-      const prepared = preparePersonMessage(room.peopleRoom.placeId, text);
-      if (!prepared.ok) {
-        error.value = t("messenger.peopleSendFailed");
-        return true;
-      }
-      const client = await deps.peopleClient();
-      if (!client) {
-        error.value = t("messenger.peopleSendFailed");
-        return true;
-      }
-      try {
-        const saved = await client.postPersonMessage(room.peopleRoom.roomId, prepared.text);
-        await deps.rememberPersonMessage(session.id, prepared.text, saved.id, saved.authorName, saved.createdAt);
-      } catch {
-        error.value = t("messenger.peopleSendFailed");
-        return true;
-      }
-    } else if (!called) {
-      await deps.appendMessage(session.id, "user", deps.storedContent(text, session));
-    }
-
-    if (!called) {
-      draft.value = "";
-      deps.closeMention();
-      return true;
-    }
-
-    await deps.dispatch({ text, images: [], docs: [] }, false);
-    draft.value = "";
-    deps.closeMention();
+    if (room.peopleRoom) await sendToPeople(room.peopleRoom, session, called !== null);
+    else await postToChannel(session);
     return true;
+  }
+
+  /** Канал без вызова модели: реплика целиком остаётся в ленте. */
+  async function postToChannel(session: Session): Promise<void> {
+    const payload = deps.takeComposer();
+    if (!payload) return;
+    deps.closeMention();
+    // Контекст нужен только модели — чипы ждут следующего обращения к ней.
+    deps.restoreComposer({ text: "", images: [], docs: [], context: payload.context }, session.id);
+    const stored = await deps.appendMessage(
+      session.id,
+      "user",
+      deps.storedContent(payload.text, session),
+      undefined,
+      attachmentsOf(payload),
+    );
+    if (payload.forms?.length) deps.keepForms(stored.id, payload.forms);
+    if (lifted.value?.message.sessionId === session.id) await deps.dropLifted();
+  }
+
+  /** Комната людей: сначала сообщение людям, потом, если позвали, ход модели. */
+  async function sendToPeople(
+    place: { placeId: string; roomId: string },
+    session: Session,
+    withModel: boolean,
+  ): Promise<void> {
+    if (!preparePersonMessage(place.placeId, draft.value).ok) {
+      error.value = t("messenger.peopleSendFailed");
+      return;
+    }
+    if (withModel && !(await confirmLargeDocs())) return;
+    const prepared = preparePersonMessage(place.placeId, draft.value);
+    // Поле освобождаем сразу: набранное во время отправки и ответа — уже новая реплика.
+    const taken = deps.takeComposer();
+    if (!prepared.ok || !taken) return;
+    deps.closeMention();
+    // Людям уходит ровно набранное, без приведения токенов к канону.
+    const payload: ComposerPayload = { ...taken, text: prepared.text };
+    const extras: ComposerPayload = { ...payload, text: "", forms: [] };
+    // Сервер места принимает только текст. Без модели вложения отдать некому —
+    // оставляем их в поле, а не делаем вид, что они ушли.
+    if (!withModel) deps.restoreComposer(extras, session.id);
+
+    try {
+      const client = await deps.peopleClient();
+      if (!client) throw new Error("place is not connected");
+      const saved = await client.postPersonMessage(place.roomId, prepared.text);
+      await deps.rememberPersonMessage(
+        session.id,
+        prepared.text,
+        saved.id,
+        saved.authorName,
+        saved.createdAt,
+        withModel ? attachmentsOf(payload) : [],
+      );
+    } catch {
+      error.value = t("messenger.peopleSendFailed");
+      deps.restoreComposer(
+        withModel ? payload : { text: payload.text, images: [], docs: [], forms: payload.forms },
+        session.id,
+      );
+      return;
+    }
+    // Отправленное людям с сервера не убрать: прежняя реплика возвращается в ленту.
+    if (lifted.value?.message.sessionId === session.id) lifted.value = null;
+    if (!withModel) return;
+
+    try {
+      const sent = await deps.dispatchOrQueue(payload, false, session.id);
+      // Текст люди уже получили; возвращаем только то, что не дошло до модели.
+      if (!sent) deps.restoreComposer(extras, session.id);
+    } catch (e) {
+      error.value = deps.describeError(e, t);
+    }
   }
 
   /** Большой файл: сначала согласие на нарезку, потом отправка. */

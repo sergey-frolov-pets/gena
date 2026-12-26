@@ -98,6 +98,7 @@ function setup(over: Partial<ChatSendDeps> = {}) {
     activeAgent: ref<Agent | undefined>(agent()),
     pendingTokenSend: ref(false),
     takeComposer: vi.fn(() => ({ text: "привет", images: [], docs: [] })),
+    restoreComposer: vi.fn(),
     dropLifted: vi.fn(async () => undefined),
     showTokenText: vi.fn(),
     keptForms: vi.fn(() => undefined),
@@ -442,6 +443,14 @@ describe("useChatSend.sendNow", () => {
     await s.api.sendNow();
 
     expect(s.showTokenText).toHaveBeenCalledWith(removed.content, undefined);
+  });
+
+  it("не ушло — реплика возвращается в поле целиком", async () => {
+    const s = setup({ withinLimit: vi.fn(async () => false) });
+
+    await s.api.sendNow();
+
+    expect(s.restoreComposer).toHaveBeenCalledWith(payload, "s1");
   });
 
   it("падение доставки превращается в текст ошибки", async () => {

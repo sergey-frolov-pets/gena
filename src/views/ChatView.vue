@@ -2387,14 +2387,18 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
   t,
 });
 
-const { takeComposer } = useComposerPayload({
+const { takeComposer, restoreComposer } = useComposerPayload({
   draft,
   pendingImages,
   pendingDocs,
   contextChips,
   contextStates,
   tokenForms,
+  activeSessionId,
   clearPending,
+  showTokenText,
+  readDraft: (sessionId) => readText(draftKey(sessionId, activeProjectId.value)),
+  writeDraft: (sessionId, text) => writeText(draftKey(sessionId, activeProjectId.value), text),
   onTaken: () => {
     resetPrivacyCheck();
     // Отправили — поле снова в одну строку, ручное растяжение не держим.
@@ -2410,6 +2414,7 @@ const { takeComposer } = useComposerPayload({
 
 const {
   dispatch,
+  dispatchOrQueue,
   sendNow: sendNowBase,
   sendQueuedNow,
   removeQueued,
@@ -2472,6 +2477,7 @@ const {
   activeAgent,
   pendingTokenSend,
   takeComposer,
+  restoreComposer,
   dropLifted,
   showTokenText,
   keptForms,
@@ -2493,6 +2499,7 @@ async function rememberPersonMessage(
   remoteId: string,
   authorName: string,
   createdAt = Date.now(),
+  attachments: MessageAttachment[] = [],
 ): Promise<void> {
   if (messages.value.some((item) => item.remoteId === remoteId)) return;
   const message: Message = {
@@ -2503,6 +2510,7 @@ async function rememberPersonMessage(
     createdAt,
     remoteId,
     authorName,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
   await putMessage(message);
   if (activeSessionId.value === sessionId) messages.value = [...messages.value, message];
@@ -2563,7 +2571,13 @@ const { deliver: deliverSendNow } = useRoomSend({
   rememberPersonMessage,
   appendMessage,
   storedContent,
-  dispatch,
+  keepForms,
+  takeComposer,
+  restoreComposer,
+  lifted,
+  dropLifted,
+  dispatchOrQueue,
+  describeError,
   sendToAgent: sendNowBase,
   confirmChunks,
   t,
