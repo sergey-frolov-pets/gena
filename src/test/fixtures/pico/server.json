@@ -1,0 +1,409 @@
+{
+  "frames": {
+    "answerCreate": {
+      "payload": {
+        "content": "При",
+        "message_id": "srv-4",
+        "model_name": "gpt-5.4",
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.create"
+    },
+    "answerUpdate": {
+      "payload": {
+        "content": "Привет",
+        "context_usage": {
+          "compress_at_tokens": 900,
+          "history_tokens": 100,
+          "summarize_at_tokens": 700,
+          "total_tokens": 1000,
+          "used_percent": 16,
+          "used_tokens": 150
+        },
+        "message_id": "srv-4",
+        "model_name": "gpt-5.4",
+        "usage": {
+          "input_tokens": 120,
+          "output_tokens": 30,
+          "total_tokens": 150
+        }
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.update"
+    },
+    "attachments": {
+      "payload": {
+        "attachments": [
+          {
+            "content_type": "image/png",
+            "filename": "photo.png",
+            "type": "image",
+            "url": "/pico/media/srv-5"
+          },
+          {
+            "content_type": "application/pdf",
+            "filename": "report.pdf",
+            "type": "file",
+            "url": "/pico/media/srv-6"
+          }
+        ],
+        "content": "вот файлы",
+        "message_id": "srv-7"
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.create"
+    },
+    "cancelAccepted": {
+      "payload": {
+        "accepted": true,
+        "reason": "cancel_requested",
+        "request_id": "cancel-2",
+        "session_id": "ses-1"
+      },
+      "timestamp": 1800000000000,
+      "type": "cancel"
+    },
+    "cancelRejected": {
+      "payload": {
+        "accepted": false,
+        "reason": "no_active_turn",
+        "request_id": "cancel-1",
+        "session_id": "ses-1"
+      },
+      "timestamp": 1800000000000,
+      "type": "cancel"
+    },
+    "error": {
+      "payload": {
+        "code": "empty_content",
+        "message": "message content is empty",
+        "request_id": "req-1"
+      },
+      "timestamp": 1800000000000,
+      "type": "error"
+    },
+    "fileRejected": {
+      "payload": {
+        "code": "invalid_media",
+        "message": "attachments[0]: only inline image data URLs are supported",
+        "request_id": "req-4"
+      },
+      "timestamp": 1800000000000,
+      "type": "error"
+    },
+    "messageDelete": {
+      "payload": {
+        "message_id": "srv-7"
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.delete"
+    },
+    "placeholder": {
+      "payload": {
+        "content": "Думаю…",
+        "message_id": "srv-1",
+        "placeholder": true
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.create"
+    },
+    "pong": {
+      "id": "ping-1",
+      "timestamp": 1800000000000,
+      "type": "pong"
+    },
+    "resumeActive": {
+      "id": "resume-1",
+      "payload": {
+        "active": true,
+        "frames": [
+          {
+            "payload": {
+              "content": "Думаю…",
+              "message_id": "srv-1",
+              "placeholder": true
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "думаю",
+              "kind": "thought",
+              "message_id": "srv-2",
+              "thought": true
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "думаю дальше",
+              "kind": "thought",
+              "message_id": "srv-2",
+              "thought": true
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.update"
+          },
+          {
+            "payload": {
+              "content": "Читаю README.md",
+              "kind": "tool_calls",
+              "message_id": "srv-3",
+              "model_name": "gpt-5.4",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"path\":\"README.md\"}",
+                    "name": "read_file"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                }
+              ]
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "При",
+              "message_id": "srv-4",
+              "model_name": "gpt-5.4",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 30,
+                "total_tokens": 150
+              }
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "Привет",
+              "context_usage": {
+                "compress_at_tokens": 900,
+                "history_tokens": 100,
+                "summarize_at_tokens": 700,
+                "total_tokens": 1000,
+                "used_percent": 16,
+                "used_tokens": 150
+              },
+              "message_id": "srv-4",
+              "model_name": "gpt-5.4",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 30,
+                "total_tokens": 150
+              }
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.update"
+          }
+        ],
+        "latest": 1800000000000,
+        "returned": 6,
+        "server_time": 1800000000000,
+        "since": 1700000000000
+      },
+      "timestamp": 1800000000000,
+      "type": "turn.resume"
+    },
+    "resumeFinished": {
+      "id": "resume-1",
+      "payload": {
+        "active": false,
+        "frames": [
+          {
+            "payload": {
+              "content": "Думаю…",
+              "message_id": "srv-1",
+              "placeholder": true
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "думаю",
+              "kind": "thought",
+              "message_id": "srv-2",
+              "thought": true
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "думаю дальше",
+              "kind": "thought",
+              "message_id": "srv-2",
+              "thought": true
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.update"
+          },
+          {
+            "payload": {
+              "content": "Читаю README.md",
+              "kind": "tool_calls",
+              "message_id": "srv-3",
+              "model_name": "gpt-5.4",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"path\":\"README.md\"}",
+                    "name": "read_file"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                }
+              ]
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "При",
+              "message_id": "srv-4",
+              "model_name": "gpt-5.4",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 30,
+                "total_tokens": 150
+              }
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.create"
+          },
+          {
+            "payload": {
+              "content": "Привет",
+              "context_usage": {
+                "compress_at_tokens": 900,
+                "history_tokens": 100,
+                "summarize_at_tokens": 700,
+                "total_tokens": 1000,
+                "used_percent": 16,
+                "used_tokens": 150
+              },
+              "message_id": "srv-4",
+              "model_name": "gpt-5.4",
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 30,
+                "total_tokens": 150
+              }
+            },
+            "session_id": "ses-1",
+            "timestamp": 1800000000000,
+            "type": "message.update"
+          }
+        ],
+        "latest": 1800000000000,
+        "returned": 6,
+        "server_time": 1800000000000,
+        "since": 1700000000000
+      },
+      "timestamp": 1800000000000,
+      "type": "turn.resume"
+    },
+    "thoughtCreate": {
+      "payload": {
+        "content": "думаю",
+        "kind": "thought",
+        "message_id": "srv-2",
+        "thought": true
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.create"
+    },
+    "thoughtUpdate": {
+      "payload": {
+        "content": "думаю дальше",
+        "kind": "thought",
+        "message_id": "srv-2",
+        "thought": true
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.update"
+    },
+    "toolCalls": {
+      "payload": {
+        "content": "Читаю README.md",
+        "kind": "tool_calls",
+        "message_id": "srv-3",
+        "model_name": "gpt-5.4",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"path\":\"README.md\"}",
+              "name": "read_file"
+            },
+            "id": "call_1",
+            "type": "function"
+          }
+        ]
+      },
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "message.create"
+    },
+    "typingStart": {
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "typing.start"
+    },
+    "typingStop": {
+      "session_id": "ses-1",
+      "timestamp": 1800000000000,
+      "type": "typing.stop"
+    }
+  },
+  "genaclaw": "2aa16a1763f54e740e6723d8d938edd0a876002e",
+  "inbound": {
+    "cancelActive": {
+      "content": "/stop",
+      "media": 0
+    },
+    "message": {
+      "content": "привет",
+      "media": 0
+    },
+    "messageWithChunks": {
+      "content": "большой файл\n[upload: big.txt (text/plain, 3 B)]\n[file]\n[upload: big.txt (text/plain, 2 B)]\n[file]",
+      "media": 2
+    },
+    "messageWithImage": {
+      "content": "посмотри",
+      "media": 1
+    }
+  },
+  "subprotocol": "token.test-token"
+}
