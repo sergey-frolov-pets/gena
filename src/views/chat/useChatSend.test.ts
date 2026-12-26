@@ -12,6 +12,7 @@ import type { Agent, Message, Session } from "@/storage/types";
 import type { ChatSendDeps, SendQueueItem } from "./useChatSend";
 
 vi.mock("@/lib/tokens/outgoing", () => ({ forAgent: (text: string) => text }));
+vi.mock("@/lib/tokens/safe-document", () => ({ documentForAgent: async (doc: unknown) => doc }));
 vi.mock("@/domain/documents", () => ({
   documentsToMessage: (text: string) => text,
   documentToUploads: async () => [{ dataUrl: "", filename: "", contentType: "" }],

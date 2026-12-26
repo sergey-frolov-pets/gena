@@ -16,10 +16,14 @@ export const TOKEN_MAX_NAME = 80;
 /** Символы, которые нельзя ставить внутрь имени: сломают разбор токенов. */
 const FORBIDDEN = /[\u27E6\u27E7[\]{}<>\r\n\t]/;
 
-const BRACKET_FORMS: Array<[RegExp, string]> = [
-  [/\[\[([^[\]\r\n]{1,80})\]\]/g, `${TOKEN_OPEN}$1${TOKEN_CLOSE}`],
-  [/\{\{([^{}\r\n]{1,80})\}\}/g, `${TOKEN_OPEN}$1${TOKEN_CLOSE}`],
-];
+/** `[[имя]]` и `{{имя}}` — привычная запись токена на клавиатуре. */
+const BRACKET_FORMS = /\[\[([^[\]\r\n]{1,80})\]\]|\{\{([^{}\r\n]{1,80})\}\}/g;
+
+/** Код в тексте: блок ``` … ``` или `строка`. */
+const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]+`/g;
+
+/** Канонический токен: без вложенных скобок и переносов строки. */
+const TOKEN = /\u27E6([^\u27E6\u27E7\r\n]{1,120})\u27E7/g;
 
 export interface ParsedToken {
   /** Имя внутри токена, без скобок. */
@@ -62,35 +66,31 @@ export function formatToken(name: string): string {
 
 /**
  * Привести `[[…]]` и `{{…}}` к канону. Уже канонические токены не трогаются.
+ *
+ * Те же скобки — обычный синтаксис кода: `[[ -f x ]]` в bash, `{{ user }}` в
+ * шаблонах. Поэтому незнакомое имя внутри кода или с пробелами у скобок
+ * остаётся как есть; знакомое (`isKnown`) приводится к канону всегда.
  */
-export function normalizeTokenForms(text: string): string {
-  let result = String(text ?? "");
-  for (const [pattern, replacement] of BRACKET_FORMS) {
-    result = result.replace(pattern, replacement);
-  }
-  return result;
+export function normalizeTokenForms(text: string, isKnown?: (name: string) => boolean): string {
+  const source = String(text ?? "");
+  if (!source.includes("[[") && !source.includes("{{")) return source;
+  const code = [...source.matchAll(CODE)].map((m) => [m.index, m.index + m[0].length] as const);
+  return source.replace(BRACKET_FORMS, (raw: string, square: string, curly: string, at: number) => {
+    const name = square ?? curly;
+    const canonical = `${TOKEN_OPEN}${name}${TOKEN_CLOSE}`;
+    if (isKnown?.(name)) return canonical;
+    if (name !== name.trim()) return raw;
+    return code.some(([from, to]) => at >= from && at < to) ? raw : canonical;
+  });
 }
 
 /** Все канонические токены текста, по порядку. */
 export function parseTokens(text: string): ParsedToken[] {
-  const source = String(text ?? "");
   const result: ParsedToken[] = [];
-  let from = 0;
-  while (from < source.length) {
-    const open = source.indexOf(TOKEN_OPEN, from);
-    if (open < 0) break;
-    const close = source.indexOf(TOKEN_CLOSE, open + 1);
-    if (close < 0) break;
-    const name = normalizeTokenName(source.slice(open + 1, close));
-    if (name) {
-      result.push({
-        name,
-        start: open,
-        end: close + 1,
-        raw: source.slice(open, close + 1),
-      });
-    }
-    from = close + 1;
+  for (const match of String(text ?? "").matchAll(TOKEN)) {
+    const name = normalizeTokenName(match[1]);
+    if (!name) continue;
+    result.push({ name, start: match.index, end: match.index + match[0].length, raw: match[0] });
   }
   return result;
 }

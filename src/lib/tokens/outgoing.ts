@@ -18,8 +18,9 @@ import { providerHost, resolvePrivacyMode } from "@/domain/privacy/mode";
 import { recordAudit } from "@/storage/audit";
 import type { PrivacyMode } from "@/storage/types";
 
-import { normalizeTokenForms } from "@/domain/token/format";
-import { replaceValues, tokensBroken, tokensLoaded } from "./registry";
+import { loadMorph, morphStatus } from "./morph/service";
+import { entriesFirstForSession, loadTokens, replaceValues, tokensBroken, tokensLoaded, valueMasker } from "./registry";
+import type { Masker } from "@/domain/token/substitute";
 
 /** Справочник прочитан и все записи расшифрованы — можно гарантировать подстановку. */
 export function tokensReady(): boolean {
@@ -47,7 +48,9 @@ const TOKEN_PATTERN = /⟦[^⟧]+⟧/g;
  */
 export function forAgent(text: string, context?: AgentExitContext): string {
   if (!text) return text;
-  const outgoing = replaceValues(normalizeTokenForms(text)).text;
+  // Одно значение может лежать под разными именами в разных диалогах: берём имя
+  // этого диалога, иначе ответ придёт с токеном, который здесь не раскрыть.
+  const outgoing = replaceValues(text, undefined, entriesFirstForSession(context?.sessionId)).text;
   if (context?.agent?.id) void auditSend(outgoing, context);
   return outgoing;
 }
@@ -57,8 +60,63 @@ export function forAgent(text: string, context?: AgentExitContext): string {
  * диалог мог начинаться до появления справочника или до защищённого режима.
  * Журнал здесь не пишется: это те же сообщения, а не новая отправка.
  */
-export function historyForAgent<T extends { content: string }>(list: readonly T[]): T[] {
-  return list.map((item) => ({ ...item, content: forAgent(item.content) }));
+export function historyForAgent<T extends { content: string; sessionId?: string }>(
+  list: readonly T[],
+): T[] {
+  const maskers = new Map<string | undefined, Masker>();
+  return list.map((item) => {
+    let mask = maskers.get(item.sessionId);
+    if (!mask) {
+      mask = valueMasker(entriesFirstForSession(item.sessionId));
+      maskers.set(item.sessionId, mask);
+    }
+    return { ...item, content: item.content ? mask(item.content).text : item.content };
+  });
+}
+
+/** Справочник не прочитан или прочитан не весь: подстановку гарантировать нельзя. */
+export class TokenGuardError extends Error {
+  readonly code = "token_guard";
+
+  constructor() {
+    super("token dictionary is unavailable");
+    this.name = "TokenGuardError";
+  }
+}
+
+interface SealableRequest {
+  message: string;
+  sessionId: string;
+  history: { content: string; sessionId?: string }[];
+  attachments?: { filename: string }[];
+}
+
+/**
+ * Последний рубеж перед сетью: через него идёт любой запрос к агенту.
+ *
+ * Вызывающие готовят текст сами, но путей отправки много (повтор ответа, догон
+ * хода, саммари, пробный ход канала), и забытая подстановка в одном из них
+ * раньше означала утечку. Здесь она применяется ещё раз — проход идемпотентен.
+ * Справочник или падежи ещё не прочитаны — ждём; не читаются — не отправляем.
+ */
+export async function sealRequest<T extends SealableRequest>(request: T): Promise<T> {
+  if (!tokensReady()) await loadTokens().catch(() => undefined);
+  if (!tokensReady()) throw new TokenGuardError();
+  if (morphStatus.value === "idle") await loadMorph();
+  const context = { sessionId: request.sessionId };
+  return {
+    ...request,
+    message: forAgent(request.message, context),
+    history: historyForAgent(request.history),
+    ...(request.attachments
+      ? {
+          attachments: request.attachments.map((item) => ({
+            ...item,
+            filename: forAgent(item.filename, context),
+          })),
+        }
+      : {}),
+  };
 }
 
 /** Запись в журнал не должна ломать отправку: любая ошибка гасится. */

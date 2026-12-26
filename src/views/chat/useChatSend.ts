@@ -18,6 +18,7 @@ import type { ContextChip, ContextPart } from "@/lib/context/context-bridge";
 import { resolveContext, withContext } from "@/lib/context/context-resolve";
 import { mergeProjectPreamble } from "@/lib/project/project-preamble";
 import { forAgent } from "@/lib/tokens/outgoing";
+import { documentForAgent } from "@/lib/tokens/safe-document";
 import { AUTONOMOUS_TURN_LIMIT } from "@/domain/messenger/autonomous";
 import type { Agent, Message, MessageAttachment, Session } from "@/storage/types";
 import type { PreparedImage } from "@/domain/images";
@@ -222,6 +223,7 @@ export function useChatSend(deps: ChatSendDeps) {
       text = fixed.text;
     }
 
+    const protectedMode = deps.isTokenSession(session);
     /** Первый ход диалога: ещё нет истории (или только что создали запись). */
     let firstTurn = false;
     if (!session) {
@@ -231,7 +233,8 @@ export function useChatSend(deps: ChatSendDeps) {
       }
       session = await deps.createSession(
         agent.id,
-        sessionTitle(text, deps.t),
+        // Заголовок виден в списке и уходит на сервер вместе с диалогом.
+        sessionTitle(protectedMode ? forAgent(text) : text, deps.t),
         activeProjectId.value ?? undefined,
       );
       firstTurn = true;
@@ -281,14 +284,19 @@ export function useChatSend(deps: ChatSendDeps) {
     }
 
     // Агент получает только токены, настоящие значения остаются на устройстве.
-    // Полный текст документов тоже уходит агенту — через ту же подстановку.
-    const outgoing = documentsToMessage(
-      forAgent(withContext(text, contextParts), { agent, sessionId: session.id }),
-      payload.docs.map((doc) => ({
-        ...doc,
-        text: forAgent(doc.text, { agent, sessionId: session.id }),
-      })),
+    // Документы — и текст, и сам файл — уходят через ту же подстановку.
+    const exit = { agent, sessionId: session.id };
+    const docs = await Promise.all(
+      payload.docs.map((doc) => documentForAgent(doc, { ...exit, protectedMode })),
     );
+    // Контекст закрываем до сборки: длинный обрезается, и половину значения
+    // на краю подстановка уже не узнает.
+    const safeParts = contextParts.map((part) => ({
+      ...part,
+      title: forAgent(part.title, { sessionId: session?.id }),
+      body: forAgent(part.body, { sessionId: session?.id }),
+    }));
+    const outgoing = documentsToMessage(forAgent(withContext(text, safeParts), exit), docs);
 
     if (persist) {
       const stored = await deps.appendMessage(
@@ -316,7 +324,7 @@ export function useChatSend(deps: ChatSendDeps) {
 
     // Файлы-вложения кодируем в base64 и шлём отдельным полем `attachments`.
     // Большой файл нарезается на части — они раскладываются в плоский список.
-    const uploads = (await Promise.all(payload.docs.map(documentToUploads))).flat();
+    const uploads = (await Promise.all(docs.map(documentToUploads))).flat();
 
     await deps.exchange(
       session,

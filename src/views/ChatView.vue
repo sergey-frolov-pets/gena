@@ -177,6 +177,7 @@ import {
   type TokenEntry,
 } from "@/lib/tokens/registry";
 import { formatToken, normalizeTokenForms, parseTokens, tokenNameKey } from "@/domain/token/format";
+import { repairTokens } from "@/domain/token/repair";
 import { findSelectionEntry } from "@/domain/token/selection";
 import { restoreRemovedTokenNames } from "@/domain/privacy/restore-removed";
 import {
@@ -336,7 +337,12 @@ function storedContent(text: string, session?: Session | null): string {
   if (!isTokenSession(session)) return text;
   // В историю диалога попадают только его токены и общие. Чужое значение
   // остаётся текстом: агенту его всё равно закроет forAgent при отправке.
-  return replaceValues(text, undefined, entriesForSession(session?.id ?? null)).text;
+  // Ответ модели мог исказить скобки или имя токена — сначала чиним запись.
+  const names = [
+    ...tokenEntries.value.map((entry) => entry.name),
+    ...(session?.tokenAliases ?? []).map((alias) => alias.name),
+  ];
+  return replaceValues(repairTokens(text, names), undefined, entriesForSession(session?.id ?? null)).text;
 }
 
 /**
@@ -3273,7 +3279,10 @@ async function applyPendingTokenMode(sessionId: string, agent?: Agent | null): P
 async function startSession(text: string): Promise<string | undefined> {
   const agent = activeAgent.value;
   if (!agent) return undefined;
-  const created = await createSessionForDraft(agent.id, sessionTitle(text));
+  const created = await createSessionForDraft(
+    agent.id,
+    sessionTitle(isTokenSession(null) ? forAgent(text) : text),
+  );
   pendingCreatedTitle.value = "";
   for (const alias of pendingAliases.value) {
     await setSessionTokenAlias(created.id, alias.name, alias.source);
