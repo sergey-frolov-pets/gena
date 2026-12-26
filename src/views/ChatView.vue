@@ -67,19 +67,13 @@ import { tokenAtCaret, type FieldPick } from "@/lib/tokens/field-pick";
 import AppFooter from "@/components/AppFooter.vue";
 import ChatComposer from "@/ui/components/ChatComposer.vue";
 import { useRoomMentions } from "@/views/chat/useRoomMentions";
-import {
-  addressedModel,
-  mentionedModel,
-  type MentionTarget,
-} from "@/domain/messenger/mentions";
+import type { MentionTarget } from "@/domain/messenger/mentions";
 import { contactKindOf } from "@/domain/messenger/roster";
-import { preparePersonMessage } from "@/application/person-message";
 import { peopleMessagesToAdd } from "@/application/people-sync";
 import { tokenErrorText } from "@/domain/tokens/errorText";
 import TokenSheet from "@/components/TokenSheet.vue";
 import SessionTabs from "@/components/SessionTabs.vue";
 import ChatToolbar from "@/ui/components/ChatToolbar.vue";
-import { nextQueueSpeaker, parseWorkflowScript } from "@/domain/messenger/channel-roles";
 import { consumeCreateIntent } from "@/lib/chat/create-intent";
 import { channelBlock, memberCapOf } from "@/domain/messenger/channel-gate";
 import ServerSheet from "@/ui/components/ServerSheet.vue";
@@ -216,7 +210,9 @@ import { useProjects } from "@/views/chat/useProjects";
 import { useChatFeed } from "@/views/chat/useChatFeed";
 import { useChatQueue } from "@/views/chat/useChatQueue";
 import { useChatSend, type ComposerPayload } from "@/views/chat/useChatSend";
-import { formatBytes, MAX_DOCUMENT_BYTES } from "@/domain/documents";
+import { useComposerPayload } from "@/views/chat/useComposerPayload";
+import { useRoomSend, type ChunkRequest } from "@/views/chat/useRoomSend";
+import { formatBytes } from "@/domain/documents";
 import {
   RESUME_LISTEN_MAX_MS,
   RESUME_LISTEN_MS,
@@ -431,7 +427,7 @@ const pendingTokenSend = ref(false);
 /** Подтверждение, данное на экране нового диалога: переносим в запись при создании. */
 let pendingTokenSendAck = false;
 /** Большой файл ждёт согласия на нарезку; resolve закрывает промис confirm/cancel. */
-const chunkConfirm = ref<null | { name: string; size: number; parts: number; count: number }>(null);
+const chunkConfirm = ref<ChunkRequest | null>(null);
 let chunkConfirmResolve: ((ok: boolean) => void) | null = null;
 const chunkConfirmMessage = computed(() => {
   const c = chunkConfirm.value;
@@ -2391,8 +2387,34 @@ const { run: runExchange } = useChatExchange<QueuedMessage>({
   t,
 });
 
+const { takeComposer, restoreComposer } = useComposerPayload({
+  draft,
+  pendingImages,
+  pendingDocs,
+  contextChips,
+  contextStates,
+  tokenForms,
+  activeSessionId,
+  clearPending,
+  showTokenText,
+  readDraft: (sessionId) => readText(draftKey(sessionId, activeProjectId.value)),
+  writeDraft: (sessionId, text) => writeText(draftKey(sessionId, activeProjectId.value), text),
+  onTaken: () => {
+    resetPrivacyCheck();
+    // Отправили — поле снова в одну строку, ручное растяжение не держим.
+    composerManualHeight.value = null;
+    composerCollapsed.value = false;
+    tokenTrigger.value = null;
+    // Черновик ушёл в отправку — сохранённую копию убираем, ввод на телефоне прячем.
+    writeText(draftKey(activeSessionId.value), "");
+    closeComposer();
+    void autoGrow();
+  },
+});
+
 const {
   dispatch,
+  dispatchOrQueue,
   sendNow: sendNowBase,
   sendQueuedNow,
   removeQueued,
@@ -2455,6 +2477,7 @@ const {
   activeAgent,
   pendingTokenSend,
   takeComposer,
+  restoreComposer,
   dropLifted,
   showTokenText,
   keptForms,
@@ -2470,13 +2493,13 @@ const {
   startSession,
 });
 
-/** Большой файл: сначала согласие на нарезку, потом отправка. */
 async function rememberPersonMessage(
   sessionId: string,
   content: string,
   remoteId: string,
   authorName: string,
   createdAt = Date.now(),
+  attachments: MessageAttachment[] = [],
 ): Promise<void> {
   if (messages.value.some((item) => item.remoteId === remoteId)) return;
   const message: Message = {
@@ -2487,6 +2510,7 @@ async function rememberPersonMessage(
     createdAt,
     remoteId,
     authorName,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
   await putMessage(message);
   if (activeSessionId.value === sessionId) messages.value = [...messages.value, message];
@@ -2523,100 +2547,41 @@ async function pullPeopleRoom(): Promise<void> {
   }
 }
 
-/**
- * Комната людей и канал: без @ модель не зовётся, если их несколько.
- * Единственная модель или агент получает сообщение и без @.
- */
-async function sendWithoutModel(): Promise<boolean> {
-  const text = draft.value;
-  const allowed = props.channelGate
-    ? new Set(props.channelGate.engage.map((entry) => entry.memberId))
-    : props.roomModelIds
-      ? new Set(props.roomModelIds)
-      : null;
-  const called = props.peopleRoom || props.channelGate
-    ? addressedModel(text, mentionTargets.value, allowed)
-    : mentionedModel(text, mentionTargets.value, allowed);
-  if (called) {
-    if (agentId.value !== called.id) await chooseAgent(called.id);
-    if (!props.peopleRoom) return false;
-  } else if (!props.peopleRoom && !props.channelGate) {
-    return false;
-  } else if (!called && props.channelWorkflow?.script) {
-    const script = parseWorkflowScript(props.channelWorkflow.script);
-    const turns = messages.value.filter((item) => item.role === "assistant").length;
-    const speaker = nextQueueSpeaker(script, props.channelWorkflow.seats, props.channelWorkflow.delegates, turns);
-    if (speaker && agents.value.some((agent) => agent.id === speaker)) {
-      if (agentId.value !== speaker) await chooseAgent(speaker);
-      return false;
-    }
-  }
-
-  const session = activeSession.value;
-  if (!session) {
-    error.value = t("chat.error.noSession");
-    return true;
-  }
-
-  if (props.peopleRoom) {
-    const prepared = preparePersonMessage(props.peopleRoom.placeId, text);
-    if (!prepared.ok) {
-      error.value = t("messenger.peopleSendFailed");
-      return true;
-    }
-    const client = await peopleClient();
-    if (!client) {
-      error.value = t("messenger.peopleSendFailed");
-      return true;
-    }
-    try {
-      const saved = await client.postPersonMessage(props.peopleRoom.roomId, prepared.text);
-      await rememberPersonMessage(session.id, prepared.text, saved.id, saved.authorName, saved.createdAt);
-    } catch {
-      error.value = t("messenger.peopleSendFailed");
-      return true;
-    }
-  } else if (!called) {
-    await appendMessage(session.id, "user", storedContent(text, session));
-  }
-
-  if (!called) {
-    draft.value = "";
-    composerField.value = "";
-    closeMention();
-    return true;
-  }
-
-  await dispatch({ text, images: [], docs: [] }, false);
-  draft.value = "";
-  composerField.value = "";
-  closeMention();
-  return true;
-}
-
-async function deliverSendNow(): Promise<void> {
-  if (await sendWithoutModel()) return;
-  const largeDocs = pendingDocs.value.filter((doc) => doc.large);
-  if (largeDocs.length === 0) {
-    await sendNowBase();
-    return;
-  }
-  const total = largeDocs.reduce((sum, doc) => sum + doc.bytes, 0);
-  const parts = largeDocs.reduce(
-    (sum, doc) => sum + Math.ceil(doc.bytes / MAX_DOCUMENT_BYTES),
-    0,
-  );
-  chunkConfirm.value = {
-    name: largeDocs[0].name,
-    size: total,
-    parts,
-    count: largeDocs.length,
-  };
-  const ok = await new Promise<boolean>((resolve) => {
+/** Большой файл: спросить согласие на нарезку. */
+function confirmChunks(request: ChunkRequest): Promise<boolean> {
+  chunkConfirm.value = request;
+  return new Promise<boolean>((resolve) => {
     chunkConfirmResolve = resolve;
   });
-  if (ok) await sendNowBase();
 }
+
+const { deliver: deliverSendNow } = useRoomSend({
+  room: props,
+  draft,
+  error,
+  activeSession,
+  agentId,
+  agents,
+  messages,
+  pendingDocs,
+  mentionTargets: () => mentionTargets.value,
+  closeMention: () => closeMention(),
+  chooseAgent,
+  peopleClient,
+  rememberPersonMessage,
+  appendMessage,
+  storedContent,
+  keepForms,
+  takeComposer,
+  restoreComposer,
+  lifted,
+  dropLifted,
+  dispatchOrQueue,
+  describeError,
+  sendToAgent: sendNowBase,
+  confirmChunks,
+  t,
+});
 
 function onChunkConfirm(): void {
   chunkConfirm.value = null;
@@ -3211,33 +3176,6 @@ watch(
 function showTokenText(text: string, saved?: readonly string[] | null): void {
   assignForms(tokenForms, text, preferForms(saved, contextForms(text)));
   draft.value = text;
-}
-
-/** Забрать содержимое композера в полезную нагрузку (поле очищается). */
-function takeComposer(): ComposerPayload | null {
-  // В историю и очередь — канон ⟦…⟧, не [[…]]/{{…}}.
-  const text = normalizeTokenForms(draft.value).trim();
-  const images = pendingImages.value;
-  const docs = pendingDocs.value;
-  if (!text && images.length === 0 && docs.length === 0) return null;
-  // Формы снимаем до очистки поля: номера вхождений считаются по этому тексту.
-  const forms = formsOf(tokenForms, text);
-  draft.value = "";
-  resetPrivacyCheck();
-  // Отправили — поле снова в одну строку, ручное растяжение не держим.
-  composerManualHeight.value = null;
-  composerCollapsed.value = false;
-  tokenTrigger.value = null;
-  clearPending();
-  // Чипы уходят вместе с репликой: в историю они не пишутся.
-  const context = contextChips.value;
-  contextChips.value = [];
-  contextStates.value = {};
-  // Черновик ушёл в отправку — сохранённую копию убираем, ввод на телефоне прячем.
-  writeText(draftKey(activeSessionId.value), "");
-  closeComposer();
-  void autoGrow();
-  return { text, images, docs, forms, context };
 }
 
 /** Заголовок нового диалога — первая строка реплики. */
